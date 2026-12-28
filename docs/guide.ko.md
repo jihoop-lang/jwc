@@ -1,6 +1,6 @@
 # JWC 사용 안내
 
-[처음으로](../README.ko.md) · [English](guide.md) · [의존성 관련 메모](upstream.md)
+[처음으로](../README.ko.md) · [English](guide.md) · [의존성 관련 메모](upstream.ko.md)
 
 빌드한 뒤 `./out/jwc --help`로 전체 명령을 확인하세요. 설치하거나 `jihoop stage`로 옮긴 경우에는 `bin/jwc`를 사용하고 같은 디렉터리 트리의 `assets`와 `wallpapers`를 함께 유지합니다.
 

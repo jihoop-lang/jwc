@@ -1,6 +1,6 @@
 # jwc
 
-[한국어](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
+[Korean](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
 
 A Wayland compositor for Linux written in Jihoop. Open it as a window on your desktop. Each app inside runs in its own process, with JWC handling its Wayland connection, input, layout and Vulkan composition.
 

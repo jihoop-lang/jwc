@@ -1,6 +1,6 @@
 # Using JWC
 
-[Home](../README.md) · [한국어](guide.ko.md) · [Dependency notes](upstream.md)
+[Home](../README.md) · [Korean](guide.ko.md) · [Dependency notes](upstream.md)
 
 Run `./out/jwc --help` after building. For an installed or staged tree use `bin/jwc` and keep the sibling `assets` and `wallpapers` directories together with `bin`.
 

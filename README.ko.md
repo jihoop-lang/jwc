@@ -1,6 +1,6 @@
 # jwc
 
-[English](README.md) · [실행 영상](docs/jwc.mp4) · [명령과 설정](docs/guide.ko.md) · [배경화면](docs/artwork.md)
+[English](README.md) · [실행 영상](docs/jwc.mp4) · [명령과 설정](docs/guide.ko.md) · [배경화면](docs/artwork.ko.md)
 
 Jihoop으로 만든 Linux용 Wayland 컴포지터입니다. 평소 쓰는 데스크톱 안에 창 하나로 열립니다. 그 안에서 각 앱은 별도 프로세스로 실행되고 JWC가 직접 Wayland 연결, 입력, 창 배치와 Vulkan 합성을 담당합니다.
 
@@ -64,4 +64,4 @@ jihoop build --offline -O3
 - 메모와 스케치는 창을 닫으면 내용이 사라집니다. 내장 앱끼리와 외부 클라이언트 사이에서 텍스트를 복사할 수 있으며 부모 클립보드와 자동으로 동기화하지 않습니다.
 - XWayland, 모니터 핫플러그, 터치, 로그인 세션 관리는 지원하지 않습니다. 실행할 프로그램과 설정은 신뢰할 수 있어야 합니다. 자식 프로세스는 사용자 권한으로 실행됩니다.
 
-코드는 [Apache-2.0](LICENSE)을 따릅니다. [gui](https://github.com/jihoop-lang/gui)에서 가져오는 나눔고딕은 설치 리소스에 함께 제공하는 SIL Open Font License를 따릅니다. [배경화면 원본과 생성 프롬프트](docs/artwork.md)도 확인할 수 있습니다.
+코드는 [Apache-2.0](LICENSE)을 따릅니다. [gui](https://github.com/jihoop-lang/gui)에서 가져오는 나눔고딕은 설치 리소스에 함께 제공하는 SIL Open Font License를 따릅니다. [배경화면 원본과 생성 프롬프트](docs/artwork.ko.md)도 확인할 수 있습니다.
