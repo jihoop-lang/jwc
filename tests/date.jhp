@@ -1,0 +1,19 @@
+import "../src/date.jhp" as date
+import std.testing { expect, expect_equal }
+import std.task { Context }
+
+// February and December rollovers preserve the weekday and the host clock label.
+pub fn test_pages(ctx: *Context) {
+    let d = date.Date { year: 2024, month: 1, day: 29, weekday: 4, hour: 8, minute: 5 }
+    expect_equal(date.days(1900, 1), 28)
+    expect_equal(date.days(2000, 1), 29)
+    let next = date.page(d, 1)
+    expect(next.month == 2 && next.day == 1 && next.weekday == 5)
+    let prior = date.page(d, -2)
+    expect(prior.month == 11 && prior.weekday == 5 && prior.year == 2023)
+    expect_equal(date.label(ctx.mem, d, false, false), "Thu, Feb 29    08:05")
+    expect_equal(date.label(ctx.mem, d, true, false), "08:05")
+    expect_equal(date.label(ctx.mem, d, false, true), "2월 29일 (목)    08:05")
+    expect_equal(date.label(ctx.mem, d, true, true), "08:05")
+    expect(date.local().year > 1970)
+}

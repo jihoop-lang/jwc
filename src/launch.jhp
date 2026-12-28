@@ -1,0 +1,165 @@
+// Every built-in is a separate Wayland client. A child inherits the
+// caller's arguments and working directory, with fresh desktop endpoints.
+import std.task as task
+import std.arena as mem
+import std.process as proc
+import std.string { to_c }
+import std.io { put }
+import std.time
+import jway.launch { environment }
+import libjihoop.linux { os_mkdir, os_rmdir, os_id }
+import "options.jhp" as cli
+import "config.jhp" as config
+
+pub type Kind = External | Terminal | Focus | Notes | Sketch
+pub fn name(kind: Kind) -> str {
+    match kind {
+        External => "Window", Terminal => "Terminal", Focus => "Focus",
+        Notes => "Notes", Sketch => "Sketch"
+    }
+}
+
+pub struct Program {
+    child: proc.Child, kind: Kind, initial: bool, primary: bool
+    space: i64, awaiting: bool
+}
+pub struct Session {
+    options: cli.Options, config: config.Config, dir: *u8, path: *u8, clients: [16]Program
+    count: i64, failed: bool, done: bool, status: i64
+}
+
+pub fn prepare(s: *Session, a: *mem.Arena) -> bool {
+    let dir = to_c(a, format(a, f"/tmp/jwc-{os_id()}-{time.monotonic_ns()}"))
+    if os_mkdir(dir) != 0 { return false }
+    s.dir = dir
+    s.path = if s.options.socket.len == 0 { mem.join(a, dir, "/wayland-0") } else { to_c(a, s.options.socket) }
+    s.path != null
+}
+
+pub fn program(s: *Session, pid: i64) -> *Program {
+    if pid <= 0 { return null }
+    for i in 0..s.clients.len {
+        if s.clients[i].child.pid == pid { return &s.clients[i] }
+    }
+    null
+}
+
+fn start(s: *Session, ctx: *task.Context, kind: Kind, args: []str, initial: bool, space: i64) -> bool {
+    var slot = 0
+    while slot < s.clients.len && s.clients[slot].child.pid != 0 { slot += 1 }
+    if slot == s.clients.len { put(2, "jwc: no free client slots\n"); return false }
+    // Long-running desktops can launch many short-lived commands. The
+    // native argv and child environment are borrowed only through start.
+    var child = *ctx
+    child.mem = mem.arena()
+    var cmd = task.command(&child, args)
+    cmd.clear_signal_mask = true
+    cmd.group = true
+    cmd.env = environment(child.mem, cmd.env, str(s.dir), str(s.path))
+    let p = &s.clients[slot]
+    p.kind = kind
+    p.initial = initial
+    p.primary = initial && kind == External && s.options.command.len > 0
+    p.space = space
+    // A single command may wrap its graphical child. In that mode the
+    // first mapped window is enough. Multi-app startup waits for each PID.
+    p.awaiting = initial && !p.primary && s.options.snapshot.len > 0
+    let ok = cmd.env != null && proc.start(child.mem, &cmd, &p.child) == 0
+    if !ok {
+        put(2, "jwc: could not start ")
+        put(2, cmd.argv[0])
+        put(2, "\n")
+    } else { s.count += 1 }
+    mem.release(child.mem)
+    ok
+}
+
+pub fn open_app(s: *Session, ctx: *task.Context, kind: Kind, initial: bool) -> bool {
+    let exe = "/proc/self/exe"
+    match kind {
+        Terminal => if initial { start(s, ctx, kind, [exe, "--app", "terminal", "--welcome"], true, 0) }
+        else { start(s, ctx, kind, [exe, "--app", "terminal"], false, 0) }
+        Focus => start(s, ctx, kind, [exe, "--app", "focus"], initial, 0)
+        Notes => start(s, ctx, kind, [exe, "--app", "notes"], initial, 0)
+        Sketch => start(s, ctx, kind, [exe, "--app", "sketch"], initial, 0)
+        External => false
+    }
+}
+
+pub fn configured(s: *Session, ctx: *task.Context, index: i64, initial: bool) -> bool {
+    if index < 0 || index >= s.config.count { return false }
+    let entry = &s.config.apps[index]
+    start(s, ctx, External, entry.argv, initial, entry.space)
+}
+
+pub fn startup(s: *Session, ctx: *task.Context) -> bool {
+    if s.options.command.len > 0 { return start(s, ctx, External, s.options.command, true, 0) }
+    if s.options.demo {
+        for kind in [Terminal, Focus, Notes, Sketch] {
+            if !open_app(s, ctx, kind, true) { return false }
+        }
+    } else if !s.options.empty {
+        for i in 0..s.config.count {
+            if s.config.apps[i].autostart && !configured(s, ctx, i, true) { return false }
+        }
+    }
+    true
+}
+
+// -- COMMAND returns the primary client's status. An explicit socket or
+// control endpoint instead keeps the desktop running between applications.
+pub fn reap(s: *Session) -> bool {
+    if s.count == 0 { return true }
+    for i in 0..s.clients.len {
+        let p = &s.clients[i]
+        if p.child.pid <= 0 { continue }
+        var result = zeroed(proc.Exit)
+        let n = proc.wait(&p.child, 0, &result)
+        if n < 0 { return false }
+        if n == 0 { continue }
+        s.count -= 1
+        let code = if result.signal == 0 { result.code } else { 128 + result.signal }
+        if p.primary {
+            s.status = code
+            s.done = s.options.socket.len == 0 && s.options.control.len == 0
+        }
+        if p.awaiting { s.done = true }
+        if code != 0 { s.failed = true }
+        *p = zeroed(Program)
+    }
+    true
+}
+
+pub fn stop(s: *Session) {
+    // First disconnect all clients in way.close. Give children a shared
+    // grace period before terminating only the process groups we launched.
+    for phase in 0..3 {
+        if s.count == 0 { break }
+        let deadline = time.millis() + (if phase == 0 { 240 } else { 500 })
+        if phase != 0 {
+            for i in 0..s.clients.len {
+                let c = &s.clients[i].child
+                if c.pid > 0 { proc.terminate(c, phase == 2) }
+            }
+        }
+        for i in 0..s.clients.len {
+            let c = &s.clients[i].child
+            if c.pid <= 0 { continue }
+            var status = zeroed(proc.Exit)
+            let left = deadline - time.millis()
+            if proc.wait(c, if left < 0 { 0 } else { left }, &status) == 1 { s.count -= 1 }
+        }
+    }
+    if s.dir != null {
+        if os_rmdir(s.dir) != 0 {
+            put(2, "jwc: client files remain in ")
+            put(2, s.dir)
+            put(2, "\n")
+        }
+        s.dir = null
+    }
+}
+
+pub fn executable(s: *Session, ctx: *task.Context, name: str) -> bool {
+    name.len > 0 && start(s, ctx, External, [name], false, 0)
+}

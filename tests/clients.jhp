@@ -1,0 +1,150 @@
+import "../testing/desktop.jhp" as desk
+import "../testing/desktop.jhp" { num, coord, key }
+import jway.automation as way
+import libjihoop.linux as os
+import std.string { to_c }
+import std.json
+import std.task as task
+import std.task { Context }
+import std.testing { expect, expect_equal }
+import std.text
+
+// A new client connects directly to jwc. The outer test server only owns its process.
+fn terminal(d: *desk.Desktop, path: str) -> *way.App {
+    let endpoint = format(d.ctx.mem, f"WAYLAND_DISPLAY={d.socket}")
+    way.launch(d.display, ["/usr/bin/env", endpoint, d.exe, "--app", "terminal", "/usr/bin/tee", path])
+}
+
+fn current(d: *desk.Desktop, client: *way.App) -> *json.Value {
+    let lines = desk.until(d, "list", fn raw => {
+            for line in text.lines(raw) {
+                if line.len == 0 { continue }
+                let w = json.decode(d.ctx.mem, line)
+                if num(w, "pid") == client.pid && json.enabled(w, "active") { return true }
+            }
+            false
+        })
+    for line in text.lines(lines) {
+        if line.len == 0 { continue }
+        let value = json.decode(d.ctx.mem, line)
+        if num(value, "pid") == client.pid { return value }
+    }
+    null
+}
+
+fn change(d: *desk.Desktop, frame: i64, before: str) {
+    way.wait_pixels_after(d.w, frame, 4000, fn image => image != before)
+}
+
+// Two real terminals exchange Hangul through the inner selection, independent of the host.
+pub fn test_clipboard(ctx: *Context) {
+    let d = desk.open(ctx, ["--no-motion", "--empty"])
+    let src = format(ctx.mem, f"{ctx.tmp}/source")
+    let dst = format(ctx.mem, f"{ctx.tmp}/destination")
+    way.clipboard_set(d.display, "host selection")
+    let first = terminal(d, src)
+    let n = current(d, first)
+    let x = coord(n, "frame", 0)
+    let y = coord(n, "frame", 1) + 36
+    let blank = way.wait_pixels(d.w, fn image => image[((y + 100) * 1280 + x + 90) * 4 + 2] < 42)
+    let frame = way.info(d.w).frame
+    way.text(d.w, "", "하", 3, 3)
+    change(d, frame, blank)
+    let composing = way.pixels(d.w)
+    let number = way.info(d.w).frame
+    way.text(d.w, "한글", "", -1, -1)
+    way.wait_pixels_after(d.w, number, 4000, fn image => image != composing && image != blank)
+    let committed = way.pixels(d.w)
+    let drawn = way.info(d.w).frame
+    way.drag(d.w, x + 15, y + 20, x + 150, y + 20, 4)
+    change(d, drawn, committed)
+    key(d, "Ctrl+Shift+c")
+    let second = terminal(d, dst)
+    let top = current(d, second)
+    let px = coord(top, "frame", 0)
+    let py = coord(top, "frame", 1)
+    let empty = way.wait_pixels(d.w, fn image => image[((py + 30) * 1280 + px + 350) * 4 + 2] == 38)
+    let prior = way.info(d.w).frame
+    key(d, "Ctrl+Shift+v")
+    change(d, prior, empty)
+    key(d, "Return")
+    key(d, "Ctrl+d")
+    expect_equal(way.wait(second), 0)
+    current(d, first)
+    key(d, "Return")
+    key(d, "Ctrl+d")
+    expect_equal(way.wait(first), 0)
+    expect_equal(way.clipboard_get(d.display), "host selection")
+    desk.close(d)
+    expect_equal(task.read(ctx, src), "한글\n")
+    expect_equal(task.read(ctx, dst), "한글\n")
+}
+
+// The primary command receives individual arguments and supplies the exit status.
+pub fn test_command(ctx: *Context) {
+    let exe = desk.binary(ctx)
+    let path = format(ctx.mem, f"{ctx.tmp}/a * & literal")
+    task.write(ctx, path, "")
+    expect_equal(task.output(ctx, [exe, "--headless", "--", "/usr/bin/test", "-f", path]).code, 0)
+    expect_equal(task.output(ctx, [exe, "--headless", "--", "/usr/bin/test", "-n", ""]).code, 1)
+    let failure = task.output(ctx, [exe, "--headless", "--", "/this/path/is/missing"])
+    expect(failure.code != 0 && text.contains(failure.stderr, "could not start"))
+}
+
+// A headless capture contains the composited client, and errors leave no fake screenshot.
+pub fn test_snapshot(ctx: *Context) {
+    let exe = desk.binary(ctx)
+    let path = format(ctx.mem, f"{ctx.tmp}/one frame.bmp")
+    let result = task.output(ctx, [exe, "--size", "640", "400", "--snapshot", path,
+            "--", exe, "--app", "focus"])
+    expect_equal(result.code, 0)
+    let pixels = task.read(ctx, path)
+    expect(text.starts_with(pixels, "BM") && pixels.len >= 640 * 400 * 3 + 54)
+    let wallpaper = format(ctx.mem, f"{ctx.tmp}/empty.bmp")
+    expect_equal(task.output(ctx, [exe, "--size", "640", "400", "--snapshot", wallpaper, "--empty"]).code, 0)
+    expect(task.read(ctx, wallpaper) != pixels)
+    let missing = format(ctx.mem, f"{ctx.tmp}/missing.bmp")
+    let bad = task.output(ctx, [exe, "--snapshot", missing, "--", "/usr/bin/true"])
+    expect(bad.code != 0 && text.contains(bad.stderr, "did not present"))
+    expect_equal(task.output(ctx, ["/usr/bin/test", "!", "-e", missing]).code, 0)
+}
+
+// A wrapper can be the primary process while a child owns the only visible window.
+pub fn test_wrapper(ctx: *Context) {
+    let exe = desk.binary(ctx)
+    let path = format(ctx.mem, f"{ctx.tmp}/wrapped.bmp")
+    let result = task.output(ctx, [exe, "--size", "640", "400", "--snapshot", path,
+            "--", "/usr/bin/timeout", "5", exe, "--app", "focus"])
+    expect_equal(result.code, 0)
+    let image = task.read(ctx, path)
+    expect(text.starts_with(image, "BM") && image.len >= 640 * 400 * 3 + 54)
+}
+
+// Never remove a replacement at a named display or overwrite an existing endpoint.
+pub fn test_ownership(ctx: *Context) {
+    let d = desk.open(ctx, ["--empty"])
+    let path = to_c(ctx.mem, d.socket)
+    expect_equal(os.os_remove(path), 0)
+    task.write(ctx, d.socket, "new owner")
+    desk.close(d)
+    expect_equal(task.read(ctx, d.socket), "new owner")
+    expect_equal(os.os_file_info(to_c(ctx.mem, d.control), false).status, -2)
+    let rejected = task.output(ctx, [d.exe, "--headless", "--socket", d.socket])
+    expect(rejected.code != 0 && text.contains(rejected.stderr, "cannot bind"))
+    expect_equal(task.read(ctx, d.socket), "new owner")
+}
+
+// A fifth wallpaper is reachable only when the compositor loaded a custom image.
+pub fn test_wallpaper(ctx: *Context) {
+    let d = desk.open(ctx, ["--empty", "--wallpaper", "assets/meadow.png"])
+    expect_equal(num(desk.space(d, 1), "wallpaper"), 5)
+    desk.ctl(d, ["space", "2"])
+    desk.ctl(d, ["wallpaper", "5"])
+    expect_equal(num(desk.space(d, 2), "wallpaper"), 5)
+    desk.close(d)
+    let bad = format(ctx.mem, f"{ctx.tmp}/not an image")
+    task.write(ctx, bad, "not an image")
+    let failure = task.output(ctx, [d.exe, "--headless", "--empty", "--socket", d.socket, "--wallpaper", bad])
+    expect(failure.code != 0 && text.contains(failure.stderr, "wallpaper"))
+    expect_equal(os.os_file_info(to_c(ctx.mem, d.socket), false).status, -2)
+}

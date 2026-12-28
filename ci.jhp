@@ -1,0 +1,21 @@
+import std.ci { Context, arguments, build, check, getenv, set_env, test, jihoop }
+import "build.jhp" as targets
+
+// Run policy and client state tests without opening a display.
+pub fn ci(ctx: *Context) {
+    check(ctx)
+    build(ctx)
+    for opt in ["-O0", "-O3"] { test(ctx, opt) }
+}
+
+// Run nested display tests or select individual cases after --.
+pub fn display(ctx: *Context) {
+    if getenv(ctx, "JWAY").len == 0 {
+        targets.display(ctx)
+        set_env(ctx, "JWAY", format(ctx.mem, f"{ctx.root}/out/jway"))
+    } else { build(ctx) }
+    let groups = ["desktop", "clients", "terminal"]
+    let cases = if ctx.args.len == 0 { groups[..] } else { ctx.args }
+    let flags = ["test", ctx.opt, "--offline"]
+    jihoop(ctx, arguments(ctx, flags[..if ctx.offline { 3 } else { 2 }], cases))
+}

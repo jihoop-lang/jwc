@@ -1,0 +1,58 @@
+include "popovers.jhp"
+include "menu.jhp"
+
+fn overlay(a: *App) -> bool {
+    match a.panel {
+        cli.Launcher => launcher(a)
+        cli.Calendar => calendar(a)
+        cli.Settings => settings(a)
+        cli.Shortcuts => shortcuts(a)
+        cli.Power => power(a)
+        cli.WindowMenu => window_menu(a)
+        _ => true
+    }
+}
+
+fn launcher(a: *App) -> bool {
+    let w = &a.win
+    let draw = &a.paint
+    var r = zeroed(act.Result)
+    results(a, &r)
+    let rows = limit((w.height - 178) / 50, 4, 7)
+    let width = min(566, w.width - 36)
+    let height = rows * 50 + 116
+    let b = g.rect((w.width - width) / 2, (w.height - height) * 2 / 5, width, height)
+    let input = g.rect(b.x + 59, b.y + 10, b.width - 130, 44)
+    var theme = ui.dark()
+    theme.transparent = true
+    theme.accent = p.PEACH
+    theme.text = p.INK
+    theme.muted = p.MUTED
+    if !popover(a, b) || !zone(a, b, act.Ignore) ||
+        !icons.glyph(w, act.SearchIcon, b.x + 32, b.y + 32, 24, p.PEACH) ||
+        !ui.draw_field(w, a.search, input, draw.body, 19, tr(a, "Find a window or app"), a.seat.focused, theme) ||
+        !zone(a, input, act.Search) ||
+        !chrome_button(a, g.rect(b.x + width - 47, b.y + 16, 32, 32), act.Cross, act.Show(cli.Desktop)) ||
+        !p.glass(w, g.rect(b.x + 16, b.y + 64, width - 32, 1), 0, 0xffffff, 0.16) { return false }
+    let first = limit(a.selection - rows + 1, 0, max(0, r.count - rows))
+    if r.count == 0 && !p.text(draw, tr(a, "No matches"), g.rect(b.x, b.y + 79, b.width, 52), 16, true, p.MUTED, p.Center) { return false }
+    for j in 0..min(rows, r.count) {
+        let index = first + j
+        let entry = &r.items[index]
+        let box = g.rect(b.x + 12, b.y + 75 + j * 50, width - 24, 48)
+        let selected = index == a.selection
+        let text = g.rect(box.x + 54, box.y, box.width - 244, 48)
+        let hint = g.rect(box.x + box.width - 182, box.y, 165, 48)
+        if selected && (!p.glass(w, box, 12, 0xffffff, 0.14) ||
+            !g.rounded(w, g.rect(box.x + 1, box.y + 12, 3, 24), 2, p.PEACH)) { return false }
+        if !icons.glyph(w, entry.icon, box.x + 28, box.y + 24, 22, icons.accent(entry.icon)) ||
+            !p.text(draw, entry.title, text, 16, true, p.INK, p.Left) ||
+            !p.text(draw, entry.hint, hint, 13, false, if selected { p.PEACH } else { p.MUTED }, p.Right) ||
+            !zone(a, box, act.Select(index)) { return false }
+    }
+    let y = b.y + b.height - 37
+    let help = if draw.ko { "↑ ↓   이동      Enter   열기      >   프로그램 실행" }
+    else { "↑ ↓   Navigate      Enter   Open      >   Run a program" }
+    p.text(draw, help, g.rect(b.x + 24, y, b.width - 110, 30), 13, false, p.MUTED, p.Left) &&
+        p.text(draw, format(draw.temp, f"{min(a.selection+1,r.count)} / {r.count}"), g.rect(b.x + b.width - 95, y, 70, 30), 13, true, p.MUTED, p.Right)
+}

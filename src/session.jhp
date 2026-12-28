@@ -1,0 +1,225 @@
+// The model holds stable IDs, never pointers into a server slot. Reconcile
+// unmaps first so a slot reused in the very same dispatch has no history.
+fn current(a: *App) -> *desk.Space { &a.model.spaces[a.model.current] }
+
+fn target(a: *App, id: i64) -> *Target {
+    if id > 0 {
+        for i in 0..way.MAX_WINDOWS {
+            if a.targets[i].id == id { return &a.targets[i] }
+        }
+    }
+    null
+}
+
+fn kind(a: *App, id: i64) -> app.Kind {
+    let t = target(a, id)
+    if t == null { app.External } else { t.kind }
+}
+
+fn animate(a: *App) {
+    a.full = true
+    a.moving = a.motion && a.frames > 0 && a.drag.kind == Idle
+    if a.moving {
+        a.from = a.shown
+        ui.start(&a.tween, 0, 1000, time.millis(), 215, ui.EaseOut)
+    }
+}
+
+fn keyboard(a: *App) {
+    let s = &a.server
+    let id = desk.active(&a.model)
+    if !a.seat.focused || a.panel != cli.Desktop || id == 0 { way.clear_keyboard(s); return }
+    if s.popup_grab != 0 { return }
+    let w = way.window(s, id)
+    if way.mapped(w) && w != s.focused {
+        way.raise(w)
+        way.keyboard_focus(w)
+    }
+}
+
+// Keep the last committed buffer visible and send at most one size while
+// an earlier one awaits acknowledgment. Active-only configures need no
+// replacement buffer, so waiting for a commit here would stall a resize.
+fn configure(a: *App) {
+    let s = &a.server
+    var pending = 0
+    for i in 0..way.MAX_WINDOWS {
+        let n = &a.model.windows[i]
+        if n.id == 0 || n.hidden { continue }
+        let w = way.window(s, n.id)
+        if !way.mapped(w) { continue }
+        let t = &a.targets[i]
+        let r = desk.content(desk.area(&a.model, n), n.fullscreen)
+        let width = limit(r.width, max(1, w.min_w), if w.max_w > 0 { w.max_w } else { 8192 })
+        let height = limit(r.height, max(1, w.min_h), if w.max_h > 0 { w.max_h } else { 8192 })
+        let active = way.toplevel(s.focused) == w
+        if !w.fullscreen && (w.x != r.x || w.y != r.y) { way.move(w, r.x, r.y) }
+        if w.requested_serial == w.acked_serial {
+            if !w.fullscreen && (t.width != width || t.height != height) {
+                let correct = w.requested_width == width && w.requested_height == height
+                let fits = w.requested_width == 0 && w.requested_height == 0 &&
+                    w.width == width && w.height == height
+                if correct || fits || way.resize(w, width, height) {
+                    t.width = width
+                    t.height = height
+                    if !correct && !fits { t.active = active }
+                }
+            }
+            if t.active != active && w.requested_serial == w.acked_serial && way.respond(w) {
+                t.active = active
+            }
+        }
+        if w.requested_serial != w.acked_serial ||
+            (w.requested_width > 0 && (w.requested_width != w.width || w.requested_height != w.height) &&
+            w.requested_serial != w.committed_serial) { pending += 1 }
+    }
+    a.pending = pending
+}
+
+fn zoom(a: *App, id: i64, on: bool, full: bool) {
+    let w = way.window(&a.server, id)
+    if w == null || w.top == 0 { return }
+    let before = w.requested_serial
+    let ok = if full { way.fullscreen(w, on) } else { way.maximize(w, on) }
+    if w.requested_serial == before { way.respond(w) }
+    let n = desk.find(&a.model, id)
+    if !ok || n == null { return }
+    n.maximized = w.maximized
+    n.fullscreen = w.fullscreen
+    let t = target(a, id)
+    t.width = 0
+    t.height = 0
+    if on { desk.focus(&a.model, id) }
+    animate(a)
+}
+
+fn has(ids: []i64, id: i64) -> bool {
+    for value in ids { if value == id { return true } }
+    false
+}
+
+fn add_window(a: *App, id: i64) {
+    let m = &a.model
+    let w = way.window(&a.server, id)
+    let parent = desk.find(m, w.transient_for)
+    let program = app.program(&a.session, w.pid)
+    let demo = program != null && program.initial && a.session.options.demo && !a.arranged
+    var space = m.current
+    if program != null {
+        program.awaiting = false
+        if program.space > 0 { space = program.space - 1 }
+    }
+    if parent != null { space = parent.space }
+    else if demo {
+        space = match program.kind { app.Notes => 1, app.Sketch => 2, _ => 0 }
+    }
+    if !desk.add(m, id, space, w.width, w.height) { return }
+    let n = desk.find(m, id)
+    n.fullscreen = w.fullscreen
+    n.maximized = w.maximized
+    n.dialog = parent != null
+    if parent != null {
+        let b = desk.area(m, parent)
+        n.loose.x = b.x + (b.width - n.loose.width) / 2
+        n.loose.y = b.y + (b.height - n.loose.height) / 2
+        n.loose = desk.fit(desk.work(m), n.loose)
+    }
+    for i in 0..way.MAX_WINDOWS {
+        if m.windows[i].id == id {
+            let t = &a.targets[i]
+            *t = zeroed(Target)
+            t.id = id
+            t.demo = demo
+            if program != null { t.kind = program.kind }
+            break
+        }
+    }
+}
+
+// Child scheduling cannot determine the initial composition or focus.
+// Demo windows have no special behavior once this arrangement is made.
+fn arrange_demo(a: *App) {
+    let m = &a.model
+    if a.arranged || !a.session.options.demo { return }
+    var count = 0
+    var terminal_id = 0
+    var timer_id = 0
+    for t in a.targets {
+        if !t.demo { continue }
+        if t.kind == app.Terminal { terminal_id = t.id }
+        if t.kind == app.Focus { timer_id = t.id }
+        count += 1
+    }
+    if count != 4 || terminal_id == 0 || timer_id == 0 { return }
+    a.arranged = true
+    let area = desk.work(m)
+    let term = desk.find(m, terminal_id)
+    let timer = desk.find(m, timer_id)
+    let wide = area.width >= 840
+    let fw = limit(area.width * 33 / 100, 260, 324)
+    let tw = if wide { limit(area.width * 48 / 100, 444, 710) } else { area.width - fw - desk.GAP }
+    let th = limit(tw * 51 / 100 + desk.BAR, 232, 410)
+    let x = area.x + (if wide { area.width * 7 / 100 } else { 0 })
+    let y = area.y + (area.height - th) * 34 / 100
+    term.loose = desk.fit(area, g.rect(x, y, tw, th))
+    let fh = 340 + desk.BAR
+    let fx = area.x + area.width - fw - (if wide { min(area.width * 44 / 1000, max(0, area.width * 29 / 100 - fw)) } else { 0 })
+    let fy = area.y + (area.height - fh) * 73 / 100
+    timer.loose = desk.fit(area, g.rect(fx, fy, fw, fh))
+    if term.order > timer.order { desk.swap(m, terminal_id, timer_id) }
+    desk.focus(m, if wide { terminal_id } else { timer_id })
+}
+
+fn reconcile(a: *App) -> bool {
+    var ids = zeroed([way.MAX_WINDOWS]i64)
+    let count = way.toplevels(&a.server, ids[..])
+    let m = &a.model
+    var changed = false
+    for i in 0..way.MAX_WINDOWS {
+        let id = m.windows[i].id
+        if id == 0 || has(ids[..count], id) { continue }
+        if a.drag.id == id || a.drag.other == id { cancel(a) }
+        desk.remove(m, id)
+        a.targets[i] = zeroed(Target)
+        changed = true
+    }
+    for id in ids[..count] {
+        if desk.find(m, id) == null { add_window(a, id); changed = true }
+    }
+    if changed {
+        arrange_demo(a)
+        if a.panel == cli.WindowMenu && desk.find(m, a.menu.id) == null { panel(a, cli.Desktop) }
+        if a.panel == cli.Launcher { a.selection = 0 }
+        if a.closing && current(a).active == 0 && m.count != 0 {
+            for i in 0..way.MAX_WINDOWS {
+                if m.windows[i].id != 0 { choose(a, m.windows[i].id); break }
+            }
+        }
+    }
+    changed
+}
+
+fn sync(a: *App, revised: bool) {
+    let s = &a.server
+    if revised { a.repaint = true }
+    let changed = reconcile(a)
+    while true {
+        match way.next_event(s) {
+            way.NoEvent => { break }
+            way.Metadata(_) => { a.full = true }
+            way.Rescan => { cancel(a); a.full = true }
+            way.Committed(_, _, _) => { a.repaint = true }
+            way.MoveRequested(id, serial) => { client_grab(a, id, serial, 0) }
+            way.ResizeRequested(id, serial, edge) => { client_grab(a, id, serial, edge) }
+            way.FullscreenRequested(id, on) => { zoom(a, id, on, true) }
+            way.MaximizeRequested(id, on) => { zoom(a, id, on, false) }
+            way.MinimizeRequested(id) => { minimize(a, id) }
+            _ => {}
+        }
+    }
+    if a.drag.kind == Divide && (changed || desk.divider(&a.model, current(a).ratio).width == 0) {
+        cancel(a)
+    }
+    if changed { animate(a) }
+    if a.seat.buttons != 0 && !way.mapped(way.window(s, a.seat.grab.id)) { release_pointer(a) }
+}

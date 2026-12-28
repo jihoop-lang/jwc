@@ -1,0 +1,357 @@
+// Keep placement independent of Wayland commit timing. Every rect here
+// includes the title bar. Border strokes and shadows sit outside it.
+import gui as g
+import jway as way
+
+pub const SPACES = 4
+pub const BAR = 36
+pub const GAP = 12
+pub const TOP = 46
+pub const BOTTOM = 86
+
+pub type Mode = Float | Stack | Grid
+pub type Snap = Free | West | East | NW | NE | SW | SE | Fill
+pub struct Window {
+    id: i64, space: i64, depth: i64, order: i64, hidden: bool, dialog: bool, pinned: bool
+    loose: g.Rect, snap: Snap, maximized: bool, fullscreen: bool
+}
+pub struct Space { mode: Mode, ratio: i64, active: i64, wallpaper: i64 }
+pub struct Model {
+    width: i64, height: i64, current: i64, count: i64, serial: i64
+    spaces: [SPACES]Space, windows: [way.MAX_WINDOWS]Window
+}
+pub fn min(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+pub fn max(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+pub fn limit(x: i64, lo: i64, hi: i64) -> i64 { max(lo, min(hi, x)) }
+pub fn active(m: *Model) -> i64 { m.spaces[m.current].active }
+
+pub fn find(m: *Model, id: i64) -> *Window {
+    if id <= 0 { return null }
+    for i in 0..way.MAX_WINDOWS { if m.windows[i].id == id { return &m.windows[i] } }
+    null
+}
+
+pub fn work(m: *Model) -> g.Rect {
+    let pad = if m.width >= 840 { 20 } else { 10 }
+    let top = if m.height >= 560 { TOP + 10 } else { TOP }
+    let bottom = if m.height >= 560 { BOTTOM } else { BOTTOM - 12 }
+    g.rect(pad, top, max(1, m.width - 2 * pad), max(1, m.height - top - bottom))
+}
+
+pub fn fit(box: g.Rect, r: g.Rect) -> g.Rect {
+    let w = limit(r.width, 1, box.width)
+    let h = limit(r.height, 1, box.height)
+    g.rect(limit(r.x, box.x, box.x + box.width - w), limit(r.y, box.y, box.y + box.height - h), w, h)
+}
+
+pub fn size(m: *Model, width: i64, height: i64) {
+    if m.width == 0 {
+        for i in 0..SPACES { m.spaces[i].ratio = 580; m.spaces[i].wallpaper = i }
+    }
+    m.width = width
+    m.height = height
+    let box = work(m)
+    for i in 0..way.MAX_WINDOWS {
+        let n = &m.windows[i]
+        if n.id != 0 { n.loose = fit(box, n.loose) }
+    }
+}
+
+pub fn focus(m: *Model, id: i64) {
+    let n = find(m, id)
+    if n == null { return }
+    n.hidden = false
+    m.spaces[n.space].active = id
+    m.serial += 1
+    n.depth = m.serial
+}
+
+fn fallback(m: *Model, space: i64) {
+    var top = 0
+    m.spaces[space].active = 0
+    for i in 0..way.MAX_WINDOWS {
+        let n = &m.windows[i]
+        if n.id != 0 && n.space == space && !n.hidden && n.depth > top {
+            m.spaces[space].active = n.id
+            top = n.depth
+        }
+    }
+}
+
+pub fn members(m: *Model, space: i64) -> i64 {
+    var count = 0
+    for i in 0..way.MAX_WINDOWS {
+        if m.windows[i].id != 0 && m.windows[i].space == space { count += 1 }
+    }
+    count
+}
+
+pub fn add(m: *Model, id: i64, space: i64, width: i64, height: i64) -> bool {
+    if id <= 0 || space < 0 || space >= SPACES || find(m, id) != null { return false }
+    let box = work(m)
+    let gap = 30 * (members(m, space) % 6)
+    for i in 0..way.MAX_WINDOWS {
+        let n = &m.windows[i]
+        if n.id != 0 { continue }
+        n.id = id
+        n.space = space
+        n.order = m.serial + 1
+        let w = limit(width, 164, box.width)
+        let h = limit(height + BAR, BAR + 32, box.height)
+        n.loose = fit(box, g.rect(box.x + (box.width - w) / 2 + gap, box.y + (box.height - h) / 2 + gap, w, h))
+        m.count += 1
+        focus(m, id)
+        return true
+    }
+    false
+}
+
+pub fn remove(m: *Model, id: i64) {
+    let n = find(m, id)
+    if n == null { return }
+    let space = n.space
+    *n = zeroed(Window)
+    m.count -= 1
+    if m.spaces[space].active == id { fallback(m, space) }
+}
+
+pub fn hide(m: *Model, id: i64) {
+    let n = find(m, id)
+    if n == null || n.hidden { return }
+    n.hidden = true
+    if m.spaces[n.space].active == id { fallback(m, n.space) }
+}
+
+pub fn send(m: *Model, id: i64, dest: i64) {
+    let n = find(m, id)
+    if n == null || dest < 0 || dest >= SPACES || dest == n.space { return }
+    let was = n.space
+    n.space = dest
+    if m.spaces[was].active == id { fallback(m, was) }
+    n.order = m.serial + 1
+    focus(m, id)
+}
+
+// A pinned utility floats independently of focus. Let an active fullscreen
+// window cover it. A zoomed utility resumes its pin when restored.
+fn layer(m: *Model, n: *Window) -> i64 {
+    if n.fullscreen && m.spaces[n.space].active == n.id { return 2 }
+    if (n.pinned || n.dialog) && !n.fullscreen && !n.maximized { return 1 }
+    0
+}
+
+fn below(m: *Model, a: *Window, b: *Window) -> bool {
+    let left = layer(m, a)
+    let right = layer(m, b)
+    if left == right { a.depth < b.depth } else { left < right }
+}
+
+// Return window slots sorted back to front for painting, or by insertion
+// order for tiling and cycling. Raising a tiled window never moves it.
+pub fn slots(m: *Model, space: i64, paint: bool, hidden: bool, ids: [var]i64) -> i64 {
+    var count = 0
+    for i in 0..way.MAX_WINDOWS {
+        let n = &m.windows[i]
+        if n.id == 0 || (space >= 0 && n.space != space) || (n.hidden && !hidden) { continue }
+        if count >= ids.len { break }
+        var j = count
+        while j > 0 {
+            let prev = &m.windows[ids[j - 1]]
+            if (paint && below(m, prev, n)) || (!paint && prev.order < n.order) { break }
+            ids[j] = ids[j - 1]
+            j -= 1
+        }
+        ids[j] = i
+        count += 1
+    }
+    count
+}
+
+pub fn cycle(m: *Model, step: i64) -> i64 {
+    var list = zeroed([way.MAX_WINDOWS]i64)
+    let count = slots(m, m.current, false, true, list[..])
+    if count == 0 { return 0 }
+    var current = if step > 0 { -1 } else { 0 }
+    for i in 0..count { if m.windows[list[i]].id == active(m) { current = i } }
+    m.windows[list[(current + count + step % count) % count]].id
+}
+
+pub fn next(mode: Mode) -> Mode {
+    match mode { Float => Stack, Stack => Grid, Grid => Float }
+}
+
+pub fn name(mode: Mode) -> str {
+    match mode { Float => "Floating", Stack => "Master", Grid => "Grid" }
+}
+
+// Divide both axes by their boundaries, assigning every leftover pixel.
+// Each row uses its full width, including a short final row.
+fn cell(r: g.Rect, col: i64, row: i64, cols: i64, rows: i64, gap: i64) -> g.Rect {
+    let dx = min(gap, r.width / (cols * 3))
+    let dy = min(gap, r.height / (rows * 3))
+    let x = (r.width + dx) * col / cols
+    let y = (r.height + dy) * row / rows
+    let right = (r.width + dx) * (col + 1) / cols - dx
+    let bottom = (r.height + dy) * (row + 1) / rows - dy
+    g.rect(r.x + x, r.y + y, max(1, right - x), max(1, bottom - y))
+}
+
+pub fn grid(r: g.Rect, pos: i64, count: i64, gap: i64) -> g.Rect {
+    if count <= 1 { return r }
+    var rows = 1
+    // Prefer landscape tiles close to 3:2. A short window also needs
+    // space for its title bar, even for the last of 32 clients.
+    while rows < count && rows * (rows + 1) * r.width < count * r.height * 3 / 2 {
+        rows += 1
+    }
+    rows = limit(rows, 1, max(1, r.height / (BAR + 16)))
+    let cols = (count + rows - 1) / rows
+    let used = (count + cols - 1) / cols
+    let row = pos / cols
+    cell(r, pos % cols, row, min(cols, count - row * cols), used, gap)
+}
+
+pub fn snapped(box: g.Rect, side: Snap) -> g.Rect {
+    let col = if side == East || side == NE || side == SE { 1 } else { 0 }
+    let row = if side == SW || side == SE { 1 } else { 0 }
+    let rows = if side == West || side == East { 1 } else { 2 }
+    if side == Free || side == Fill { box } else { cell(box, col, row, 2, rows, GAP) }
+}
+
+pub fn edge(m: *Model, x: i64, y: i64) -> Snap {
+    let l = x < 22
+    let r = x >= m.width - 22
+    if y < TOP + 6 {
+        if x < m.width / 5 { return NW }
+        if x >= m.width * 4 / 5 { return NE }
+        return Fill
+    }
+    if y > m.height - 50 {
+        if x < m.width / 5 { return SW }
+        if x >= m.width * 4 / 5 { return SE }
+    }
+    if l { West } else if r { East } else { Free }
+}
+
+pub fn tiled(m: *Model, n: *Window) -> bool {
+    !n.dialog && !n.pinned && m.spaces[n.space].mode != Float
+}
+
+fn master_width(box: g.Rect, ratio: i64) -> i64 {
+    (box.width - GAP) * limit(ratio, 300, 750) / 1000
+}
+
+// The separator is exactly the gap used by area_at. A lone tile, a
+// maximized client or a fullscreen surface leaves no interactive split.
+pub fn divider(m: *Model, ratio: i64) -> g.Rect {
+    if m.spaces[m.current].mode != Stack { return zeroed(g.Rect) }
+    var count = 0
+    for n in m.windows {
+        if n.id == 0 || n.hidden || n.space != m.current { continue }
+        if n.maximized || n.fullscreen { return zeroed(g.Rect) }
+        if !n.dialog && !n.pinned { count += 1 }
+    }
+    if count < 2 { return zeroed(g.Rect) }
+    let box = work(m)
+    g.rect(box.x + master_width(box, ratio), box.y, GAP, box.height)
+}
+
+// Store whole percentages, matching the control API and configuration.
+pub fn ratio_at(m: *Model, center: i64) -> i64 {
+    let box = work(m)
+    let width = max(1, box.width - GAP)
+    let dx = limit(center - box.x - GAP / 2, 0, width)
+    limit((dx * 100 + width / 2) / width, 30, 75) * 10
+}
+
+pub fn area(m: *Model, n: *Window) -> g.Rect {
+    area_at(m, n, m.spaces[n.space].ratio)
+}
+
+pub fn area_at(m: *Model, n: *Window, ratio: i64) -> g.Rect {
+    if n.fullscreen { return g.rect(0, 0, m.width, m.height) }
+    let box = work(m)
+    if n.maximized { return box }
+    if !tiled(m, n) {
+        if n.snap != Free { return snapped(box, n.snap) }
+        return n.loose
+    }
+    var count = 0
+    var pos = 0
+    for i in 0..way.MAX_WINDOWS {
+        let v = &m.windows[i]
+        if v.id == 0 || v.space != n.space || v.hidden || !tiled(m, v) { continue }
+        if v.order < n.order { pos += 1 }
+        count += 1
+    }
+    if count <= 1 || n.hidden { return box }
+    let d = &m.spaces[n.space]
+    if d.mode == Grid { return grid(box, pos, count, GAP) }
+    let w = master_width(box, ratio)
+    if pos == 0 { return g.rect(box.x, box.y, w, box.height) }
+    let right = g.rect(box.x + w + GAP, box.y, box.width - w - GAP, box.height)
+    grid(right, pos - 1, count - 1, GAP)
+}
+
+pub fn content(area: g.Rect, full: bool) -> g.Rect {
+    let bar = if full { 0 } else { min(BAR, area.height - 1) }
+    g.rect(area.x, area.y + bar, area.width, area.height - bar)
+}
+
+pub fn swap(m: *Model, id: i64, other: i64) -> bool {
+    let a = find(m, id)
+    let b = find(m, other)
+    if a == null || b == null || id == other || a.space != b.space ||
+        a.dialog || b.dialog || a.pinned || b.pinned || a.hidden || b.hidden { return false }
+    let order = a.order
+    a.order = b.order
+    b.order = order
+    true
+}
+
+// xdg edges are bit masks. Clamp against the opposite edge before
+// changing the position so it stays still even at a size constraint.
+pub fn resized(box: g.Rect, origin: g.Rect, edge: i64, dx: i64, dy: i64,
+    min_w: i64, min_h: i64, max_w: i64, max_h: i64) -> g.Rect {
+    var b = origin
+    let left = (edge & 4) != 0
+    let top = (edge & 1) != 0
+    let w = if left { b.x + b.width - box.x } else { box.x + box.width - b.x }
+    let h = if top { b.y + b.height - box.y } else { box.y + box.height - b.y }
+    if (edge & 12) != 0 {
+        let hi = if max_w > 0 { min(w, max_w) } else { w }
+        let lo = min(hi, max(164, min_w))
+        b.width = limit(b.width + (if left { -dx } else { dx }), lo, hi)
+        if left { b.x += origin.width - b.width }
+    }
+    if (edge & 3) != 0 {
+        let hi = if max_h > 0 { min(h, max_h + BAR) } else { h }
+        let lo = min(hi, max(96, min_h) + BAR)
+        b.height = limit(b.height + (if top { -dy } else { dy }), lo, hi)
+        if top { b.y += origin.height - b.height }
+    }
+    b
+}
+
+pub fn mix(a: g.Rect, b: g.Rect, t: i64) -> g.Rect {
+    if t == 1000 { return b }
+    let u = 1000 - t
+    g.rect((a.x * u + b.x * t) / 1000, (a.y * u + b.y * t) / 1000,
+        max(1, (a.width * u + b.width * t) / 1000), max(1, (a.height * u + b.height * t) / 1000))
+}
+
+// Visible workspace previews, ordered left to right, top to bottom.
+pub fn card(m: *Model, index: i64) -> g.Rect {
+    let gap = if m.height < 580 { 12 } else { 24 }
+    let body = g.rect(gap * 2, TOP + gap, m.width - 4 * gap, m.height - TOP - 2 * gap)
+    let c = cell(body, index % 2, index / 2, 2, 2, gap)
+    g.rect(c.x, c.y + 24, c.width, max(1, c.height - 24))
+}
+
+pub fn at_card(m: *Model, x: i64, y: i64) -> i64 {
+    for i in 0..SPACES {
+        let r = card(m, i)
+        if g.contains(g.rect(r.x, r.y - 24, r.width, r.height + 24), x, y) { return i }
+    }
+    -1
+}

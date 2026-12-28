@@ -1,0 +1,202 @@
+// Film the actual desktop through a private jway parent. No input is sent to
+// the user's display. The encoder reads the exact BGRA buffers jwc attached.
+import jway.automation as way
+import libjihoop.linux { os_close }
+import libjihoop.socket
+import std.arena as mem
+import std.io { put }
+import std.process as proc
+import std.slice { clone }
+import std.task as task
+import std.text { chars }
+import "../src/language.jhp" as lang
+import std.time
+
+const FPS = 30
+const WIDTH = 1280
+const HEIGHT = 800
+
+struct Movie {
+    window: *way.Window, fd: i64, encoder: proc.Child, scratch: *mem.Arena
+    next: i64, frames: i64, failed: bool
+}
+
+fn open(m: *Movie, ctx: *task.Context, file: str) -> bool {
+    let dimensions = format(ctx.mem, f"{WIDTH}x{HEIGHT}")
+    let rate = format(ctx.mem, f"{FPS}")
+    let argv = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-n", "-f", "rawvideo",
+        "-pixel_format", "bgra", "-video_size", dimensions, "-framerate", rate,
+        "-i", "pipe:0", "-an", "-c:v", "libopenh264", "-pix_fmt", "yuv420p",
+        "-b:v", "6500k", "-g", rate, "-movflags", "+faststart", file]
+    var cmd = task.command(ctx, argv)
+    var pair = zeroed([2]i32)
+    if socket.pair(&pair) != 0 { return false }
+    cmd.stdin = pair[1] as i64
+    let status = proc.start(ctx.mem, &cmd, &m.encoder)
+    os_close(cmd.stdin)
+    m.fd = pair[0] as i64
+    if status != 0 { os_close(m.fd); return false }
+    m.scratch = mem.arena()
+    m.next = time.millis()
+    true
+}
+
+fn finish(m: *Movie) -> bool {
+    os_close(m.fd)
+    mem.release(m.scratch)
+    var status = zeroed(proc.Exit)
+    if proc.wait(&m.encoder, 10000, &status) != 1 {
+        proc.terminate(&m.encoder, true)
+        proc.wait(&m.encoder, 2000, &status)
+        return false
+    }
+    !m.failed && status.signal == 0 && status.code == 0
+}
+
+fn record(m: *Movie, count: i64) {
+    let ctx = m.window.display.ctx
+    // jway keeps returned snapshots in the caller's arena. Keep one sample
+    // at a time, separate from the long-lived display and child handles.
+    let keep = ctx.mem
+    ctx.mem = m.scratch
+    for i in 0..count {
+        if m.failed { break }
+        let left = m.next - time.millis()
+        if left > 0 { time.sleep_ms(left) }
+        let bytes = way.pixels(m.window)
+        if bytes.len != WIDTH * HEIGHT * 4 ||
+            socket.send_all(m.fd, clone(u8, ctx.mem, bytes).data, bytes.len, -1) != bytes.len {
+            m.failed = true
+        }
+        mem.reset_arena(m.scratch)
+        m.frames += 1
+        m.next += (m.frames * 1000 / FPS) - ((m.frames - 1) * 1000 / FPS)
+        let now = time.millis()
+        if now - m.next > 100 { m.next = now }
+    }
+    ctx.mem = keep
+}
+
+fn type_words(m: *Movie, text: str) {
+    for ch in chars(text) {
+        way.type_text(m.window, ch)
+        record(m, 3)
+    }
+}
+
+fn tour(m: *Movie) {
+    let w = m.window
+    let ko = lang.korean(task.environment(w.display.ctx))
+    record(m, 40)
+    if m.failed { return }
+    // Start a focus session, then move the Notes preview to workspace four.
+    way.motion(w, 1035, 602)
+    way.click(w)
+    record(m, 27)
+    way.key(w, "Super+Tab")
+    record(m, 38)
+    way.motion(w, 940, 240)
+    way.button(w, "left", true)
+    for i in 1..23 {
+        let y = 240 + 380 * i * i * (66 - 2 * i) / (22 * 22 * 22)
+        way.motion(w, 940 + (i - 11) * (i - 11) / 3 - 40, y)
+        record(m, 1)
+    }
+    way.button(w, "left", false)
+    record(m, 20)
+    way.key(w, "Return")
+    record(m, 24)
+    way.key(w, "Ctrl+n")
+    type_words(m, if ko { "jwc 써 보기" } else { "Try jwc" })
+    way.key(w, "Return")
+    record(m, 26)
+    if m.failed { return }
+    // Search for the existing sketch and draw a star in its top left.
+    way.key(w, "Super+Space")
+    record(m, 14)
+    type_words(m, if ko { "스케치" } else { "sketch" })
+    record(m, 14)
+    way.key(w, "Return")
+    record(m, 26)
+    way.key(w, "3")
+    let xs = [440, 456, 414, 466, 424, 440]
+    let ys = [258, 308, 277, 277, 308, 258]
+    way.motion(w, xs[0], ys[0])
+    way.button(w, "left", true)
+    for i in 0..5 {
+        for j in 1..6 {
+            way.motion(w, xs[i] + (xs[i + 1] - xs[i]) * j / 5, ys[i] + (ys[i + 1] - ys[i]) * j / 5)
+            record(m, 1)
+        }
+    }
+    way.button(w, "left", false)
+    record(m, 22)
+    way.key(w, "Super+1")
+    record(m, 22)
+    way.key(w, "Super+t")
+    record(m, 23)
+    way.motion(w, 738, 385)
+    record(m, 5)
+    way.button(w, "left", true)
+    for i in 1..25 {
+        way.motion(w, 738 - i * 9, 385)
+        record(m, 1)
+    }
+    record(m, 8)
+    way.button(w, "left", false)
+    record(m, 18)
+    // Pin Focus through the window menu, then focus the tile behind it.
+    way.key(w, "Super+w")
+    record(m, 8)
+    way.motion(w, 577, 448)
+    record(m, 15)
+    way.click(w)
+    record(m, 19)
+    way.key(w, "Alt+Tab")
+    record(m, 17)
+    way.key(w, "Alt+Tab")
+    way.key(w, "Super+p")
+    record(m, 16)
+    for i in 0..2 {
+        way.key(w, "Super+t")
+        record(m, 26)
+    }
+    way.key(w, "Super+,")
+    record(m, 19)
+    way.key(w, "4")
+    record(m, 11)
+    way.key(w, "Escape")
+    record(m, 27)
+    way.key(w, "Super+Tab")
+    record(m, 47)
+}
+
+fn run(ctx: *task.Context) -> i64 {
+    if ctx.args.len != 1 {
+        put(2, "Usage: jihoop run examples/tour.jhp -- out/tour.mp4\n")
+        return 2
+    }
+    let d = way.session(ctx, WIDTH, HEIGHT)
+    let exe = format(ctx.mem, f"{ctx.root}/out/jwc")
+    let app = way.launch(d, [exe, "--demo"])
+    let w = way.window(d, "jwc", app)
+    way.wait_pixels(w, fn image => image[(1280 * 196 + 210) * 4 + 2] < 64 &&
+        image[(1280 * 285 + 940) * 4 + 2] < 60)
+    time.sleep_ms(300)
+    var m = zeroed(Movie)
+    m.window = w
+    var ok = open(&m, ctx, ctx.args[0])
+    if ok { tour(&m); ok = finish(&m) }
+    way.request_close(w)
+    let code = way.wait(app)
+    way.close(d)
+    if !ok { put(2, "Could not record with ffmpeg and libopenh264\n"); return 1 }
+    code
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let ctx = task.context(argc, argv)
+    let rc = run(ctx)
+    mem.release(ctx.mem)
+    rc
+}

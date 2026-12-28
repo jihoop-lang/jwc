@@ -1,0 +1,81 @@
+// The menu owns a stable root ID. A new focus or a delayed client close
+// must not redirect a pending choice to an unrelated window.
+const MENU_W = 290
+const MENU_H = 380
+const MENU_ROWS = 7
+
+fn open_menu(a: *App, id: i64, x: i64, y: i64) {
+    let n = desk.find(&a.model, id)
+    if n == null || n.hidden || n.space != a.model.current { return }
+    panel(a, cli.WindowMenu)
+    a.menu = Menu { id, x, y }
+}
+
+fn restorable(a: *App, n: *desk.Window) -> bool {
+    n.fullscreen || n.maximized || (n.snap != desk.Free && !desk.tiled(&a.model, n))
+}
+
+fn menu_choice(a: *App, index: i64) {
+    let id = a.menu.id
+    let n = desk.find(&a.model, id)
+    panel(a, cli.Desktop)
+    if n == null || n.hidden || n.space != a.model.current { return }
+    if index >= MENU_ROWS {
+        let space = index - MENU_ROWS
+        if space != n.space && space < desk.SPACES { send_window(a, id, space, false) }
+        return
+    }
+    if index == 0 {
+        if restorable(a, n) { snap_key(a, id, desk.Free) } else { perform(a, act.Maximize(id)) }
+    } else if index == 1 { perform(a, act.Fullscreen(id)) }
+    else if index == 2 { perform(a, act.Hide(id)) }
+    else if index == 3 { snap_key(a, id, desk.West) }
+    else if index == 4 { snap_key(a, id, desk.East) }
+    else if index == 5 { perform(a, act.Pin(id)) }
+    else if index == 6 { perform(a, act.Close(id)) }
+}
+
+fn window_menu(a: *App) -> bool {
+    let draw = &a.paint
+    let w = &a.win
+    let n = desk.find(&a.model, a.menu.id)
+    if n == null { return true }
+    let x = limit(a.menu.x, 10, w.width - MENU_W - 10)
+    let y = limit(a.menu.y, 10, w.height - MENU_H - 10)
+    let box = g.rect(x, y, MENU_W, MENU_H)
+    let title = act.caption(way.window(&a.server, n.id))
+    let mark = act.icon(kind(a, n.id))
+    if !popover(a, box) || !icons.glyph(w, mark, x + 29, y + 25, 19, icons.accent(mark)) ||
+        !p.text(draw, title, g.rect(x + 49, y + 6, MENU_W - 68, 37), 15, true, p.INK, p.Left) ||
+        !p.glass(w, g.rect(x + 15, y + 46, MENU_W - 30, 1), 0, 0xffffff, 0.14) { return false }
+    let restore = restorable(a, n)
+    let labels = [if restore { "Restore" } else { "Maximize" },
+        if n.fullscreen { "Exit fullscreen" } else { "Fullscreen" },
+        "Minimize", "Tile left", "Tile right", if n.pinned { "Unpin" } else { "Keep above" }, "Close window"]
+    let glyphs = [if restore { act.Restore } else { act.MaximizeIcon }, act.Full,
+        act.Minimize, act.ChevronL, act.ChevronR, act.PinIcon, act.Cross]
+    let keys = [if restore { "Super + ↓" } else { "Super + ↑" },
+        "Super + F", "Super + -", "Super + ←", "Super + →", "Super + P", "Super + Q"]
+    for i in 0..MENU_ROWS {
+        let cell = g.rect(x + 9, y + 53 + 34 * i, MENU_W - 18, 34)
+        let ink = if i == 6 { p.CORAL } else if i == 5 && n.pinned { p.MINT } else { p.INK }
+        if (a.selection == i && !g.rounded(w, cell, 10, p.RULE)) ||
+            !icons.glyph(w, glyphs[i], x + 29, cell.y + 17, 16, ink) ||
+            !p.text(draw, tr(a, str(labels[i])), g.rect(x + 49, cell.y, 126, 34), 14, true, ink, p.Left) ||
+            !p.text(draw, str(keys[i]), g.rect(x + 174, cell.y, 92, 34), 13, false, p.MUTED, p.Right) ||
+            !zone(a, cell, act.Select(i)) { return false }
+    }
+    let bottom = y + MENU_H
+    if !p.glass(w, g.rect(x + 15, bottom - 82, MENU_W - 30, 1), 0, 0xffffff, 0.14) ||
+        !p.text(draw, tr(a, "Move to workspace"), g.rect(x + 20, bottom - 78, 248, 27), 13, false, p.MUTED, p.Left) { return false }
+    for i in 0..desk.SPACES {
+        let cell = g.rect(x + 18 + i * 65, bottom - 48, 59, 32)
+        let chosen = a.selection == MENU_ROWS + i
+        let base = if chosen { p.PEACH } else { p.SURFACE }
+        let color = if chosen { p.BASE } else if i == n.space { p.MINT } else { p.INK }
+        if !g.rounded(w, cell, 10, base) || (i == n.space && !chosen && !g.stroke(w, cell, 10, 1.0, p.MINT)) ||
+            !p.text(draw, format(draw.temp, f"{i+1}"), cell, 14, true, color, p.Center) ||
+            !zone(a, cell, act.Select(MENU_ROWS + i)) { return false }
+    }
+    true
+}

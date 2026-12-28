@@ -1,0 +1,30 @@
+{
+  "workspaces": [
+    { "name": "Studio", "layout": "master", "master": 62, "wallpaper": 1 },
+    { "name": "Plan", "wallpaper": 2 },
+    { "name": "Canvas", "layout": "grid", "wallpaper": 3 },
+    { "name": "Quiet", "wallpaper": 4 }
+  ],
+  "apps": [
+    {
+      "name": "Sketchbook",
+      "keywords": "pencil 드로잉",
+      "argv": ["./out/jwc", "--app", "sketch"],
+      "workspace": 1,
+      "autostart": true
+    },
+    {
+      "name": "Daily list",
+      "keywords": "tasks 할 일",
+      "argv": ["./out/jwc", "--app", "notes"],
+      "workspace": 2,
+      "autostart": true
+    },
+    {
+      "name": "Quiet timer",
+      "keywords": "집중 시간",
+      "argv": ["./out/jwc", "--app", "focus"],
+      "workspace": 4
+    }
+  ]
+}

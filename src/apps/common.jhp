@@ -1,0 +1,26 @@
+import gui.widgets as ui
+import "../paint.jhp" as p
+
+pub struct Vector { x: f64, y: f64 }
+
+pub fn rotate(v: Vector, cosine: f64, sine: f64) -> Vector {
+    Vector { x: v.x * cosine - v.y * sine, y: v.x * sine + v.y * cosine }
+}
+
+pub fn nearest(n: f64) -> i64 {
+    if n < 0.0 { (n - 0.5) as i64 } else { (n + 0.5) as i64 }
+}
+
+pub fn theme(accent: i64) -> ui.Theme {
+    var t = ui.dark()
+    t.background = p.BASE
+    t.surface = p.SURFACE
+    t.raised = p.SURFACE
+    t.hover = p.RULE
+    t.selected = p.RULE
+    t.text = p.INK
+    t.muted = p.MUTED
+    t.accent = accent
+    t.on_accent = p.BASE
+    t
+}

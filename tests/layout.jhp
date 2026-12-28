@@ -1,0 +1,152 @@
+import "../src/layout.jhp" as desk
+import std.testing { expect, expect_equal }
+
+// A focused window follows its workspace and falls back to its last visible peer.
+pub fn test_focus() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 101, 0, 600, 320))
+    expect(desk.add(&m, 102, 0, 320, 340))
+    expect_equal(desk.active(&m), 102)
+    desk.send(&m, 102, 1)
+    expect_equal(desk.active(&m), 101)
+    m.current = 1
+    expect_equal(desk.active(&m), 102)
+    desk.hide(&m, 102)
+    expect_equal(desk.active(&m), 0)
+    desk.focus(&m, 102)
+    expect_equal(desk.active(&m), 102)
+    desk.remove(&m, 102)
+    expect_equal(desk.active(&m), 0)
+}
+
+import gui as g
+import jway as way
+
+// Pinned windows leave the tiles and stay over the focused client except during fullscreen.
+pub fn test_pin() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    m.spaces[0].mode = desk.Stack
+    expect(desk.add(&m, 1, 0, 680, 360) && desk.add(&m, 2, 0, 324, 340))
+    let main = desk.find(&m, 1)
+    let timer = desk.find(&m, 2)
+    let tiled = desk.area(&m, main)
+    timer.pinned = true
+    desk.focus(&m, 1)
+    expect(!desk.tiled(&m, timer) && !desk.swap(&m, 1, 2))
+    expect_equal(desk.area(&m, timer).width, 324)
+    expect_equal(desk.area(&m, main).width, desk.work(&m).width)
+    expect_equal(desk.divider(&m, 580).width, 0)
+    var slots = zeroed([way.MAX_WINDOWS]i64)
+    expect_equal(desk.slots(&m, 0, true, false, slots[..]), 2)
+    expect_equal(m.windows[slots[1]].id, 2)
+    main.fullscreen = true
+    desk.slots(&m, 0, true, false, slots[..])
+    expect_equal(m.windows[slots[1]].id, 1)
+    main.fullscreen = false
+    timer.pinned = false
+    expect_equal(desk.area(&m, main).width, tiled.width)
+    desk.slots(&m, 0, true, false, slots[..])
+    expect_equal(m.windows[slots[1]].id, 1)
+}
+
+// The master divider fills the gap, rounds to whole percentages and ignores hidden or floating peers.
+pub fn test_divider() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 941, 653)
+    m.spaces[0].mode = desk.Stack
+    expect(desk.add(&m, 1, 0, 400, 300))
+    expect_equal(desk.divider(&m, 580).width, 0)
+    expect(desk.add(&m, 2, 0, 300, 300))
+    let left = desk.find(&m, 1)
+    let right = desk.find(&m, 2)
+    for percentage in 30..=75 {
+        let ratio = percentage * 10
+        let gap = desk.divider(&m, ratio)
+        let l = desk.area_at(&m, left, ratio)
+        let r = desk.area_at(&m, right, ratio)
+        expect_equal(gap.x, l.x + l.width)
+        expect_equal(gap.x + gap.width, r.x)
+        expect_equal(desk.ratio_at(&m, gap.x + gap.width / 2), ratio)
+    }
+    expect_equal(desk.ratio_at(&m, -2000), 300)
+    expect_equal(desk.ratio_at(&m, 2200), 750)
+    right.dialog = true
+    expect_equal(desk.divider(&m, 500).width, 0)
+    right.dialog = false
+    left.maximized = true
+    expect_equal(desk.divider(&m, 500).width, 0)
+    left.maximized = false
+    desk.hide(&m, 2)
+    expect_equal(desk.divider(&m, 500).width, 0)
+    desk.focus(&m, 2)
+    m.spaces[0].mode = desk.Grid
+    expect_equal(desk.divider(&m, 500).width, 0)
+}
+
+fn inside(r: g.Rect, box: g.Rect) -> bool {
+    r.x >= box.x && r.y >= box.y && r.x + r.width <= box.x + box.width &&
+        r.y + r.height <= box.y + box.height && r.width > 0 && r.height > 0
+}
+
+// Every client fits without overlap on odd dimensions, up to the server limit.
+pub fn test_tiles() {
+    var m = zeroed(desk.Model)
+    for w in [640, 1279, 1821] {
+        desk.size(&m, w, if w == 640 { 410 } else { 783 })
+        let box = desk.work(&m)
+        for i in 0..way.MAX_WINDOWS {
+            expect(desk.add(&m, i + 1, 0, 560, 340))
+            for mode in [desk.Grid, desk.Stack] {
+                m.spaces[0].mode = mode
+                var placed = zeroed([way.MAX_WINDOWS]g.Rect)
+                for j in 0..=i {
+                    let r = desk.area(&m, &m.windows[j])
+                    expect(inside(r, box) && r.height > desk.BAR)
+                    for other in placed[..j] {
+                        let overlap = g.intersect(other, r)
+                        expect(overlap.width == 0 || overlap.height == 0)
+                    }
+                    placed[j] = r
+                }
+            }
+        }
+        expect(!desk.add(&m, 103, 0, 120, 160))
+        for i in 0..way.MAX_WINDOWS { desk.remove(&m, i + 1) }
+    }
+}
+
+// Dragging a top-left corner keeps the opposite corner fixed across min and max bounds.
+pub fn test_resize() {
+    let box = g.rect(10, 20, 1000, 700)
+    let start = g.rect(100, 100, 320, 240)
+    let small = desk.resized(box, start, 5, 999, 999, 180, 130, 400, 300)
+    expect(small.x == 240 && small.width == 180)
+    expect(small.y + small.height == 340 && small.height == 130 + desk.BAR)
+    let big = desk.resized(box, start, 5, -999, -999, 180, 130, 400, 300)
+    expect(big.width == 400 && big.x == 20 && big.y == box.y)
+    expect(big.height + big.y == start.height + start.y)
+}
+
+// Layout changes, ordering and snapping leave a window's saved floating size intact.
+pub fn test_restore() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 41, 0, 480, 320) && desk.add(&m, 42, 0, 360, 360))
+    let n = desk.find(&m, 41)
+    let was = n.loose
+    n.snap = desk.edge(&m, 3, 220)
+    expect(n.snap == desk.West && desk.area(&m, n).width > was.width)
+    m.spaces[0].mode = desk.Stack
+    let x = desk.area(&m, n).x
+    desk.focus(&m, 41)
+    expect_equal(desk.area(&m, n).x, x)
+    expect(desk.swap(&m, 41, 42) && desk.area(&m, n).x > x)
+    expect_equal(desk.cycle(&m, 1), 42)
+    m.spaces[0].mode = desk.Float
+    n.snap = desk.Free
+    expect(desk.area(&m, n).width == was.width && desk.area(&m, n).x == was.x)
+    expect_equal(desk.at_card(&m, 900, 600), 3)
+    expect_equal(desk.at_card(&m, 2, 200), -1)
+}

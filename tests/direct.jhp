@@ -1,0 +1,214 @@
+// No host input device, display, Vulkan driver or DRM master is required.
+import "../src/direct.jhp" as direct
+import gui as g
+import jway as way
+import jway.input.evdev as ev
+import std.task { Context }
+import std.testing { expect, expect_equal }
+import std.time { millis }
+import libjihoop.linux { Pipe, os_pipe, os_close, os_read, os_write, os_open_private, os_fd_info,
+    os_id, os_dup, os_duplicate, poll_fd, POLLIN }
+import libjihoop.numbers { LINUX_NR_RT_SIGPROCMASK, LINUX_NR_KILL }
+
+// Reject invalid output requests without taking ownership of a borrowed fd.
+pub fn test_lifecycle(ctx: *Context) {
+    var m = zeroed(direct.Monitor)
+    var o = zeroed(direct.Options)
+    var w = zeroed(g.Window)
+    expect_equal(direct.outputs(&o, ctx.mem), 2)
+    o.card = "card0"
+    expect(!direct.open(&m, &o, &w, ctx.mem))
+    o.card = "/dev/null"
+    o.connector = 0x100000000
+    expect(!direct.open(&m, &o, &w, ctx.mem))
+    o.connector = 0
+    o.count = 9
+    expect(!direct.open(&m, &o, &w, ctx.mem))
+    o.count = 1
+    o.inputs[0] = "event0"
+    expect(!direct.open(&m, &o, &w, ctx.mem))
+    o.count = 0
+    o.card = ""
+    o.by_fd = true
+    for fd in [-1, 1, 2, 0x80000000] {
+        o.fd = fd
+        expect(!direct.open(&m, &o, &w, ctx.mem))
+    }
+    let blank = os_open_private("/dev/null")
+    expect(blank >= 0)
+    o.fd = os_duplicate(blank)
+    expect_equal(os_close(blank), 0)
+    expect(o.fd >= 3)
+    expect_equal(direct.outputs(&o, ctx.mem), 1)
+    expect(!direct.open(&m, &o, &w, ctx.mem))
+    expect(direct.close(&m) && direct.close(&m) && w.arena == null)
+    expect_equal(os_fd_info(o.fd).status, 0)
+    expect_equal(os_close(o.fd), 0)
+}
+
+fn blocked() -> i64 {
+    var mask = 0
+    expect_equal(syscall(LINUX_NR_RT_SIGPROCMASK, 0, 0, &mask, 8), 0)
+    mask
+}
+
+// Keep private display descriptors out of stdin when launched with fd 0 closed.
+pub fn test_stdio() {
+    let saved = os_duplicate(0)
+    if saved >= 0 { expect_equal(os_close(0), 0) }
+    expect_equal(os_fd_info(0).status, -9)
+    var sig = zeroed(direct.Signals)
+    expect(direct.watch(&sig))
+    var buffer = zeroed([1]u8)
+    expect_equal(os_read(0, &buffer[0], 1), 0)
+    expect(direct.unwatch(&sig))
+    expect_equal(os_fd_info(0).status, -9)
+    if saved >= 0 {
+        expect_equal(os_dup(saved, 0), 0)
+        expect_equal(os_close(saved), 0)
+    }
+}
+
+// Wake on caller descriptors and SIGTERM, then restore the exact prior mask.
+pub fn test_signals() {
+    var sig = zeroed(direct.Signals)
+    var set = zeroed(way.Watches)
+    let before = blocked()
+    expect(direct.watch(&sig) && !direct.watch(&sig))
+    expect(!direct.terminating(&sig) && (blocked() & (1 << 14)) != 0)
+    var pair = zeroed(Pipe)
+    expect_equal(os_pipe(&pair), 0)
+    set.count = 2
+    set.fds[0] = poll_fd(-1, POLLIN)
+    set.fds[1] = poll_fd(pair.read_fd, POLLIN)
+    expect(match direct.poll(null, &sig, null, &set, 0) { g.Timeout => true, _ => false })
+    expect_equal(os_write(pair.write_fd, "x", 1), 1)
+    expect(match direct.poll(null, &sig, null, &set, 50) {
+            g.Wake(index, mask) => index == 1 && (mask & POLLIN) != 0, _ => false
+        })
+    // A ready client must not mask a shutdown. Each test has its own process.
+    expect_equal(syscall(LINUX_NR_KILL, os_id(), 15), 0)
+    expect_equal(syscall(LINUX_NR_KILL, os_id(), 2), 0)
+    expect(match direct.poll(null, &sig, null, &set, 50) { g.Quit => true, _ => false })
+    expect(direct.terminating(&sig) && direct.unwatch(&sig) && direct.unwatch(&sig))
+    expect_equal(blocked(), before)
+    expect_equal(os_close(pair.write_fd), 0)
+    expect_equal(os_close(pair.read_fd), 0)
+}
+
+struct Record { seconds: i64, micros: i64, kind: u16, code: u16, value: i32 }
+struct Session { monitor: direct.Monitor, signals: direct.Signals, set: way.Watches }
+
+fn attach(s: *Session) -> i64 {
+    let m = &s.monitor
+    var pair = zeroed(Pipe)
+    expect_equal(os_pipe(&pair), 0)
+    expect(ev.attach(&m.devices[m.count], pair.read_fd))
+    m.count += 1
+    pair.write_fd
+}
+
+fn send(fd: i64, kind: i64, code: i64, value: i64) {
+    var r = zeroed(Record)
+    r.kind = kind as u16
+    r.code = code as u16
+    r.value = value as i32
+    expect_equal(os_write(fd, (&r) as *u8, size_of(Record)), size_of(Record))
+}
+
+fn next(s: *Session) -> g.Event {
+    direct.poll(&s.monitor, &s.signals, null, &s.set, 0)
+}
+
+fn scan(s: *Session, code: i64, down: bool) {
+    expect(match next(s) { g.Scan(c, d) => c == code && d == down, _ => false })
+}
+
+// Clamp relative motion, convert wheel units and release all buttons on loss.
+pub fn test_pointer() {
+    var s = zeroed(Session)
+    expect(direct.watch(&s.signals))
+    s.monitor.display.width = 20
+    s.monitor.display.height = 12
+    let fd = attach(&s)
+    send(fd, 2, 0, 250)
+    send(fd, 2, 1, -1)
+    send(fd, 1, 0x110, 1)
+    send(fd, 1, 0x111, 1)
+    send(fd, 2, 8, 2)
+    send(fd, 2, 6, -1)
+    send(fd, 0, 0, 0)
+    expect(match next(&s) { g.Motion(x, y) => x == 19 && y == 0, _ => false })
+    expect(s.monitor.dirty)
+    expect(match next(&s) { g.Click(x, y) => x == 19 && y == 0, _ => false })
+    expect(match next(&s) { g.MouseButton(b, d, x, y) => b == 3 && d && x == 19 && y == 0, _ => false })
+    expect(match next(&s) { g.Scroll(x, y) => x == -2560 && y == -5120, _ => false })
+    expect_equal(os_close(fd), 0)
+    expect(match next(&s) { g.Release(x, y) => x == 19 && y == 0, _ => false })
+    expect(match next(&s) { g.MouseButton(b, d, _, _) => b == 3 && !d, _ => false })
+    expect(match next(&s) { g.Timeout => true, _ => false })
+    expect_equal(s.monitor.devices[0].fd, -1)
+    expect(direct.close(&s.monitor) && direct.unwatch(&s.signals))
+}
+
+// Deliver raw and translated keys in order and preserve shared modifiers on loss.
+pub fn test_keyboard() {
+    var s = zeroed(Session)
+    expect(direct.watch(&s.signals))
+    let a = attach(&s)
+    let b = attach(&s)
+    send(a, 1, 42, 1)
+    send(a, 1, 30, 1)
+    send(a, 1, 30, 0)
+    send(a, 1, 42, 0)
+    send(a, 0, 0, 0)
+    scan(&s, 42, true)
+    scan(&s, 30, true)
+    expect(match next(&s) { g.Stroke(cp, m) => cp == ('A' as i64) && m == g.SHIFT, _ => false })
+    scan(&s, 30, false)
+    scan(&s, 42, false)
+    send(a, 1, 29, 1)
+    send(a, 0, 0, 0)
+    scan(&s, 29, true)
+    send(b, 1, 29, 1)
+    send(b, 0, 0, 0)
+    expect(match next(&s) { g.Timeout => true, _ => false })
+    expect_equal(os_close(a), 0)
+    expect(match next(&s) { g.Timeout => true, _ => false })
+    send(b, 1, 56, 1)
+    send(b, 1, 14, 1)
+    send(b, 0, 0, 0)
+    scan(&s, 56, true)
+    expect(match next(&s) { g.Quit => true, _ => false })
+    expect(direct.terminating(&s.signals))
+    expect_equal(os_close(b), 0)
+    expect(direct.close(&s.monitor) && direct.unwatch(&s.signals))
+}
+
+// Repeat translated controls without manufacturing extra client key presses.
+pub fn test_repeat() {
+    var s = zeroed(Session)
+    expect(direct.watch(&s.signals))
+    let fd = attach(&s)
+    send(fd, 1, 105, 1)
+    send(fd, 0, 0, 0)
+    scan(&s, 105, true)
+    expect(match next(&s) { g.Stroke(key, mods) => key == g.LEFT && mods == 0, _ => false })
+    var repeated = false
+    let until = millis() + 1500
+    while millis() < until {
+        match direct.poll(&s.monitor, &s.signals, null, &s.set, 500) {
+            g.Timeout => { continue }
+            g.Stroke(key, mods) => { repeated = key == g.LEFT && mods == 0 }
+            _ => {}
+        }
+        break
+    }
+    expect(repeated)
+    send(fd, 1, 105, 0)
+    send(fd, 0, 0, 0)
+    scan(&s, 105, false)
+    expect(match next(&s) { g.Timeout => true, _ => false })
+    expect_equal(os_close(fd), 0)
+    expect(direct.close(&s.monitor) && direct.unwatch(&s.signals))
+}

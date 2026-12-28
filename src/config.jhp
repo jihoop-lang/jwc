@@ -1,0 +1,143 @@
+// Static, opt-in configuration. Parse every entry before opening a display or
+// starting a child. Argument vectors borrow strings from the decoded document.
+import std.arena as mem
+import std.file
+import std.json
+import std.option { Some, None }
+import std.result { Ok, Err }
+import std.string { to_c, view }
+import std.text
+import "layout.jhp" as desk
+import "options.jhp" as cli
+
+pub const MAX_APPS = 16
+pub struct Workspace { name: str, mode: desk.Mode, wallpaper: i64, master: i64 }
+pub struct Entry { name: str, keywords: str, argv: []str, space: i64, autostart: bool }
+pub struct Config {
+    spaces: [desk.SPACES]Workspace, apps: [MAX_APPS]Entry, count: i64
+}
+
+fn fields(a: *mem.Arena, v: *json.Value, allowed: []str) -> str {
+    if v.kind != json.OBJECT { return "expected an object" }
+    for child in json.children(v) {
+        let name = str(child.key)
+        var known = false
+        for key in allowed { if key == name { known = true; break } }
+        if !known { return format(a, f"unknown key '{name}'") }
+        if child != json.field(v, child.key) { return format(a, f"duplicate key '{name}'") }
+    }
+    ""
+}
+
+fn label(v: *json.Value, limit: i64) -> str {
+    let raw = json.text(v)
+    if raw == null { return "" }
+    let value = text.trim(str(raw))
+    if value.len > limit { return "" }
+    for b in value { if b < 32 || b == 127 { return "" } }
+    value
+}
+
+fn workspace(a: *mem.Arena, w: *Workspace, v: *json.Value) -> str {
+    let err = fields(a, v, ["name", "layout", "wallpaper", "master"])
+    if err.len != 0 { return err }
+    if json.field(v, "name") != null {
+        w.name = label(json.field(v, "name"), 96)
+        if w.name.len == 0 { return "expected a name of 1 to 96 bytes" }
+    }
+    if json.field(v, "layout") != null {
+        let value = label(json.field(v, "layout"), 16)
+        match cli.mode(value) {
+            None => { return "layout must be float, master or grid" }
+            Some(mode) => { w.mode = mode }
+        }
+    }
+    if json.field(v, "wallpaper") != null {
+        w.wallpaper = json.integer(json.field(v, "wallpaper"))
+        if w.wallpaper < 1 || w.wallpaper > 4 { return "wallpaper must be between 1 and 4" }
+    }
+    if json.field(v, "master") != null {
+        w.master = json.integer(json.field(v, "master"))
+        if w.master < 30 || w.master > 75 { return "master width must be between 30 and 75 percent" }
+    }
+    ""
+}
+
+fn application(a: *mem.Arena, e: *Entry, v: *json.Value) -> str {
+    let err = fields(a, v, ["name", "argv", "keywords", "workspace", "autostart"])
+    if err.len != 0 { return err }
+    e.name = label(json.field(v, "name"), 96)
+    if e.name.len == 0 { return "expected a name of 1 to 96 bytes" }
+    if json.field(v, "keywords") != null {
+        e.keywords = label(json.field(v, "keywords"), 256)
+        if e.keywords.len == 0 { return "expected search keywords of 1 to 256 bytes" }
+    }
+    if json.field(v, "workspace") != null {
+        e.space = json.integer(json.field(v, "workspace"))
+        if e.space < 1 || e.space > desk.SPACES { return "workspace must be between 1 and 4" }
+    }
+    let auto = json.field(v, "autostart")
+    if auto != null {
+        if auto.kind != json.BOOLEAN { return "autostart must be a boolean" }
+        e.autostart = json.enabled(v, "autostart")
+    }
+    let args = json.field(v, "argv")
+    if args == null || args.kind != json.ARRAY || args.first == null { return "expected a nonempty argv array" }
+    let words = mem.alloc_array(str, a, 64)
+    var count = 0
+    for arg in json.children(args) {
+        if count == 64 { return "argv accepts up to 64 words" }
+        let word = json.text(arg)
+        if word == null { return "argv must contain strings without NUL" }
+        if count == 0 && arg.size == 0 { return "the program name cannot be empty" }
+        if arg.size > 4096 { return "an argument exceeds 4096 bytes" }
+        words[count] = str(word)
+        count += 1
+    }
+    e.argv = slice_from(words, count)
+    ""
+}
+
+pub fn parse(a: *mem.Arena, config: *Config, raw: str) -> str {
+    var next = zeroed(Config)
+    var root: *json.Value = null
+    match json.try_decode(a, raw) {
+        Ok(v) => { root = v }
+        Err(issue) => { return format(a, f"line {issue.line}, column {issue.column}: {issue.message}") }
+    }
+    let err = fields(a, root, ["workspaces", "apps"])
+    if err.len != 0 { return err }
+    let spaces = json.field(root, "workspaces")
+    if spaces != null && spaces.kind != json.ARRAY { return "workspaces must be an array" }
+    for i, v in json.children(spaces) {
+        if i == next.spaces.len { return "at most four workspaces are supported" }
+        let why = workspace(a, &next.spaces[i], v)
+        if why.len != 0 { return format(a, f"workspace {i+1}: {why}") }
+    }
+    let apps = json.field(root, "apps")
+    if apps != null && apps.kind != json.ARRAY { return "apps must be an array" }
+    for i, v in json.children(apps) {
+        if i == next.apps.len { return "at most 16 launcher entries are supported" }
+        let why = application(a, &next.apps[i], v)
+        if why.len != 0 { return format(a, f"app {i+1}: {why}") }
+        next.count += 1
+    }
+    *config = next
+    ""
+}
+
+pub fn read(a: *mem.Arena, config: *Config, path: str) -> str {
+    let bytes = file.read(a, to_c(a, path), 131072)
+    if bytes == null { return "cannot read configuration (expected a regular file up to 128 KiB)" }
+    parse(a, config, str(view(bytes)))
+}
+
+pub fn configure(m: *desk.Model, config: *Config, o: *cli.Options) {
+    for i in 0..desk.SPACES {
+        let space = &m.spaces[i]
+        let pref = &config.spaces[i]
+        space.mode = if o.layout_set { o.mode } else { pref.mode }
+        if pref.wallpaper > 0 { space.wallpaper = pref.wallpaper - 1 }
+        if pref.master > 0 { space.ratio = pref.master * 10 }
+    }
+}

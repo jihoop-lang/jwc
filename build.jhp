@@ -1,0 +1,18 @@
+import std.build { Context, capture, executable, run }
+import std.text { trim }
+
+// Mirror the installed layout. Keep fonts and wallpapers next to bin/.
+pub fn build(ctx: *Context) {
+    executable(ctx, "src/main.jhp", "out/bin/jwc")
+    let gui = trim(capture(ctx, [ctx.compiler, "path", "gui"]))
+    run(ctx, ["ln", "-sfnT", format(ctx.mem, f"{gui}/assets"), "out/assets"])
+    run(ctx, ["ln", "-sfnT", "../assets", "out/wallpapers"])
+    run(ctx, ["ln", "-sfnT", "bin/jwc", "out/jwc"])
+}
+
+// Build jwc and a private parent display from the locked jway revision.
+pub fn display(ctx: *Context) {
+    build(ctx)
+    let source = trim(capture(ctx, [ctx.compiler, "path", "jway"]))
+    executable(ctx, format(ctx.mem, f"{source}/examples/headless.jhp"), "out/jway")
+}

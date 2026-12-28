@@ -1,0 +1,78 @@
+import "../src/apps/sketch.jhp" as art
+import std.arena as mem
+import std.testing { expect, expect_equal }
+
+// A stroke started on paper follows its page through a resize and an outside release.
+pub fn test_pointer() {
+    let a = mem.arena()
+    let s = art.create(a)
+    let small = art.page(540, 360)
+    let large = art.page(1200, 648)
+    expect(!art.start(s, small, 235, 324))
+    expect(art.start(s, small, 270, 144))
+    expect(!art.extend(s, small, 270, 144))
+    expect(art.extend(s, small, 135, 72))
+    let line = &s.strokes[0]
+    expect_equal(art.project(large, line.points[0]), art.Point { x: 600, y: 288 })
+    expect_equal(art.project(large, line.points[1]), art.Point { x: 330, y: 144 })
+    expect(art.finish(s, large, 58, -7))
+    expect_equal(art.project(large, line.points[2]), art.Point { x: 58, y: -7 })
+    expect(!art.extend(s, small, 10, 10) && line.count == 3)
+    mem.release(a)
+}
+
+// Undo and redo the starter, a dot and a clear. Editing a past state replaces its future.
+pub fn test_history() {
+    let a = mem.arena()
+    let s = art.create(a)
+    let box = art.page(540, 360)
+    expect(art.starter(s))
+    art.clear(s)
+    art.clear(s)
+    expect(s.cursor == 1 && !art.starter(s))
+    expect(art.start(s, box, 20, 30))
+    art.finish(s, box, 20, 30)
+    expect_equal(s.strokes[1].count, 1)
+    art.undo(s)
+    art.undo(s)
+    expect(art.starter(s))
+    art.redo(s)
+    art.redo(s)
+    expect(!art.starter(s) && s.cursor == 2)
+    art.undo(s)
+    let original = s.strokes[1].color
+    s.color = 2
+    s.weight = 2
+    expect(art.start(s, box, 50, 20))
+    art.finish(s, box, 50, 50)
+    art.redo(s)
+    expect(s.count == 2 && s.cursor == 2)
+    expect(s.strokes[1].width == 10 && s.strokes[1].color != original)
+    mem.release(a)
+}
+
+// Long drags retain both ends. Even a saturated history permits a clear and fresh drawing.
+pub fn test_limits() {
+    let a = mem.arena()
+    let s = art.create(a)
+    let box = art.page(540, 360)
+    expect(art.start(s, box, 10, 12))
+    for i in 0..art.SAMPLES * 3 { art.extend(s, box, i % 540, i % 288); }
+    art.finish(s, box, 396, 214)
+    let line = &s.strokes[0]
+    expect(line.count <= art.SAMPLES)
+    expect_equal(art.project(box, line.points[0]), art.Point { x: 10, y: 12 })
+    expect_equal(art.project(box, line.points[line.count - 1]), art.Point { x: 396, y: 214 })
+    for i in 1..art.LIMIT {
+        expect(art.start(s, box, 1, 2))
+        art.finish(s, box, 1, 2)
+    }
+    expect(!art.start(s, box, 1, 2))
+    art.clear(s)
+    art.undo(s)
+    expect(art.starter(s) && s.cursor == art.LIMIT)
+    art.redo(s)
+    expect(art.start(s, box, 3, 4))
+    expect(!art.starter(s) && s.count == 1)
+    mem.release(a)
+}

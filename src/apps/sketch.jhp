@@ -1,0 +1,400 @@
+// A fixed aspect sheet keeps freehand strokes and the starter illustration
+// in the same coordinate system, even during a resize or pointer grab.
+import gui as g
+import std.arena as mem
+import std.task as task
+import "../paint.jhp" as p
+import "../language.jhp" as lang
+import "common.jhp" { Vector, rotate, nearest }
+
+const PAPER = 0xfffcf2
+const INK = 0x26314a
+const TEAL = 0x159f94
+const CORAL = 0xf56d54
+const GOLD = 0xffbc3f
+const VIOLET = 0x7961bc
+const TOOLBAR = 72
+const UNDO = 8
+const REDO = 9
+const CLEAR = 10
+pub const LIMIT = 256
+pub const SAMPLES = 512
+
+pub struct Point { x: i64, y: i64 }
+pub struct Stroke { points: [SAMPLES]Vector, count: i64, color: i64, width: i64 }
+pub struct Sheet {
+    strokes: *Stroke, cursor: i64, count: i64, drawing: bool
+    color: i64, weight: i64, private blank: bool, private full: bool
+}
+
+pub fn create(a: *mem.Arena) -> *Sheet {
+    let s = mem.alloc_one(Sheet, a)
+    s.strokes = mem.alloc_array(Stroke, a, LIMIT + 1)
+    s.weight = 1
+    s
+}
+
+pub fn page(width: i64, height: i64) -> g.Rect {
+    g.fit_image(540, 288, g.rect(0, 0, width, height - TOOLBAR))
+}
+
+fn ink(index: i64) -> i64 {
+    let colors = [INK, TEAL, CORAL, GOLD, VIOLET]
+    colors[index]
+}
+
+fn weight(index: i64) -> i64 {
+    let sizes = [2, 5, 10]
+    sizes[index]
+}
+
+// Keep normalized points outside the clip so a drag across a corner never
+// draws a spurious line along its edge.
+fn local(value: i64, extent: i64) -> f64 {
+    if value < -extent { return -1.0 }
+    if value > 2 * extent { return 2.0 }
+    value as f64 / extent as f64
+}
+
+pub fn project(box: g.Rect, point: Vector) -> Point {
+    Point {
+        x: box.x + nearest(point.x * box.width as f64),
+        y: box.y + nearest(point.y * box.height as f64),
+    }
+}
+
+// A zero-length stroke is an undoable clear. At capacity, only evict
+// strokes hidden behind a clear. Reserve one slot for Clear itself.
+fn visible(s: *Sheet) -> i64 {
+    var i = s.cursor
+    while i > 0 && s.strokes[i - 1].count != 0 { i -= 1 }
+    i
+}
+
+pub fn starter(s: *Sheet) -> bool { !s.blank && visible(s) == 0 }
+
+pub fn undo(s: *Sheet) {
+    s.drawing = false
+    s.full = false
+    if s.cursor > 0 { s.cursor -= 1 }
+}
+
+pub fn redo(s: *Sheet) {
+    s.drawing = false
+    if s.cursor < s.count { s.cursor += 1 }
+}
+
+pub fn clear(s: *Sheet) {
+    s.drawing = false
+    s.full = false
+    if s.cursor == visible(s) && !starter(s) { return }
+    s.strokes[s.cursor].count = 0
+    s.cursor += 1
+    s.count = s.cursor
+}
+
+pub fn extend(s: *Sheet, box: g.Rect, x: i64, y: i64) -> bool {
+    if !s.drawing || box.width <= 0 || box.height <= 0 { return false }
+    let line = &s.strokes[s.cursor - 1]
+    let point = Vector { x: local(x - box.x, box.width), y: local(y - box.y, box.height) }
+    if line.count > 0 && line.points[line.count - 1] == point { return false }
+    if line.count == SAMPLES {
+        // Decimate a long uninterrupted drag instead of dropping its end.
+        for i in 1..SAMPLES / 2 { line.points[i] = line.points[i * 2] }
+        line.points[SAMPLES / 2] = line.points[SAMPLES - 1]
+        line.count = SAMPLES / 2 + 1
+    }
+    line.points[line.count] = point
+    line.count += 1
+    true
+}
+
+pub fn finish(s: *Sheet, box: g.Rect, x: i64, y: i64) -> bool {
+    let moved = extend(s, box, x, y)
+    s.drawing = false
+    moved
+}
+
+pub fn start(s: *Sheet, box: g.Rect, x: i64, y: i64) -> bool {
+    if !g.contains(box, x, y) { return false }
+    if s.cursor >= LIMIT {
+        let skip = visible(s)
+        if skip == 0 { s.full = true; return false }
+        for i in skip..s.cursor { s.strokes[i - skip] = s.strokes[i] }
+        s.cursor -= skip
+        s.blank = true
+    }
+    let line = &s.strokes[s.cursor]
+    line.count = 0
+    line.color = ink(s.color)
+    line.width = weight(s.weight)
+    s.cursor += 1
+    s.count = s.cursor
+    s.drawing = true
+    s.full = false
+    extend(s, box, x, y)
+}
+
+fn pen(w: *g.Window, box: g.Rect, line: *Stroke) -> bool {
+    var a = project(box, line.points[0])
+    let thick = line.width as f32 * box.width as f32 / 540.0f32
+    for i in 0..line.count {
+        let b = project(box, line.points[i])
+        if !g.line(w, a.x, a.y, b.x, b.y, thick, line.color) { return false }
+        a = b
+    }
+    true
+}
+
+fn at(box: g.Rect, x: i64, y: i64) -> Point {
+    project(box, Vector { x: x as f64 / 540.0, y: y as f64 / 288.0 })
+}
+
+fn disc(w: *g.Window, box: g.Rect, x: i64, y: i64, radius: i64, rgb: i64) -> bool {
+    let a = at(box, x, y)
+    let r = (radius * box.width + 270) / 540
+    g.rounded(w, g.rect(a.x - r, a.y - r, 2 * r, 2 * r), r, rgb)
+}
+
+// Each orbit uses two arbitrary axes and one turn in 120 steps.
+fn orbit(w: *g.Window, box: g.Rect, u: Point, v: Point, rgb: i64) -> bool {
+    var angle = Vector { x: 1.0, y: 0.0 }
+    var a = at(box, 270 + u.x, 144 + u.y)
+    for i in 0..120 {
+        angle = rotate(angle, 0.998629534755, 0.052335956243)
+        let b = project(box, Vector {
+                x: (270.0 + u.x as f64 * angle.x + v.x as f64 * angle.y) / 540.0,
+                y: (144.0 + u.y as f64 * angle.x + v.y as f64 * angle.y) / 288.0,
+            })
+        if !g.line(w, a.x, a.y, b.x, b.y, box.width as f32 / 112.0f32, rgb) { return false }
+        a = b
+    }
+    true
+}
+
+// A four-point star has a curved taper on each side.
+fn star(w: *g.Window, box: g.Rect, x: i64, y: i64, radius: i64, rgb: i64) -> bool {
+    let a = at(box, x, y)
+    let r = (radius * box.width + 270) / 540
+    if r == 0 { return true }
+    for i in -r..=r {
+        let left = if i < 0 { r + i } else { r - i }
+        let dx = left * left * 4 / (5 * r)
+        if !g.line(w, a.x - dx, a.y + i, a.x + dx, a.y + i, 1.6, rgb) { return false }
+    }
+    true
+}
+
+fn illustration(w: *g.Window, box: g.Rect) -> bool {
+    orbit(w, box, Point { x: 161, y: -67 }, Point { x: 19, y: 55 }, TEAL) &&
+        orbit(w, box, Point { x: 121, y: 87 }, Point { x: -42, y: 47 }, CORAL) &&
+        star(w, box, 270, 144, 48, GOLD) &&
+        star(w, box, 92, 106, 13, INK) &&
+        star(w, box, 426, 181, 19, INK) &&
+        star(w, box, 331, 38, 9, TEAL) &&
+        disc(w, box, 430, 71, 15, PAPER) && disc(w, box, 430, 71, 11, TEAL) &&
+        disc(w, box, 175, 233, 13, PAPER) && disc(w, box, 175, 233, 9, CORAL) &&
+        disc(w, box, 391, 231, 14, PAPER) && disc(w, box, 391, 231, 10, INK) &&
+        disc(w, box, 121, 147, 4, GOLD) && disc(w, box, 401, 55, 4, CORAL) &&
+        disc(w, box, 359, 135, 4, TEAL) && disc(w, box, 184, 141, 3, INK)
+}
+
+fn paper(w: *g.Window, box: g.Rect, s: *Sheet) -> bool {
+    if box.width == 0 || box.height == 0 { return true }
+    if !g.fill(w, box, PAPER) || !g.clip(w, box) { return false }
+    for row in 0..16 {
+        for col in 0..30 {
+            if !disc(w, box, col * 18 + 9, row * 18 + 9, 1, 0xe8e2d3) { return false }
+        }
+    }
+    if starter(s) && !illustration(w, box) { return false }
+    for i in visible(s)..s.cursor {
+        if !pen(w, box, &s.strokes[i]) { return false }
+    }
+    g.unclip(w)
+}
+
+struct App {
+    paint: p.Paint, sheet: *Sheet, controls: g.Controls, tools: [11]g.Rect
+    box: g.Rect, bar: g.Rect, damage: g.Rect
+}
+
+fn layout(a: *App) {
+    let w = a.paint.w
+    a.box = page(w.width, w.height)
+    let step = if w.width >= 440 { 34 } else if w.width < 320 { 24 } else { (w.width - 52) / a.tools.len }
+    let width = 11 * step + 36
+    let x = (w.width - width) / 2
+    let y = w.height - TOOLBAR / 2
+    a.bar = g.rect(x, y - 23, width, 46)
+    for i in 0..a.tools.len {
+        let offset = if i < 5 { 0 } else if i < 8 { 10 } else { 20 }
+        a.tools[i] = g.rect(x + 8 + i * step + offset, y - 16, step, 32)
+    }
+}
+
+fn arrow(w: *g.Window, x: i64, y: i64, dir: i64, rgb: i64) -> bool {
+    g.line(w, x - 4 * dir, y - 4, x + 7 * dir, y - 4, 1.8, rgb) &&
+        g.line(w, x + 2 * dir, y - 9, x + 7 * dir, y - 4, 1.8, rgb) &&
+        g.line(w, x + 2 * dir, y + 1, x + 7 * dir, y - 4, 1.8, rgb) &&
+        g.clip(w, g.rect(if dir > 0 { x - 10 } else { x + 4 }, y - 8, 6, 18)) &&
+        g.stroke(w, g.rect(x - 4 * dir - 6, y - 5, 12, 12), 6, 1.8, rgb) && g.unclip(w) &&
+        g.line(w, x - 4 * dir, y + 6, x + 3 * dir, y + 6, 1.8, rgb)
+}
+
+fn tool(a: *App, i: i64) -> bool {
+    let w = a.paint.w
+    let s = a.sheet
+    let box = a.tools[i]
+    let x = box.x + box.width / 2
+    let y = box.y + box.height / 2
+    let hot = g.hovered(&a.controls, i)
+    if hot || (a.controls.keyboard && a.controls.focus == i) || i == 5 + s.weight {
+        if !g.rounded(w, box, 10, if g.pressed(&a.controls, i) { 0xdadbdc } else { 0xebece9 }) { return false }
+    }
+    if i < 5 {
+        let r = if box.width < 28 { 7 } else { 9 }
+        let swatch = g.rect(x - r, y - r, 2 * r, 2 * r)
+        if s.color == i && !g.stroke(w, p.expand(swatch, 4), r + 4, 1.8, ink(i)) { return false }
+        return g.rounded(w, swatch, r, ink(i))
+    }
+    if i < 8 {
+        let r = weight(i - 5) / 2 + 1
+        return g.rounded(w, g.rect(x - r, y - r, 2 * r, 2 * r), r, INK)
+    }
+    if i == UNDO { return arrow(w, x, y, -1, if s.cursor == 0 { 0xb5b7bf } else { INK }) }
+    if i == REDO { return arrow(w, x, y, 1, if s.cursor == s.count { 0xb5b7bf } else { INK }) }
+    let rgb = if hot { CORAL } else { INK }
+    g.stroke(w, g.rect(x - 6, y - 4, 12, 12), 3, 1.6, rgb) &&
+        g.line(w, x - 8, y - 5, x + 8, y - 5, 1.8, rgb) && g.line(w, x - 2, y - 8, x + 2, y - 8, 1.8, rgb)
+}
+
+fn draw(a: *App) -> bool {
+    let q = &a.paint
+    let w = q.w
+    let r = a.bar
+    var shadow = p.tone(0x625446, 0.17)
+    shadow.softness = 15.0
+    let back = g.rect(r.x, r.y + 3, r.width, r.height)
+    if !p.begin(q, 0xf1ecdf) || !paper(w, a.box, a.sheet) ||
+        !g.paint(w, back, 16.0, shadow) || !g.rounded(w, r, 16, 0xffffff) { return false }
+    for i in [5, 8] {
+        if !g.fill(w, g.rect(a.tools[i].x - 5, r.y + 12, 1, 22), 0xe3dfd7) { return false }
+    }
+    for i in 0..a.tools.len { if !tool(a, i) { return false } }
+    let i = if a.controls.keyboard && a.controls.hover == 0 { a.controls.focus } else { a.controls.hover - 1 }
+    if i >= 0 || a.sheet.full {
+        let names = ["Ink   1", "Teal   2", "Coral   3", "Gold   4", "Violet   5",
+            "Fine", "Medium", "Bold", "Undo   Ctrl+Z", "Redo   Ctrl+Shift+Z", "Clear   Ctrl+Delete"]
+        let korean = ["먹색   1", "청록   2", "산호색   3", "금색   4", "보라   5",
+            "가는 선", "보통 선", "굵은 선", "실행 취소   Ctrl+Z", "다시 실행   Ctrl+Shift+Z", "모두 지우기   Ctrl+Delete"]
+        let title = if q.ko {
+            if i >= 0 { str(korean[i]) } else { "실행 취소하거나 지워 주세요" }
+        } else if i >= 0 { str(names[i]) } else { "Full. Undo or clear to draw." }
+        let width = p.width(q, title, 13, true) + 26
+        var x = if i >= 0 { a.tools[i].x + (a.tools[i].width - width) / 2 } else { (w.width - width) / 2 }
+        if x + width > w.width - 6 { x = w.width - width - 6 }
+        if x < 6 { x = 6 }
+        let box = g.rect(x, r.y - 34, width, 26)
+        if !g.rounded(w, box, 13, INK) ||
+            !p.text(q, title, box, 13, true, p.INK, p.Center) { return false }
+    }
+    (a.damage.width == 0 || g.damage(w, a.damage)) && g.present(w)
+}
+
+fn choose(s: *Sheet, i: i64) {
+    if i < 5 { s.color = i }
+    else if i < 8 { s.weight = i - 5 }
+    else if i == UNDO { undo(s) }
+    else if i == REDO { redo(s) }
+    else if i == CLEAR { clear(s) }
+}
+
+// Only the new segment changed during a drag. A decimation rewrites
+// earlier samples as well, so that frame still requires a full repaint.
+fn drag(a: *App, x: i64, y: i64, released: bool) -> bool {
+    let s = a.sheet
+    let line = &s.strokes[s.cursor - 1]
+    let old = line.count
+    let moved = if released { finish(s, a.box, x, y) } else { extend(s, a.box, x, y) }
+    if !moved || old == SAMPLES { return moved }
+    let from = project(a.box, line.points[old - 1])
+    let to = project(a.box, line.points[old])
+    let left = if to.x < from.x { to.x } else { from.x }
+    let top = if to.y < from.y { to.y } else { from.y }
+    let r = g.rect(left, top, from.x + to.x - 2 * left + 1, from.y + to.y - 2 * top + 1)
+    let pad = line.width * a.box.width / (2 * 540) + 2
+    a.damage = g.intersect(a.box, p.expand(r, pad))
+    a.damage.width > 0 && a.damage.height > 0
+}
+
+fn input(a: *App, e: g.Event) -> bool {
+    let s = a.sheet
+    a.damage = zeroed(g.Rect)
+    var event = e
+    match e {
+        g.Redraw => { layout(a); a.controls = zeroed(g.Controls); return true }
+        g.Focus(on) => {
+            if !on {
+                s.drawing = false
+                a.controls = zeroed(g.Controls)
+                return true
+            }
+        }
+        g.Click(x, y) => {
+            if g.contains(a.box, x, y) {
+                a.controls = zeroed(g.Controls)
+                start(s, a.box, x, y)
+                return true
+            }
+        }
+        g.Motion(x, y) => { if s.drawing { return drag(a, x, y, false) } }
+        g.Release(x, y) => { if s.drawing { return drag(a, x, y, true) } }
+        g.Stroke(k, mods) => {
+            let key = if k >= 0 && k < 128 { k as u8 } else { 0 as u8 }
+            if mods == g.CTRL && key == 'z' { undo(s); return true }
+            if (mods == (g.CTRL | g.SHIFT) && (key == 'Z' || key == 'z')) ||
+                (mods == g.CTRL && key == 'y') { redo(s); return true }
+            if mods == g.CTRL && k == g.DELETE { clear(s); return true }
+            if mods == 0 && key >= '1' && key <= '5' { s.color = k - '1' as i64; return true }
+            if mods == 0 && key == '[' && s.weight > 0 { s.weight -= 1; return true }
+            if mods == 0 && key == ']' && s.weight < 2 { s.weight += 1; return true }
+            if mods == g.SHIFT && (k == 9 || k == g.BACK_TAB) { event = g.Key(g.BACK_TAB) }
+            else if mods == 0 { event = g.Key(k) } else { return false }
+        }
+        _ => {}
+    }
+    let before = a.controls
+    let button = g.input(&a.controls, &a.tools[0], a.tools.len, event)
+    if button >= 0 { choose(s, button); return true }
+    before != a.controls
+}
+
+fn loop(a: *App) -> i64 {
+    let w = a.paint.w
+    if !g.enable_keyboard(w) || !g.minimum(w, 320, 230) { return 1 }
+    layout(a)
+    var dirty = true
+    while true {
+        if dirty && !draw(a) { return 1 }
+        let event = g.wait(w)
+        match event {
+            g.Quit => { return 0 }
+            g.Failed => { return 1 }
+            _ => { dirty = input(a, event) }
+        }
+    }
+    1
+}
+
+pub fn run(ctx: *task.Context) -> i64 {
+    let a = mem.alloc_one(App, ctx.mem)
+    a.sheet = create(ctx.mem)
+    let env = task.environment(ctx)
+    var w = zeroed(g.Window)
+    if !g.open(&w, if lang.korean(env) { "스케치" } else { "Sketch" }, 540, 360, env) { return 1 }
+    let status = if p.load(&a.paint, &w, env) { loop(a) } else { 1 }
+    p.release(&a.paint)
+    g.close(&w)
+    status
+}

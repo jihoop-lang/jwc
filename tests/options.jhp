@@ -1,0 +1,61 @@
+import "../src/options.jhp" as cli
+import "../src/layout.jhp" as desk
+import std.testing { expect, expect_equal }
+
+fn invalid(args: []str) -> bool {
+    var o = zeroed(cli.Options)
+    !cli.parse(&o, args)
+}
+
+// Keep real command arguments intact and select demo clients only when requested or implicit.
+pub fn test_command() {
+    var a = zeroed(cli.Options)
+    expect(cli.parse(&a, zeroed([]str)) && a.demo && a.width == 1280 && a.height == 800)
+    var b = zeroed(cli.Options)
+    expect(cli.parse(&b, ["--socket", "/tmp/an actual path", "--", "app", "a b", "", "--size"]))
+    expect(!b.demo && b.command.len == 4 && b.command[1] == "a b")
+    expect_equal(b.command[2], "")
+    expect_equal(b.command[3], "--size")
+    var c = zeroed(cli.Options)
+    expect(cli.parse(&c, ["--layout", "master", "--workspace", "4", "--snapshot", "demo.bmp", "--overview"]))
+    expect(c.mode == desk.Stack && c.space == 3 && c.panel == cli.Overview)
+    expect(c.backend == cli.Headless && c.demo && c.no_motion)
+}
+
+// Reject invalid dimensions, ambiguous actions and conflicting socket paths before launch.
+pub fn test_invalid() {
+    expect(invalid(["--size", "639", "400"]))
+    expect(invalid(["--size", "640", "399"]))
+    expect(invalid(["--size", "8193", "400"]))
+    expect(invalid(["--size", "640", "9999999999999999999999999999999999999999"]))
+    expect(invalid(["--workspace", "0"]) && invalid(["--workspace", "5"]))
+    expect(invalid(["--demo", "--empty"]) && invalid(["--empty", "--", "test"]))
+    expect(invalid(["--layout", "portrait"]) && invalid(["--overview", "--launcher"]))
+    expect(invalid(["--"]) && invalid(["--", ""]) && invalid(["--bogus"]))
+    expect(invalid(["--socket", "relative"]) && invalid(["--control", "relative"]))
+    expect(invalid(["--socket", "/same", "--control", "/same"]))
+    expect(invalid(["--snapshot", "img", "--socket", "/same"]))
+}
+
+// Require explicit devices for direct output and preserve all input paths without opening any.
+pub fn test_monitor() {
+    var o = zeroed(cli.Options)
+    expect(cli.parse(&o, ["--input", "/a b", "--kms-fd", "7", "0", "--input", "/b", "--zero-copy"]))
+    expect(o.kms.by_fd && o.kms.fd == 7 && o.kms.connector == 0 && o.kms.count == 2 && o.kms.zero_copy)
+    expect(o.kms.inputs[0] == "/a b" && o.kms.inputs[1] == "/b")
+    expect(invalid(["--input", "/event0"]) && invalid(["--kms", "/card", "-1"]))
+    expect(invalid(["--kms", "/card", "0", "--snapshot", "x.bmp"]))
+    expect(invalid(["--kms-fd", "2", "1"]) && invalid(["--outputs-fd", "2147483648"]))
+    expect(invalid(["--headless", "--kms", "/card", "0"]))
+    expect(invalid(["--outputs", "card1"]) && invalid(["--outputs", "/card", "--demo"]))
+}
+
+// An explicit UI language is independent of client program arguments.
+pub fn test_language() {
+    var o = zeroed(cli.Options)
+    expect(cli.parse(&o, ["--lang", "ko", "--", "app", "--lang", "en"]))
+    expect(o.language == "ko" && o.command.len == 3 && o.command[2] == "en")
+    expect(invalid(["--lang", "fr"]))
+    expect(invalid(["--lang", "en", "--lang", "ko"]))
+    expect(invalid(["--config", "a", "--config", "b"]))
+}

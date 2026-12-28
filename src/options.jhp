@@ -1,0 +1,145 @@
+// Command words are borrowed from argv through launch. The delimiter ends
+// compositor option parsing, even for empty, spaced or flag-like words.
+import "layout.jhp" as desk
+import "direct.jhp" as direct
+import std.input { parse_int }
+import std.option { Option, Some, None }
+import std.result { Ok, Err }
+import std.io { put }
+
+pub type Backend = Nested | Headless | Monitor | Probe
+pub type Panel = Desktop | Overview | Launcher | Settings | Shortcuts | Calendar | Power | WindowMenu
+pub struct Options {
+    backend: Backend, panel: Panel, kms: direct.Options
+    width: i64, height: i64, space: i64, mode: desk.Mode
+    socket: str, control: str, wallpaper: str, snapshot: str, config: str, command: []str
+    demo: bool, empty: bool, no_motion: bool, zero_copy: bool, layout_set: bool, language: str
+}
+
+pub fn integer(arg: str) -> i64 {
+    for digit in arg { if digit < '0' || digit > '9' { return -1 } }
+    match parse_int(arg) { Ok(n) => n, Err(_) => -1 }
+}
+
+pub fn mode(name: str) -> Option(desk.Mode) {
+    if name == "float" { return Some(desk.Float) }
+    if name == "master" { return Some(desk.Stack) }
+    if name == "grid" { return Some(desk.Grid) }
+    None
+}
+
+fn absolute(path: str) -> bool { path.len > 1 && path[0] == '/' }
+
+fn device(kms: *direct.Options, name: str, value: str, probe: bool) -> bool {
+    kms.by_fd = name == "--outputs-fd" || name == "--kms-fd"
+    if kms.by_fd {
+        kms.fd = integer(value)
+        return kms.fd >= 0 && kms.fd <= 0x7fffffff && (probe || kms.fd == 0 || kms.fd >= 3)
+    }
+    kms.card = value
+    absolute(value)
+}
+
+pub fn parse(o: *Options, args: []str) -> bool {
+    if args.len == 2 && (args[0] == "--outputs" || args[0] == "--outputs-fd") {
+        o.backend = Probe
+        return device(&o.kms, args[0], args[1], true)
+    }
+    var chose_space = false
+    var i = 0
+    while i < args.len {
+        let name = args[i]
+        i += 1
+        if name == "--demo" && !o.demo { o.demo = true }
+        else if name == "--empty" && !o.empty { o.empty = true }
+        else if name == "--no-motion" && !o.no_motion { o.no_motion = true }
+        else if name == "--zero-copy" && !o.zero_copy { o.zero_copy = true }
+        else if name == "--headless" && o.backend == Nested { o.backend = Headless }
+        else if name == "--overview" && o.panel == Desktop { o.panel = Overview }
+        else if name == "--launcher" && o.panel == Desktop { o.panel = Launcher }
+        else if i == args.len || args[i].len == 0 { return false }
+        else if name == "--" {
+            o.command = args[i..]
+            break
+        } else {
+            let value = args[i]
+            i += 1
+            if name == "--size" && i < args.len && o.width == 0 {
+                o.width = integer(value)
+                o.height = integer(args[i])
+                if o.width < 640 || o.height < 400 || o.width > 8192 || o.height > 8192 { return false }
+                i += 1
+            } else if name == "--socket" && o.socket.len == 0 && absolute(value) && value.len <= 107 {
+                o.socket = value
+            } else if name == "--control" && o.control.len == 0 && absolute(value) && value.len <= 107 {
+                o.control = value
+            } else if name == "--snapshot" && o.snapshot.len == 0 { o.snapshot = value }
+            else if name == "--wallpaper" && o.wallpaper.len == 0 { o.wallpaper = value }
+            else if name == "--config" && o.config.len == 0 { o.config = value }
+            else if name == "--lang" && o.language.len == 0 && (value == "ko" || value == "en") {
+                o.language = value
+            }
+            else if name == "--layout" && !o.layout_set {
+                match mode(value) {
+                    Some(m) => { o.mode = m }
+                    None => { return false }
+                }
+                o.layout_set = true
+            } else if name == "--workspace" && !chose_space {
+                let space = integer(value)
+                if space < 1 || space > desk.SPACES { return false }
+                o.space = space - 1
+                chose_space = true
+            } else if (name == "--kms" || name == "--kms-fd") && o.backend == Nested && i < args.len {
+                o.backend = Monitor
+                if !device(&o.kms, name, value, false) { return false }
+                o.kms.connector = integer(args[i])
+                if o.kms.connector < 0 || o.kms.connector > 0xffffffff { return false }
+                i += 1
+            } else if name == "--input" && absolute(value) && o.kms.count < o.kms.inputs.len {
+                o.kms.inputs[o.kms.count] = value
+                o.kms.count += 1
+            } else { return false }
+        }
+    }
+    if o.socket.len > 0 && o.control == o.socket { return false }
+    if o.kms.count > 0 && o.backend != Monitor { return false }
+    if o.backend == Monitor && o.width != 0 { return false }
+    o.kms.zero_copy = o.zero_copy
+    if o.snapshot.len != 0 {
+        if o.backend == Monitor || o.control.len > 0 || o.socket.len > 0 { return false }
+        o.backend = Headless
+        o.no_motion = true
+    }
+    if o.demo && o.empty || (o.command.len > 0 && (o.demo || o.empty)) { return false }
+    if !o.empty && o.socket.len == 0 && o.command.len == 0 && o.config.len == 0 { o.demo = true }
+    if o.width == 0 { o.width = 1280; o.height = 800 }
+    true
+}
+
+pub fn usage(fd: i64) {
+    put(fd, "jwc [options] [--demo | --empty | -- COMMAND [ARG...]]\n")
+    put(fd, "  --size WIDTH HEIGHT        Logical size, default 1280 800 (minimum 640 400)\n")
+    put(fd, "  --socket /PATH             Listen for Wayland clients at an unused path\n")
+    put(fd, "  --control /PATH            Optional control socket in a private directory\n")
+    put(fd, "  --config FILE              Load workspace settings and launcher apps\n")
+    put(fd, "  --check-config FILE        Validate a config without launching anything\n")
+    put(fd, "  --lang ko|en               Override the desktop UI language\n")
+    put(fd, "  --layout float|master|grid Choose the initial window arrangement\n")
+    put(fd, "  --workspace 1..4           Select the initial workspace\n")
+    put(fd, "  --wallpaper FILE           Use this image on the initial workspace\n")
+    put(fd, "  --overview | --launcher    Open workspace previews or the launcher\n")
+    put(fd, "  --no-motion                Skip animated transitions\n")
+    put(fd, "  --headless                 Use an offscreen Vulkan output\n")
+    put(fd, "  --snapshot FILE            Capture a composed BMP offscreen, then exit\n")
+    put(fd, "  --zero-copy                Require linear DMA-BUF support\n")
+    put(fd, "  --outputs CARD | --outputs-fd FD     List cached DRM connectors\n")
+    put(fd, "  (--kms CARD | --kms-fd FD) CONNECTOR [--input PATH]...\n")
+    put(fd, "                             Drive a dedicated display or lease\n\n")
+    put(fd, "jwc --app terminal [PROGRAM [ARG...]] | --app focus|notes|sketch\n")
+    put(fd, "jwc ctl /PATH status|list|spaces|focus ID|hide ID|close ID|send ID N|space N\n")
+    put(fd, "              pin ID|unpin ID|layout float|master|grid|overview|wallpaper N|quit\n\n")
+    put(fd, "Super+Space opens the launcher, Super+Tab shows all workspaces.\n")
+    put(fd, "Super+Enter starts a terminal. Super+W opens window actions. Super+P pins.\n")
+    put(fd, "Super+/ lists shortcuts. Esc goes back. Ctrl+Alt also works for Super.\n")
+}

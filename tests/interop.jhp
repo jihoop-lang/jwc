@@ -1,0 +1,88 @@
+import "../testing/desktop.jhp" as desk
+import jway.automation as way
+import jway.launch
+import std.task as task
+import std.json
+import std.process as proc
+import std.testing { expect, expect_equal }
+import std.string { view }
+import std.text
+
+fn check_direct(window: *json.Value) {
+    expect_equal(str(json.get(window, "buffer")), "dmabuf")
+    expect(json.enabled(window, "direct"))
+    expect_equal(desk.num(window, "copied_bytes"), 0)
+}
+
+// A linear DMA-BUF remains directly sampled across resize, drawing and undo.
+pub fn test_dma(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--zero-copy", "--no-motion", "--", desk.binary(ctx), "--app", "sketch"])
+    check_direct(desk.active(d, "Sketch"))
+    desk.key(d, "Super+f")
+    check_direct(desk.window(d, "Sketch", fn n => desk.coord(n, "size", 0) == 1280 &&
+            desk.coord(n, "size", 1) == 800))
+    let offset = (212 * 1280 + 177) * 4
+    way.wait_pixels(d.w, fn img => img[offset + 2] > 220 && img[offset + 1] > 220)
+    let before = way.info(d.w).frame
+    way.drag(d.w, 80, 212, 280, 212, 8)
+    way.wait_pixels_after(d.w, before, 4000, fn img => img[offset + 2] < 90 && img[offset + 1] < 90)
+    check_direct(desk.active(d, "Sketch"))
+    desk.key(d, "Ctrl+z")
+    way.wait_pixels(d.w, fn img => img[offset + 2] > 220 && img[offset + 1] > 220)
+    check_direct(desk.active(d, "Sketch"))
+    desk.close(d)
+}
+
+// wayland-info discovers jwc's output after a host resize and its advertised protocols.
+pub fn test_registry(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--empty", "--no-motion"])
+    way.resize(d.w, 944, 624)
+    var cmd = task.command(ctx, ["wayland-info"])
+    cmd.env = launch.environment(ctx.mem, cmd.env, ctx.tmp, d.socket)
+    cmd.timeout_ms = 5000
+    let result = proc.capture(ctx.mem, &cmd, null, 0, 1048576)
+    desk.close(d)
+    expect(result.started && !result.timed_out && result.code == 0 && result.signal == 0)
+    let info = str(view(result.stdout))
+    for name in ["wl_compositor", "wl_subcompositor", "xdg_wm_base", "wl_shm", "wl_seat", "wl_output",
+        "wl_data_device_manager", "zwp_text_input_manager_v3", "944", "624"] {
+        expect(text.contains(info, str(name)))
+    }
+}
+
+// Save a Korean edit through another project's editor and the nested compositor's keyboard seat.
+pub fn test_edit(ctx: *task.Context) {
+    let setting = task.getenv(ctx, "JEM")
+    let jem = if setting.len != 0 { setting } else { "jem" }
+    let path = format(ctx.mem, f"{ctx.tmp}/jwc 문서.txt")
+    task.write(ctx, path, "")
+    let d = desk.open(ctx, ["--no-motion", "--", jem, "--safe-mode", path])
+    let editor = desk.active(d, "Jem")
+    let x = desk.coord(editor, "frame", 0)
+    let y = desk.coord(editor, "frame", 1)
+    way.wait_pixels(d.w, fn img => img[((y + 30) * 1280 + x + 70) * 4 + 2] < 64)
+    way.type_text(d.w, "Wayland ")
+    way.text(d.w, "", "하", 3, 3)
+    way.text(d.w, "한", "", -1, -1)
+    way.text(d.w, "글", "", -1, -1)
+    desk.key(d, "Ctrl+s")
+    desk.key(d, "Ctrl+q")
+    desk.until(d, "list", fn reply => reply.len == 0)
+    desk.close(d)
+    expect_equal(task.read(ctx, path), "Wayland 한글")
+}
+
+// A GTK client with client-side decorations maps and paints into a headless output.
+pub fn test_gtk(ctx: *task.Context) {
+    task.set_env(ctx, "GDK_BACKEND", "wayland")
+    task.set_env(ctx, "GSK_RENDERER", "cairo")
+    task.set_env(ctx, "GSETTINGS_BACKEND", "memory")
+    task.set_env(ctx, "GTK_A11Y", "none")
+    task.set_env(ctx, "HOME", ctx.tmp)
+    let path = format(ctx.mem, f"{ctx.tmp}/gtk.bmp")
+    let still = task.output(ctx, [desk.binary(ctx), "--snapshot", path, "--", "zenity", "--info",
+            "--title=Wayland client", "--text=Welcome to JWC"])
+    expect_equal(still.code, 0)
+    let image = task.read(ctx, path)
+    expect(text.starts_with(image, "BM") && image.len >= 1280 * 800 * 3 + 54)
+}

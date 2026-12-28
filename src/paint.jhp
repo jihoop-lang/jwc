@@ -1,0 +1,96 @@
+// Shell colours and text. Labels are retained by value, independent of
+// window stacking order or the arrival of a new notification.
+import gui as g
+import "language.jhp" as lang
+import std.arena as mem
+import std.string { to_c }
+
+pub const BASE = 0x171b26
+pub const SURFACE = 0x222837
+pub const RULE = 0x374052
+pub const INK = 0xf6f7fc
+pub const MUTED = 0xa3afc5
+pub const MINT = 0x84e5d0
+pub const LILAC = 0xbab0ff
+pub const PEACH = 0xffb68b
+pub const BLUE = 0x89bcff
+pub const CORAL = 0xff8d83
+
+pub struct Paint {
+    w: *g.Window, body: *g.Face, bold: *g.Face, temp: *mem.Arena
+    labels: [192]g.Label, next: i64, count: i64, ko: bool
+}
+
+pub fn load(p: *Paint, w: *g.Window, env: **u8) -> bool {
+    p.w = w
+    p.ko = lang.korean(env)
+    p.body = g.bundled_font(w, env, false)
+    p.bold = g.bundled_font(w, env, true)
+    p.temp = mem.arena()
+    p.body != null && p.bold != null
+}
+
+pub fn release(p: *Paint) {
+    for i in 0..p.count { g.release(&p.labels[i]) }
+    if p.temp != null { mem.release(p.temp) }
+    *p = zeroed(Paint)
+}
+
+pub fn begin(p: *Paint, color: i64) -> bool {
+    mem.reset_arena(p.temp)
+    g.clear(p.w, color)
+}
+
+fn label(p: *Paint, value: str, size: i64, strong: bool) -> *g.Label {
+    let face = if strong { p.bold } else { p.body }
+    for i in 0..p.count {
+        let item = &p.labels[i]
+        if item.face == face && item.size == size && str(item.source) == value {
+            if g.measure(p.w, item) { return item }
+            return null
+        }
+    }
+    let item = &p.labels[p.next]
+    if !g.prepare(p.w, item, face, size, to_c(p.temp, value)) { return null }
+    if p.count < p.labels.len { p.count += 1 }
+    p.next = (p.next + 1) % p.labels.len
+    item
+}
+
+pub type Align = Left | Center | Right
+
+pub fn text(p: *Paint, value: str, r: g.Rect, size: i64, strong: bool, rgb: i64, align: Align) -> bool {
+    if r.width < 1 || r.height < 1 || value.len == 0 { return true }
+    let item = label(p, value, size, strong)
+    if item == null { return g.atlas_full(p.w) }
+    let space = if r.width > item.width { r.width - item.width } else { 0 }
+    let x = r.x + match align { Left => 0, Center => space / 2, Right => space }
+    let clipped = r.width < item.width || r.height < item.height
+    if clipped && !g.clip(p.w, r) { return false }
+    let drawn = g.text(p.w, item, x, r.y + (r.height - item.height) / 2, rgb)
+    (!clipped || g.unclip(p.w)) && drawn
+}
+
+pub fn width(p: *Paint, value: str, size: i64, strong: bool) -> i64 {
+    let item = label(p, value, size, strong)
+    if item == null { 0 } else { item.width }
+}
+
+pub fn tone(rgb: i64, alpha: f32) -> g.Paint {
+    let color = g.rgba(rgb, alpha)
+    g.Paint { top: color, bottom: color, stroke: 0.0, softness: 0.0 }
+}
+
+pub fn expand(r: g.Rect, gap: i64) -> g.Rect {
+    g.rect(r.x - gap, r.y - gap, r.width + gap * 2, r.height + gap * 2)
+}
+
+pub fn glass(w: *g.Window, r: g.Rect, radius: i64, rgb: i64, opacity: f32) -> bool {
+    g.paint(w, r, radius as f32, tone(rgb, opacity))
+}
+
+pub fn outline(w: *g.Window, r: g.Rect, radius: i64, rgb: i64, opacity: f32) -> bool {
+    var brush = tone(rgb, opacity)
+    brush.stroke = 1.0
+    g.paint(w, r, radius as f32, brush)
+}

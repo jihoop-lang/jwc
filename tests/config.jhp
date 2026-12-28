@@ -1,0 +1,64 @@
+import "../src/config.jhp" as cfg
+import "../src/layout.jhp" as desk
+import "../src/options.jhp" as cli
+import std.task { Context, read }
+import std.testing { expect, expect_equal }
+import std.text
+
+// Sample workspaces keep their own names, ratios and backgrounds. The CLI can override layout.
+pub fn test_studio(ctx: *Context) {
+    var config = zeroed(cfg.Config)
+    let path: str = "examples/studio.json"
+    expect_equal(cfg.read(ctx.mem, &config, path), "")
+    expect_equal(config.count, 3)
+    expect(config.apps[0].autostart && config.apps[1].autostart && !config.apps[2].autostart)
+    expect_equal(config.apps[1].space, 2)
+    expect_equal(config.apps[2].keywords, "집중 시간")
+    var o = zeroed(cli.Options)
+    expect(cli.parse(&o, ["--config", path]) && !o.demo && !o.layout_set)
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1024, 640)
+    cfg.configure(&m, &config, &o)
+    expect(m.spaces[0].mode == desk.Stack && m.spaces[2].mode == desk.Grid)
+    expect(m.spaces[0].ratio == 620 && m.spaces[1].ratio == 580)
+    expect_equal(config.spaces[2].name, "Canvas")
+    expect_equal(m.spaces[3].wallpaper, 3)
+    var override = zeroed(cli.Options)
+    expect(cli.parse(&override, ["--config", path, "--layout", "float", "--demo"]))
+    expect(override.layout_set && override.demo)
+    cfg.configure(&m, &config, &override)
+    for space in m.spaces { expect(space.mode == desk.Float) }
+}
+
+// Preserve every argv boundary, including literal metacharacters, newlines and empty strings.
+pub fn test_arguments(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    let raw: str = "{\"apps\":[{\"name\":\"작업 목록\",\"argv\":[\"a path\",\"\",\"$* -d\",\"\\n\"]}]}"
+    expect_equal(cfg.parse(ctx.mem, &c, raw), "")
+    let e = &c.apps[0]
+    expect_equal(e.argv.len, 4)
+    expect_equal(e.argv[0], "a path")
+    expect_equal(e.argv[1], "")
+    expect_equal(e.argv[2], "$* -d")
+    expect_equal(e.argv[3], "\n")
+    expect(!e.autostart && e.space == 0)
+}
+
+// Reject malformed documents and ambiguous settings without publishing partial results.
+pub fn test_reject(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    expect_equal(cfg.parse(ctx.mem, &c, "{\"workspaces\":[{\"name\":\"Kept\"}]}"), "")
+    for raw in ["", "[]", "{\"workspaces\":false}", "{\"app\":[]}", "{\"apps\":[],\"apps\":[]}",
+        "{\"workspaces\":[{},{},{},{},{}]}", "{\"workspaces\":[{\"layout\":\"full\"}]}",
+        "{\"workspaces\":[{\"master\":29}]}", "{\"workspaces\":[{\"wallpaper\":5}]}",
+        "{\"apps\":[{\"name\":\"A\",\"argv\":[]}]}", "{\"apps\":[{\"name\":\"A\",\"argv\":[\"\"]}]}",
+        "{\"apps\":[{\"name\":\"A\",\"argv\":[\"jk\\u0000\"]}]}",
+        "{\"apps\":[{\"name\":\"A\",\"argv\":[\"jk\"],\"autostart\":1}]}",
+        "{\"apps\":[{\"name\":\"A\",\"argv\":[\"jk\"],\"workspace\":0}]}"] {
+        expect(cfg.parse(ctx.mem, &c, str(raw)).len != 0)
+        expect_equal(c.spaces[0].name, "Kept")
+    }
+    let args = text.repeat(ctx.mem, "\"word\",", 64)
+    let long = format(ctx.mem, f"[{args}\"last\"]")
+    expect(cfg.parse(ctx.mem, &c, text.join(ctx.mem, ["{\"apps\":[{\"name\":\"x\",\"argv\":", long, "}]}"], "")).len > 0)
+}

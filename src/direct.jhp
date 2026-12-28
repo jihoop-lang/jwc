@@ -1,0 +1,327 @@
+// Keep display and input devices opt-in. The compositor owns the scene and
+// the window. Restore the connector before releasing its Vulkan buffers.
+import gui as g
+import jway as way
+import jway.input.evdev as ev
+import jway.output.kms as kms
+import jway.output.scanout as scanout
+import std.arena as mem
+import std.io { put, put_int, print, print_int, println }
+import std.string { to_c }
+import std.time { millis }
+import libjihoop.linux { PollFd, poll_fd, poll_events, os_poll_fds, POLLIN, os_close,
+    os_read, os_dup, os_fd_info, os_open_flags, os_open_private }
+import libjihoop.numbers { LINUX_NR_FCNTL, LINUX_NR_RT_SIGPROCMASK, LINUX_NR_SIGNALFD4 }
+
+module output = scanout.Scanout(g)
+
+pub struct Options {
+    card: str, by_fd: bool, fd: i64, connector: i64
+    inputs: [8]str, count: i64, zero_copy: bool
+}
+
+pub struct Monitor {
+    display: kms.Display, mode: scanout.Mode
+    devices: [8]ev.Device, count: i64, x: i64, y: i64, dirty: bool
+    private check: i64, private next: i64, private keys: ev.Held
+    private layout: Layout, private stroke: i64, private repeat: i64, private due: i64
+    private cursor: bool, private last: g.Rect, private borrowed_stdin: bool
+}
+
+// Block before creating Vulkan worker threads. A single owner consumes
+// shutdown requests on the event loop and restores the display synchronously.
+// Set cmd.clear_signal_mask when launching clients.
+pub struct Signals {
+    private fd: i64, private previous: i64, private active: bool, private stop: bool
+    private reserved: [3]bool
+}
+
+// std.process preserves the three standard streams across exec. If any
+// are vacant at startup, keep them from becoming a signal, input or DRM fd.
+fn reserve_streams(sig: *Signals) -> bool {
+    for i in 0..3 {
+        if os_fd_info(i).status != -9 { continue }
+        let fd = os_open_flags("/dev/null", 0x80002, 0)
+        if fd != i {
+            if fd >= 0 { os_close(fd) }
+            return false
+        }
+        sig.reserved[i] = true
+    }
+    true
+}
+
+fn release_streams(sig: *Signals) {
+    for i in 0..3 {
+        if sig.reserved[i] { os_close(i); sig.reserved[i] = false }
+    }
+}
+
+pub fn watch(sig: *Signals) -> bool {
+    if sig.active { return false }
+    // HUP, INT, QUIT, PIPE, TERM and TSTP. A suspended compositor could
+    // otherwise leave a modeset active without handling its input.
+    var mask = 1 | 2 | 4 | (1 << 12) | (1 << 14) | (1 << 19)
+    if !reserve_streams(sig) || syscall(LINUX_NR_RT_SIGPROCMASK, 0, &mask, &sig.previous, 8) < 0 {
+        release_streams(sig)
+        return false
+    }
+    sig.fd = syscall(LINUX_NR_SIGNALFD4, -1, &mask, 8, 0x80800) // CLOEXEC | NONBLOCK
+    if sig.fd < 0 {
+        syscall(LINUX_NR_RT_SIGPROCMASK, 2, &sig.previous, 0, 8)
+        release_streams(sig)
+        return false
+    }
+    sig.active = true
+    sig.stop = false
+    true
+}
+
+pub fn terminating(sig: *Signals) -> bool { sig.stop }
+
+fn signal_event(sig: *Signals) -> g.Event {
+    var info = zeroed([128]u8)
+    var rc = os_read(sig.fd, &info[0], 128)
+    while rc == -4 { rc = os_read(sig.fd, &info[0], 128) }
+    if rc == -11 { return g.Timeout }
+    if rc != 128 { return g.Failed }
+    sig.stop = true
+    g.Quit
+}
+
+pub fn unwatch(sig: *Signals) -> bool {
+    if !sig.active { return true }
+    // Other exit signals may have arrived during cleanup.
+    for i in 0..6 {
+        match signal_event(sig) { g.Quit => {}, _ => { break } }
+    }
+    let closed = os_close(sig.fd) == 0
+    release_streams(sig)
+    let restored = syscall(LINUX_NR_RT_SIGPROCMASK, 2, &sig.previous, 0, 8) == 0
+    sig.active = false
+    closed && restored
+}
+
+include "direct/input.jhp"
+
+fn report(d: *kms.Display) -> bool {
+    put(2, "jwc: ")
+    put(2, kms.error(d))
+    put(2, " (")
+    put_int(2, d.status)
+    put(2, ")\n")
+    false
+}
+
+fn source(o: *Options, probe: bool) -> bool {
+    if o.by_fd {
+        return o.card.len == 0 && o.fd >= 0 && o.fd <= 0x7fffffff &&
+            (probe || o.fd == 0 || o.fd >= 3)
+    }
+    o.card.len > 0 && o.card[0] == '/'
+}
+
+// Query cached connector information without changing the active mode.
+pub fn outputs(o: *Options, a: *mem.Arena) -> i64 {
+    if !source(o, true) { return 2 }
+    var d = zeroed(kms.Display)
+    let ok = if o.by_fd { kms.probe_fd(&d, o.fd) } else { kms.probe(&d, to_c(a, o.card)) }
+    if !ok { report(&d); return 1 }
+    for i in 0..d.count {
+        let c = &d.connectors[i]
+        print_int(c.id)
+        print(" ")
+        print(kms.kind_name(c.kind))
+        print("-")
+        print_int(c.index)
+        print(if c.connected { " connected " } else if c.unknown { " unknown " } else { " disconnected " })
+        print_int(c.width)
+        print("x")
+        print_int(c.height)
+        print("@")
+        print_int(c.refresh)
+        println(if c.active { " active" } else { " inactive" })
+    }
+    if !kms.close(&d) { report(&d); return 1 }
+    0
+}
+
+pub fn close(m: *Monitor) -> bool {
+    if m == null { return true }
+    for i in 0..m.count { ev.close(&m.devices[i]) }
+    let restored = !m.borrowed_stdin || os_dup(m.display.fd, 0) == 0
+    if !restored { put(2, "jwc: cannot restore the borrowed DRM descriptor\n") }
+    let ok = kms.close(&m.display) || report(&m.display)
+    *m = zeroed(Monitor)
+    ok && restored
+}
+
+// kms.open_fd owns a close-on-exec duplicate. Protect the original fd
+// too. Jihoop launchers can use cmd.stdin for the lease. In that case
+// give clients an empty stdin until we restore it before kms.close.
+fn protect(m: *Monitor, fd: i64) -> bool {
+    if fd != 0 { return syscall(LINUX_NR_FCNTL, fd, 2, 1) == 0 } // F_SETFD, FD_CLOEXEC
+    let blank = os_open_private("/dev/null")
+    if blank < 0 { return false }
+    m.borrowed_stdin = os_dup(blank, 0) == 0
+    os_close(blank)
+    m.borrowed_stdin
+}
+
+fn initialize(m: *Monitor, o: *Options, w: *g.Window, a: *mem.Arena) -> bool {
+    let d = &m.display
+    let ok = if o.by_fd { kms.open_fd(d, o.fd, o.connector) }
+    else { kms.open(d, to_c(a, o.card), o.connector) }
+    if !ok { return report(d) }
+    if o.by_fd && !protect(m, o.fd) {
+        put(2, "jwc: cannot isolate the inherited DRM descriptor\n")
+        return false
+    }
+    for i in 0..o.count {
+        let path = to_c(a, o.inputs[i])
+        if !ev.open(&m.devices[i], path) {
+            put(2, "jwc: cannot open input device\n")
+            return false
+        }
+        m.count += 1
+    }
+    g.prefer_drm(w, d.fd)
+    if !g.offscreen(w, d.width, d.height) {
+        put(2, "jwc: cannot open Vulkan for the selected output\n")
+        return false
+    }
+    m.mode = output.prepare(d, w, o.zero_copy)
+    if m.mode == scanout.Unavailable {
+        if d.status != 0 { return report(d) }
+        put(2, "jwc: no compatible KMS scanout buffers\n")
+        return false
+    }
+    m.check = millis() + 1000
+    m.x = d.width / 2
+    m.y = d.height / 2
+    m.dirty = true
+    put(2, "jwc: KMS connector ")
+    put_int(2, d.connector)
+    put(2, " / ")
+    put(2, g.device(w))
+    put(2, if m.mode == scanout.Direct { " / DMA-BUF scanout\n" } else { " / mapped scanout\n" })
+    true
+}
+
+pub fn open(m: *Monitor, o: *Options, w: *g.Window, a: *mem.Arena) -> bool {
+    if m.mode != scanout.Unavailable || m.count != 0 || w.arena != null ||
+        !source(o, false) || o.connector < 0 || o.connector > 0xffffffff ||
+        o.count < 0 || o.count > o.inputs.len { return false }
+    for i in 0..o.count {
+        if o.inputs[i].len == 0 || o.inputs[i][0] != '/' { return false }
+    }
+    if initialize(m, o, w, a) { return true }
+    close(m)
+    g.close(w)
+    false
+}
+
+// Use the tip for picking. The outline keeps a white cursor legible on
+// both bright surfaces and the dimmed desktop.
+fn arrow(w: *g.Window, x: i64, y: i64, stroke: f32, rgb: i64) -> bool {
+    g.line(w, x + 1, y + 1, x + 1, y + 16, stroke, rgb) &&
+        g.line(w, x + 1, y + 1, x + 13, y + 12, stroke, rgb) &&
+        g.line(w, x + 1, y + 16, x + 6, y + 11, stroke, rgb) &&
+        g.line(w, x + 6, y + 11, x + 13, y + 12, stroke, rgb) &&
+        g.line(w, x + 5, y + 9, x + 10, y + 20, stroke + 1.0f32, rgb)
+}
+
+fn cursor(w: *g.Window, x: i64, y: i64) -> bool {
+    if !arrow(w, x, y, 5.0, 0x10131b) { return false }
+    for i in 0..5 {
+        if !g.line(w, x + 2, y + 3, x + 2 + i * 2, y + 13 - i / 2, 2.5, 0xffffff) { return false }
+    }
+    arrow(w, x, y, 2.0, 0xffffff)
+}
+
+// Adding the first damage rectangle switches Canvas to a partial redraw.
+// Only add cursor damage if the caller has declared a partial frame.
+pub fn present(m: *Monitor, w: *g.Window, full: bool) -> bool {
+    var box = zeroed(g.Rect)
+    if m.cursor {
+        box = g.rect(m.x - 3, m.y - 3, 22, 28)
+        if !cursor(w, m.x, m.y) { return false }
+    }
+    if !full && (m.last.x != box.x || m.last.y != box.y || m.last.width != box.width) {
+        if !g.damage(w, m.last) || !g.damage(w, box) { return false }
+    }
+    if !output.present(&m.display, w, m.mode) {
+        if m.display.status != 0 { report(&m.display) }
+        return false
+    }
+    m.last = box
+    m.dirty = false
+    true
+}
+
+// Pass a null monitor for a nested display, plus a null window for
+// headless. The caller dispatches way.poll(..., 0, -1) after every event,
+// keeping clients responsive even under a continuous input stream.
+pub fn poll(m: *Monitor, sig: *Signals, w: *g.Window, set: *way.Watches, timeout: i64) -> g.Event {
+    if !sig.active || set.count < 0 || set.count > set.fds.len { return g.Failed }
+    var wait = if set.pending { 0 } else { timeout }
+    // signalfd, up to 32 caller watches and up to eight evdev streams.
+    var fds = zeroed([41]PollFd)
+    fds[0] = poll_fd(sig.fd, POLLIN)
+    for i in 0..set.count { fds[i + 1] = set.fds[i] }
+    let base = set.count + 1
+    var count = base
+    if m == null && w != null {
+        if count > 32 { return g.Failed }
+        // A busy parent display can keep delivering already queued input.
+        let stop = signal_event(sig)
+        match stop { g.Timeout => {}, _ => { return stop } }
+        let next = g.poll_with_fds(w, wait, &fds[0], count)
+        match next {
+            g.Wake(index, mask) => {
+                if index == 0 { return signal_event(sig) }
+                return g.Wake(index - 1, mask)
+            }
+            _ => { return next }
+        }
+    }
+    if m != null {
+        if m.stroke != 0 {
+            let code = m.stroke
+            m.stroke = 0
+            return g.Stroke(code, modifiers(&m.keys))
+        }
+        wait = monitor_wait(m, wait)
+        if wait == -2 { return g.Failed }
+        for i in 0..m.count { fds[base + i] = poll_fd(m.devices[i].fd, POLLIN) }
+        count += m.count
+    }
+    let ready = os_poll_fds(&fds[0], count, wait)
+    if ready == -4 { return g.Timeout }
+    if ready < 0 { return g.Failed }
+    if poll_events(fds[0]) != 0 { return signal_event(sig) }
+    if m != null {
+        // Rotate across devices. One keyboard's packets must not starve a
+        // second keyboard's release or a mouse move.
+        for j in 0..m.count {
+            let i = (m.next + j) % m.count
+            let d = &m.devices[i]
+            if d.fd < 0 || (poll_events(fds[base + i]) == 0 && !ev.pending(d)) { continue }
+            let event = input(m, sig, d)
+            match event {
+                g.Timeout => {}
+                _ => { m.next = i + 1; return event }
+            }
+        }
+        if m.due != 0 && millis() >= m.due {
+            let mask = modifiers(&m.keys)
+            m.due = millis() + 40
+            return g.Stroke(symbol(&m.layout, m.repeat, mask), mask)
+        }
+    }
+    for i in 0..set.count {
+        let mask = poll_events(fds[1 + i])
+        if mask != 0 { return g.Wake(i, mask) }
+    }
+    g.Timeout
+}

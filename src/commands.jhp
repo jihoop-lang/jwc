@@ -1,0 +1,336 @@
+// One policy for the mouse, shortcuts, launcher and opt-in control socket.
+fn notify(a: *App, message: str) {
+    a.toast = message
+    a.until = time.millis() + 1800
+    a.full = true
+}
+
+fn dismiss(a: *App) {
+    if a.server.popup_grab != 0 && way.dismiss_grab(&a.server) { a.repaint = true }
+}
+
+fn panel(a: *App, next: cli.Panel) {
+    if next == a.panel { return }
+    cancel(a)
+    release_pointer(a)
+    dismiss(a)
+    if a.panel == cli.Launcher {
+        ui.retire(a.search)
+        ui.set_value(a.search, "")
+    }
+    if a.panel == cli.WindowMenu { a.menu = zeroed(Menu) }
+    let transform = a.panel == cli.Overview || next == cli.Overview
+    a.panel = next
+    a.seat.field = false
+    a.seat.hover = 0
+    a.seat.over_button = 0
+    a.seat.over_divider = false
+    a.selection = if next == cli.Overview { a.model.current } else { 0 }
+    a.current_month = 0
+    a.zones.count = 0
+    if transform { animate(a) } else { a.full = true }
+}
+
+fn switch_to(a: *App, space: i64) {
+    if space < 0 || space >= desk.SPACES { return }
+    cancel(a)
+    dismiss(a)
+    release_pointer(a)
+    panel(a, cli.Desktop)
+    if a.model.current != space {
+        a.model.current = space
+        animate(a)
+    }
+}
+
+fn choose(a: *App, id: i64) {
+    let n = desk.find(&a.model, id)
+    if n == null { return }
+    let hidden = n.hidden
+    switch_to(a, n.space)
+    desk.focus(&a.model, id)
+    target(a, id).tucked = false
+    if hidden { animate(a) }
+    a.full = true
+}
+
+fn minimize(a: *App, id: i64) {
+    let n = desk.find(&a.model, id)
+    if n == null || n.hidden { return }
+    if a.drag.id == id { cancel(a) }
+    if a.seat.grab.root == id { release_pointer(a) }
+    if desk.active(&a.model) == id { dismiss(a) }
+    target(a, id).tucked = false
+    desk.hide(&a.model, id)
+    animate(a)
+}
+
+// Only restore windows that Show desktop itself minimized.
+fn show_desktop(a: *App) {
+    let m = &a.model
+    var ids = zeroed([way.MAX_WINDOWS]i64)
+    let count = desk.slots(m, m.current, true, true, ids[..])
+    var restore = false
+    for i in ids[..count] { if a.targets[i].tucked { restore = true } }
+    var previous = 0
+    var depth = 0
+    release_pointer(a)
+    dismiss(a)
+    for i in ids[..count] {
+        let n = &m.windows[i]
+        if restore {
+            if a.targets[i].tucked {
+                if n.depth > depth { depth = n.depth; previous = n.id }
+                desk.focus(m, n.id)
+                a.targets[i].tucked = false
+            }
+        } else if !n.hidden { desk.hide(m, n.id); a.targets[i].tucked = true }
+    }
+    if previous != 0 && previous != desk.active(m) { desk.focus(m, previous) }
+    animate(a)
+}
+
+fn pin(a: *App, id: i64, on: bool) {
+    let n = desk.find(&a.model, id)
+    if n == null || n.pinned == on { return }
+    cancel(a)
+    if on && n.fullscreen { zoom(a, id, false, true) }
+    if on && n.maximized { zoom(a, id, false, false) }
+    n.pinned = on
+    animate(a)
+}
+
+fn send_window(a: *App, id: i64, space: i64, follow: bool) {
+    let t = target(a, id)
+    if t == null { return }
+    cancel(a)
+    dismiss(a)
+    release_pointer(a)
+    desk.send(&a.model, id, space)
+    t.tucked = false
+    if follow { choose(a, id) }
+    animate(a)
+}
+
+fn layout(a: *App, mode: desk.Mode) {
+    cancel(a)
+    current(a).mode = mode
+    for i in 0..way.MAX_WINDOWS {
+        let n = &a.model.windows[i]
+        if n.id == 0 || n.space != a.model.current { continue }
+        if n.fullscreen { zoom(a, n.id, false, true) }
+        if n.maximized { zoom(a, n.id, false, false) }
+    }
+    animate(a)
+}
+
+fn launch(a: *App, role: app.Kind) {
+    panel(a, cli.Desktop)
+    if !app.open_app(&a.session, a.ctx, role, false) { notify(a, "Could not start application") }
+}
+
+// Prefer the frontmost instance on this workspace, then a running
+// instance elsewhere. Middle-click and Shift+click always start a new one.
+fn dock(a: *App, role: app.Kind, fresh: bool) {
+    var best = 0
+    var found = 0
+    if !fresh {
+        for i in 0..way.MAX_WINDOWS {
+            let n = &a.model.windows[i]
+            if n.id == 0 || a.targets[i].kind != role { continue }
+            var score = n.depth
+            if n.space == a.model.current { score += a.model.serial }
+            if score > best { best = score; found = n.id }
+        }
+    }
+    if found == 0 { launch(a, role) }
+    else if found == desk.active(&a.model) { minimize(a, found) }
+    else { choose(a, found) }
+}
+
+// Allow clients to handle the close (including a save dialog). An explicit
+// second close ends a stalled session. Escape cancels the pending exit.
+fn ask_close(a: *App) {
+    if a.closing || a.model.count == 0 { a.quitting = true; return }
+    cancel(a)
+    panel(a, cli.Desktop)
+    release_pointer(a)
+    dismiss(a)
+    a.closing = true
+    for i in 0..way.MAX_WINDOWS {
+        let n = &a.model.windows[i]
+        if n.id != 0 {
+            if n.hidden { desk.focus(&a.model, n.id) }
+            way.request_close(way.window(&a.server, n.id))
+        }
+    }
+    a.full = true
+}
+
+fn results(a: *App, r: *act.Result) {
+    r.ko = a.paint.ko
+    act.results(a.temp, r, &a.model, &a.server, &a.session, ui.value(a.search))
+    a.selection = act.selected(a.selection, r.count, 0)
+}
+
+fn select_entry(a: *App, i: i64) {
+    var r = zeroed(act.Result)
+    results(a, &r)
+    if i < 0 || i >= r.count { return }
+    let action = r.items[i].action
+    match action {
+        act.Run => {
+            let name = act.executable(ui.value(a.search))
+            if !app.executable(&a.session, a.ctx, name) { notify(a, "Executable not found"); return }
+            panel(a, cli.Desktop)
+        }
+        _ => { panel(a, cli.Desktop); perform(a, action) }
+    }
+}
+
+fn perform(a: *App, action: act.Action) {
+    match action {
+        act.Ignore => {}
+        act.Show(next) => { panel(a, if a.panel == next { cli.Desktop } else { next }) }
+        act.Space(i) => { switch_to(a, i) }
+        act.Activate(id) => { choose(a, id) }
+        act.Dock(role) => { dock(a, role, shifted(a)) }
+        act.Launch(role) => { launch(a, role) }
+        act.Configured(i) => {
+            if app.configured(&a.session, a.ctx, i, false) {
+                let space = a.session.config.apps[i].space
+                if space > 0 { switch_to(a, space - 1) }
+            } else { notify(a, "Could not start application") }
+        }
+        act.Close(id) => { way.request_close(way.window(&a.server, id)); }
+        act.Hide(id) => { minimize(a, id) }
+        act.Pin(id) => {
+            let n = desk.find(&a.model, id)
+            if n != null { pin(a, id, !n.pinned) }
+        }
+        act.Maximize(id) => {
+            let n = desk.find(&a.model, id)
+            if n != null { zoom(a, id, !n.maximized, false) }
+        }
+        act.Fullscreen(id) => {
+            let n = desk.find(&a.model, id)
+            if n != null { zoom(a, id, !n.fullscreen, true) }
+        }
+        act.Layout(mode) => { layout(a, mode) }
+        act.Ratio(dx) => {
+            if a.drag.kind == Divide { cancel(a) }
+            let d = current(a)
+            d.ratio = limit(d.ratio + dx, 300, 750)
+            animate(a)
+        }
+        act.Motion => { a.motion = !a.motion; a.moving = false; a.full = true }
+        act.Month(delta) => {
+            a.current_month = if delta == 0 { 0 } else { limit(a.current_month + delta, -1200, 1200) }
+            a.full = true
+        }
+        act.Wallpaper(index) => {
+            if index >= 0 && index < a.gallery.count { current(a).wallpaper = index; a.full = true }
+        }
+        act.EndSession => { ask_close(a) }
+        act.Search => { a.seat.field = true; edit(a, g.Click(a.seat.x, a.seat.y)) }
+        act.Select(index) => {
+            if a.panel == cli.WindowMenu { menu_choice(a, index) }
+            else if a.panel == cli.Launcher { select_entry(a, index) }
+        }
+        act.HostMove => { if a.session.options.backend == cli.Nested { g.begin_move(&a.win) } }
+        act.ShowDesktop => { show_desktop(a) }
+        act.Run => {}
+    }
+}
+
+fn boolean(v: bool) -> str { if v { "true" } else { "false" } }
+
+// Expose only the compositor's own pending work and the last completed
+// presentation. Inspecting the status must never itself schedule a frame.
+fn status(a: *App, arena: *mem.Arena) -> str {
+    let render = g.stats(&a.win)
+    let mode = match a.session.options.backend {
+        cli.Nested => "nested", cli.Headless => "headless", cli.Monitor => "kms", cli.Probe => "probe"
+    }
+    let overlay = match a.panel {
+        cli.Desktop => "desktop", cli.Overview => "overview", cli.Launcher => "launcher",
+        cli.Settings => "settings", cli.Shortcuts => "shortcuts", cli.Calendar => "calendar", cli.Power => "power",
+        cli.WindowMenu => "window"
+    }
+    let device = json.encode_string(arena, str(g.device(&a.win)))
+    let b = mem.buffer(arena)
+    append(b, "{")
+    append(b, format(arena, f"\"backend\":\"{mode}\",\"device\":{device},\"size\":[{a.win.width},{a.win.height}],"))
+    append(b, format(arena, f"\"space\":{a.model.current+1},\"active\":{desk.active(&a.model)},\"windows\":{a.model.count},"))
+    append(b, format(arena, f"\"panel\":\"{overlay}\",\"motion\":{boolean(a.motion)},\"moving\":{boolean(a.moving)},"))
+    append(b, format(arena, f"\"pointer\":[{a.seat.x},{a.seat.y}],\"inside\":{boolean(a.seat.inside)},\"pending\":{a.pending},"))
+    append(b, format(arena, f"\"frames\":{a.frames},\"damage_pixels\":{render.damage_pixels},\"frame_ns\":{render.frame_ns}"))
+    append(b, "}\n")
+    str(view(b))
+}
+
+fn list_windows(a: *App, arena: *mem.Arena) -> str {
+    let b = mem.buffer(arena)
+    var order = zeroed([way.MAX_WINDOWS]i64)
+    let count = desk.slots(&a.model, -1, true, true, order[..])
+    for i in order[..count] {
+        let n = &a.model.windows[i]
+        let w = way.window(&a.server, n.id)
+        let title = json.encode_string(arena, str(w.title))
+        let app_id = json.encode_string(arena, str(w.app_id))
+        let buffer = if w.dma { "dmabuf" } else { "shm" }
+        let r = desk.area(&a.model, n)
+        let active = desk.active(&a.model) == n.id
+        append(b, "{")
+        append(b, format(arena, f"\"id\":{n.id},\"pid\":{w.pid},\"title\":{title},\"app_id\":{app_id},"))
+        append(b, format(arena, f"\"buffer\":\"{buffer}\",\"direct\":{boolean(w.plane != null)},\"copied_bytes\":{w.copied},"))
+        append(b, format(arena, f"\"space\":{n.space+1},\"active\":{boolean(active)},\"hidden\":{boolean(n.hidden)},"))
+        append(b, format(arena, f"\"pinned\":{boolean(n.pinned)},\"maximized\":{boolean(n.maximized)},\"fullscreen\":{boolean(n.fullscreen)},"))
+        append(b, format(arena, f"\"frame\":[{r.x},{r.y},{r.width},{r.height}],\"size\":[{w.width},{w.height}]"))
+        append(b, "}\n")
+    }
+    str(view(b))
+}
+
+fn list_spaces(a: *App, arena: *mem.Arena) -> str {
+    let b = mem.buffer(arena)
+    for i in 0..desk.SPACES {
+        let space = &a.model.spaces[i]
+        let mode = match space.mode { desk.Float => "float", desk.Stack => "master", desk.Grid => "grid" }
+        let count = desk.members(&a.model, i)
+        let name = json.encode_string(arena, space_title(a, i))
+        append(b, "{")
+        append(b, format(arena, f"\"name\":{name},\"master\":{space.ratio/10},"))
+        append(b, format(arena, f"\"space\":{i+1},\"current\":{boolean(a.model.current == i)},\"windows\":{count},"))
+        append(b, format(arena, f"\"active\":{space.active},\"layout\":\"{mode}\",\"wallpaper\":{space.wallpaper+1}"))
+        append(b, "}\n")
+    }
+    str(view(b))
+}
+
+fn command(context: *u8, req: ctl.Request, arena: *mem.Arena) -> str {
+    let a = context as *App
+    let id = match req {
+        ctl.Focus(n) => n, ctl.Close(n) => n, ctl.Hide(n) => n, ctl.Send(n, _) => n, ctl.Pin(n, _) => n, _ => 0
+    }
+    if id != 0 && desk.find(&a.model, id) == null { return "error: no such window" }
+    match req {
+        ctl.Status => { return status(a, arena) }
+        ctl.List => { return list_windows(a, arena) }
+        ctl.Spaces => { return list_spaces(a, arena) }
+        ctl.Focus(n) => { choose(a, n) }
+        ctl.Close(n) => { if !way.request_close(way.window(&a.server, n)) { return "error: cannot close window" } }
+        ctl.Hide(n) => { minimize(a, n) }
+        ctl.Pin(n, on) => { pin(a, n, on) }
+        ctl.Send(n, dest) => { send_window(a, n, dest, false) }
+        ctl.Space(n) => { switch_to(a, n) }
+        ctl.Layout(mode) => { layout(a, mode) }
+        ctl.Overview => { perform(a, act.Show(cli.Overview)) }
+        ctl.Wallpaper(n) => {
+            if n >= a.gallery.count { return "error: no such wallpaper" }
+            perform(a, act.Wallpaper(n))
+        }
+        ctl.Quit => { ask_close(a) }
+    }
+    "ok"
+}

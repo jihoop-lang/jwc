@@ -1,0 +1,221 @@
+// A view owns geometry, independent of texture and server lifetimes. The
+// next frame becomes the input map only after its presentation succeeds.
+fn rect(r: scene.Rect) -> g.Rect { g.rect(r.x, r.y, r.width, r.height) }
+fn bounds(r: g.Rect) -> scene.Rect { scene.rect(r.x, r.y, r.width, r.height) }
+fn screen(a: *App) -> g.Rect { g.rect(0, 0, a.win.width, a.win.height) }
+
+// Render an interactive preview using the previous client buffers. Only
+// the committed ratio reaches configure() when the button is released.
+fn view_ratio(a: *App, space: i64) -> i64 {
+    if a.drag.kind == Divide && space == a.model.current { a.drag.ratio }
+    else { a.model.spaces[space].ratio }
+}
+
+fn card_at(a: *App, i: i64) -> g.Rect {
+    if a.panel == cli.Overview { return desk.card(&a.model, i) }
+    let x = (i - a.model.current) * a.win.width
+    g.rect(x, 0, a.win.width, a.win.height)
+}
+
+fn preview(m: *desk.Model, n: *desk.Window, card: g.Rect, src: g.Rect) -> g.Rect {
+    var pos = 0
+    for i in 0..way.MAX_WINDOWS {
+        let v = &m.windows[i]
+        if v.id != 0 && v.space == n.space && v.order < n.order { pos += 1 }
+    }
+    let pad = if card.height < 170 { 8 } else { 17 }
+    let box = desk.grid(p.expand(card, -pad), pos, desk.members(m, n.space), pad)
+    // Preserve the source aspect ratio in previews, including fixed-size
+    // clients. Keep a band for the title without reconfiguring a surface.
+    let bar = min(26, box.height / 3)
+    let image = g.fit_image(src.width, src.height, g.rect(box.x, box.y + bar, box.width, box.height - bar))
+    g.rect(image.x, image.y - bar, max(1, image.width), max(1, image.height + bar))
+}
+
+fn arrange_item(a: *App, v: *View, index: i64, q: i64, dragging: bool) {
+    let m = &a.model
+    let n = &m.windows[index]
+    let overview = a.panel == cli.Overview
+    let card = v.cards[n.space]
+    if !dragging && (card.x >= m.width || card.x + card.width <= 0 || (!overview && n.hidden)) { return }
+    let old = item(&a.from, n.id)
+    let full = n.fullscreen && !overview
+    let w = way.window(&a.server, n.id)
+    var r = desk.area_at(m, n, view_ratio(a, n.space))
+    if overview {
+        r = preview(m, n, desk.card(m, n.space), g.rect(0, 0, w.width, w.height))
+    } else { r.x += card_at(a, n.space).x }
+    let bar = if full { 0 } else if overview { min(26, r.height / 3) } else { desk.BAR }
+    if dragging { r = a.drag.box }
+    else if q < 1000 {
+        if old != null { r = desk.mix(old.frame, r, q) }
+        else if !overview && n.space == m.current {
+            let from = g.rect(r.x + r.width / 18, r.y + r.height / 10, r.width * 8 / 9, r.height * 8 / 9)
+            r = desk.mix(from, r, q)
+        } else {
+            let target = card_at(a, n.space)
+            r.x += card.x - target.x
+            r.y += card.y - target.y
+        }
+    }
+    let h = min(bar, r.height - 1)
+    let content = g.rect(r.x, r.y + h, r.width, max(1, r.height - h))
+    let clip = if dragging { screen(a) } else { card }
+    let radius = if full { 0 } else if overview { 8 } else { 14 }
+    v.items[v.count] = Item { id: n.id, frame: r, content, clip, radius, full, preview: overview }
+    v.count += 1
+}
+
+fn build_frame(a: *App, v: *View, f: *scene.Frame, now: i64) -> bool {
+    let m = &a.model
+    let q = if a.moving { ui.sample(&a.tween, now) } else { 1000 }
+    if a.moving { a.full = true; a.moving = ui.animating(&a.tween, now) }
+    if a.panel == cli.Desktop && !a.moving && (a.drag.kind == Idle || a.drag.kind == Divide) {
+        v.divider = desk.divider(m, view_ratio(a, m.current))
+    }
+    for i in 0..desk.SPACES {
+        let to = card_at(a, i)
+        v.cards[i] = if q == 1000 { to } else { desk.mix(a.from.cards[i], to, q) }
+    }
+    var order = zeroed([way.MAX_WINDOWS]i64)
+    let count = desk.slots(m, -1, true, true, order[..])
+    var top = -1
+    for i in order[..count] {
+        if a.drag.started && m.windows[i].id == a.drag.id { top = i }
+        else { arrange_item(a, v, i, q, false) }
+    }
+    if top >= 0 { arrange_item(a, v, top, q, true) }
+    if !scene.begin_output(f, &a.server, 1) { return false }
+    for i in 0..v.count {
+        let it = &v.items[i]
+        if !scene.place(f, it.id, it.id, bounds(it.content), bounds(it.clip)) ||
+            !scene.rounded(f, it.id, it.radius) { return false }
+    }
+    true
+}
+
+fn shadow(w: *g.Window, bounds: g.Rect, radius: i64, large: bool) -> bool {
+    var b = bounds
+    b.y += if large { 13 } else { 5 }
+    var brush = p.tone(0x04091a, if large { 0.38f32 } else { 0.28f32 })
+    brush.softness = if large { 52.0f32 } else { 24.0f32 }
+    if !g.paint(w, b, radius as f32, brush) { return false }
+    b.y = bounds.y + 2
+    brush.softness = 9.0
+    g.paint(w, b, radius as f32, brush)
+}
+
+fn backdrop(a: *App, v: *View) -> bool {
+    let w = &a.win
+    let m = &a.model
+    let overview = a.panel == cli.Overview
+    if overview {
+        let image = a.gallery.items[current(a).wallpaper]
+        if !art.picture(w, image, screen(a), 0) || !p.glass(w, screen(a), 0, 0x070b18, 0.81) { return false }
+    }
+    for i in 0..desk.SPACES {
+        let box = v.cards[i]
+        if box.x >= w.width || box.x + box.width <= 0 { continue }
+        let image = a.gallery.items[m.spaces[i].wallpaper]
+        if !overview && m.spaces[i].wallpaper == 0 && box.width * image.height < box.height * image.width {
+            // With a narrow crop, keep the sunset in the gap between the
+            // two initial windows. On portrait outputs center on the sun.
+            let width = max(1, image.height * box.width / box.height)
+            let x = limit(image.width * 65 / 100 - width * 62 / 100, 0, image.width - width)
+            if !g.image_region(w, image, g.rect(x, 0, width, image.height), box) { return false }
+        } else if !art.picture(w, image, box, if overview { 14 } else { 0 }) { return false }
+        if overview && !card_label(a, i, box) { return false }
+    }
+    true
+}
+
+fn preview_drop(a: *App) -> bool {
+    let d = &a.drag
+    if !d.started { return true }
+    var box = zeroed(g.Rect)
+    if d.kind == Move && d.snap != desk.Free { box = desk.snapped(desk.work(&a.model), d.snap) }
+    else if d.kind == Swap && d.other != 0 {
+        let target = desk.find(&a.model, d.other)
+        if target != null { box = desk.area(&a.model, target) }
+    }
+    if box.width <= 0 { return true }
+    p.glass(&a.win, box, 14, p.MINT, 0.32) && g.stroke(&a.win, box, 14, 2.0, p.MINT)
+}
+
+// Fetch a complete scene's textures once, then interleave decorations
+// with each root and its full tree, including children below the parent.
+fn windows(a: *App, v: *View, f: *scene.Frame) -> bool {
+    let w = &a.win
+    var ids = zeroed([scene.MAX_LAYERS]i64)
+    var images = zeroed([scene.MAX_LAYERS]g.Image)
+    for i in 0..f.count { ids[i] = f.layers[i].id }
+    if !vk.images(&a.server, w, &a.cache, ids[..f.count], images[..f.count]) { return false }
+    var cursor = 0
+    for i in 0..v.count {
+        let it = &v.items[i]
+        if i + 1 == v.count && !preview_drop(a) { return false }
+        if !g.clip(w, it.clip) { return false }
+        if !it.full && !frame(a, it) { return false }
+        while cursor < f.count && f.layers[cursor].root == it.id {
+            let j = cursor
+            cursor += 1
+            let layer = &f.layers[j]
+            if layer.clip.width == 0 || layer.clip.height == 0 { continue }
+            if !g.clip(w, rect(layer.clip)) { return false }
+            if layer.radius > 0 && !g.round_clip(w, rect(layer.bounds), layer.radius) { return false }
+            if !g.image_region(w, images[j], rect(layer.src), rect(layer.dst)) { return false }
+            if layer.radius > 0 && !g.unclip(w) { return false }
+            if !g.unclip(w) { return false }
+        }
+        if !g.unclip(w) { return false }
+    }
+    cursor == f.count
+}
+
+fn render(a: *App, now: i64) -> bool {
+    let w = &a.win
+    let s = &a.server
+    var v = zeroed(View)
+    var next = zeroed(scene.Frame)
+    var dirty = zeroed(scene.Region)
+    if !build_frame(a, &v, &next, now) || !scene.changes(s, &a.previous, &next, &dirty) { return false }
+    // A client can change the aspect of a preview without changing its
+    // layout slot. Its title, outline and shadow are outside scene damage.
+    if !a.full && a.panel == cli.Overview {
+        for i in 0..v.count {
+            let it = &v.items[i]
+            let old = item(&a.shown, it.id)
+            if old == null { a.full = true; break }
+            let r = it.frame
+            let b = old.frame
+            if b.x != r.x || b.y != r.y || b.width != r.width || b.height != r.height {
+                scene.add_damage(&dirty, bounds(p.expand(b, 48)))
+                scene.add_damage(&dirty, bounds(p.expand(r, 48)))
+            }
+        }
+    }
+    let cursor = a.monitor != null && a.monitor.dirty
+    if a.full || dirty.count != 0 || cursor {
+        if !p.begin(&a.paint, p.BASE) { return false }
+        if !a.full {
+            let pad = if w.scale == 120 { 0 } else { 1 }
+            if dirty.count == 0 && !g.damage(w, g.rect(0, 0, 0, 0)) { return false }
+            for i in 0..dirty.count {
+                if !g.damage(w, p.expand(rect(dirty.boxes[i]), pad)) { return false }
+            }
+        }
+        a.zones.count = 0
+        if !backdrop(a, &v) || !grip(a, v.divider) || !windows(a, &v, &next) ||
+            !split_label(a, v.divider) || !shell(a) { return false }
+        if a.monitor != null {
+            if !direct.present(a.monitor, w, a.full) { return false }
+        } else if !g.present(w) { return false }
+        a.frames += 1
+    }
+    a.shown = v
+    a.previous = next
+    a.full = false
+    a.repaint = false
+    let done = time.millis()
+    scene.finish(s, &a.previous, done) && scene.tick(&a.clock, s, 1, done)
+}

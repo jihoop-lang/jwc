@@ -1,0 +1,234 @@
+// One LF-terminated command per private Unix connection. Terminate the
+// response with NUL so an empty list is distinct from a dropped connection.
+import "layout.jhp" as desk
+import "options.jhp" as cli
+import "endpoint.jhp" as endpoint
+import jway as way
+import libjihoop.linux as os
+import libjihoop.numbers { LINUX_NR_GETUID }
+import libjihoop.socket
+import std.arena as mem
+import std.bytes { length }
+import std.io { put, write_all }
+import std.option { Option, None, Some }
+import std.path { dir }
+import std.socket_stream as stream
+import std.string { to_c }
+import std.task as task
+import std.text { collect, join, split, starts_with }
+import std.time { millis }
+
+pub type Request = Status | List | Spaces | Focus(i64) | Close(i64) | Hide(i64) | Pin(i64, bool) |
+    Send(i64, i64) | Space(i64) | Layout(desk.Mode) |
+    Overview | Wallpaper(i64) | Quit
+
+const LIMIT = 96
+// Room for 32 windows with both metadata fields fully JSON-escaped.
+const REPLY = 2 * 1024 * 1024
+const LIFETIME = 2000
+
+// Both ends use the same grammar. No accepted token contains a separator.
+fn parse(args: []str) -> Option(Request) {
+    if args.len < 1 || args.len > 3 { return None }
+    for arg in args { if arg.len > 19 { return None } } // longest decimal i64
+    let name = args[0]
+    if args.len == 1 {
+        if name == "status" { return Some(Status) }
+        if name == "list" { return Some(List) }
+        if name == "spaces" { return Some(Spaces) }
+        if name == "overview" { return Some(Overview) }
+        if name == "quit" { return Some(Quit) }
+        return None
+    }
+    if name == "layout" && args.len == 2 {
+        return match cli.mode(args[1]) { Some(mode) => Some(Layout(mode)), None => None }
+    }
+    let n = cli.integer(args[1])
+    if n < 1 { return None }
+    if args.len == 3 {
+        let dest = cli.integer(args[2])
+        if name == "send" && dest >= 1 && dest <= desk.SPACES { return Some(Send(n, dest - 1)) }
+        return None
+    }
+    if name == "focus" { return Some(Focus(n)) }
+    if name == "close" { return Some(Close(n)) }
+    if name == "hide" { return Some(Hide(n)) }
+    if name == "pin" || name == "unpin" { return Some(Pin(n, name == "pin")) }
+    if name == "space" && n <= desk.SPACES { return Some(Space(n - 1)) }
+    if name == "wallpaper" && n <= 5 { return Some(Wallpaper(n - 1)) }
+    None
+}
+
+struct Peer {
+    fd: i64, until: i64, line: [LIMIT]u8, used: i64
+    owner: *mem.Arena, reply: *u8, size: i64, sent: i64
+}
+
+pub struct Control {
+    private listener: endpoint.Listener
+    private peers: [4]Peer, private partial: bool
+}
+
+fn retire(p: *Peer) {
+    if p.until == 0 { return }
+    os.os_close(p.fd)
+    if p.owner != null { mem.release(p.owner) }
+    *p = zeroed(Peer)
+}
+
+pub fn close(c: *Control) {
+    if c == null || !endpoint.live(&c.listener) { return }
+    for i in 0..c.peers.len { retire(&c.peers[i]) }
+    endpoint.close(&c.listener)
+    *c = zeroed(Control)
+}
+
+fn private_path(path: *u8) -> bool {
+    if path == null || path[0] != '/' || path[1] == 0 || length(path) > 107 { return false }
+    let a = mem.arena()
+    let info = os.os_file_info(dir(a, path), true)
+    mem.release(a)
+    info.status == 0 && info.kind == os.OS_DIRECTORY &&
+        info.uid == syscall(LINUX_NR_GETUID) && (info.mode & 0o077) == 0
+}
+
+pub fn open(c: *Control, path: *u8) -> bool {
+    c != null && private_path(path) && endpoint.open(&c.listener, path, 8)
+}
+
+fn add(c: *Control, set: *way.Watches, fd: i64, events: i64) {
+    // direct.poll also needs one descriptor for session termination.
+    if set.count >= set.fds.len - 1 { c.partial = true; return }
+    set.fds[set.count] = os.poll_fd(fd, events)
+    set.count += 1
+}
+
+pub fn watches(c: *Control, set: *way.Watches) -> bool {
+    if !endpoint.live(&c.listener) { return true }
+    if set == null || set.count < 0 || set.count > set.fds.len { return false }
+    c.partial = false
+    add(c, set, c.listener.fd, os.POLLIN)
+    for i in 0..c.peers.len {
+        let p = &c.peers[i]
+        if p.until != 0 { add(c, set, p.fd, if p.reply == null { os.POLLIN } else { os.POLLOUT }) }
+    }
+    true
+}
+
+// With too few free watch slots, dispatch still checks every peer.
+pub fn wait(c: *Control, current: i64) -> i64 {
+    if !endpoint.live(&c.listener) { return current }
+    var timeout = current
+    if c.partial && (timeout < 0 || timeout > 16) { timeout = 16 }
+    let now = millis()
+    for i in 0..c.peers.len {
+        let until = c.peers[i].until
+        if until == 0 { continue }
+        if until <= now { return 0 }
+        if timeout < 0 || until - now < timeout { timeout = until - now }
+    }
+    timeout
+}
+
+// The handler's arena can be reset after dispatch, even for a partial send.
+fn reply(p: *Peer, text: str) {
+    p.owner = mem.arena()
+    if text.len <= REPLY { p.reply = to_c(p.owner, text); p.size = text.len + 1 }
+    if p.reply == null {
+        p.reply = "error: invalid or oversized response"
+        p.size = length(p.reply) + 1
+    }
+}
+
+fn advance(p: *Peer, a: *mem.Arena, context: *u8, handler: fn(*u8, Request, *mem.Arena) -> str) {
+    if p.reply == null {
+        let got = os.os_read(p.fd, &p.line[p.used], LIMIT - p.used)
+        if os.os_retryable_io(got) { return }
+        if got <= 0 { retire(p); return }
+        let before = p.used
+        p.used += got
+        for i in before..p.used {
+            if p.line[i] != '\n' { continue }
+            if i + 1 != p.used { reply(p, "error: expected one command"); break }
+            match parse(collect(a, split(str(p.line[..i]), " "))) {
+                Some(request) => { reply(p, handler(context, request, a)) }
+                None => { reply(p, "error: invalid command") }
+            }
+            break
+        }
+        if p.reply == null {
+            if p.used < LIMIT { return }
+            reply(p, "error: command too long")
+        }
+    }
+    let left = p.size - p.sent
+    let sent = socket.send(p.fd, p.reply + p.sent, if left > 65536 { 65536 } else { left }, -1)
+    if os.os_retryable_io(sent) { return }
+    if sent <= 0 || sent == left { retire(p); return }
+    p.sent += sent
+}
+
+// Service existing peers first so closed connections don't occupy slots
+// needed by a new caller. Bound accepts, reads and writes per dispatch.
+pub fn dispatch(c: *Control, a: *mem.Arena, context: *u8, handler: fn(*u8, Request, *mem.Arena) -> str) -> bool {
+    if !endpoint.live(&c.listener) { return true }
+    let now = millis()
+    for i in 0..c.peers.len {
+        let p = &c.peers[i]
+        if p.until == 0 { continue }
+        if now >= p.until { retire(p) } else { advance(p, a, context, handler) }
+    }
+    for i in 0..c.peers.len {
+        let fd = socket.accept_local(c.listener.fd, true)
+        if os.os_retryable_io(fd) || fd == -103 { break } // ECONNABORTED
+        if fd < 0 { return false }
+        var slot = 0
+        while slot < c.peers.len && c.peers[slot].until != 0 { slot += 1 }
+        if slot == c.peers.len { os.os_close(fd); continue }
+        let p = &c.peers[slot]
+        p.fd = fd
+        p.until = now + LIFETIME
+        advance(p, a, context, handler)
+    }
+    true
+}
+
+fn exchange(ctx: *task.Context, s: *stream.Stream, line: str) -> i64 {
+    if !stream.send(s, to_c(ctx.mem, line), line.len, -1) { return -1 }
+    let until = stream.deadline(LIFETIME + 1000)
+    while millis() < until && stream.need(s, s.end + 1, until) == 1 {
+        if s.data[s.end - 1] != 0 { continue }
+        let text = str(slice_from(s.data, s.end - 1))
+        let failed = starts_with(text, "error")
+        let out = if failed { 2 } else { 1 }
+        if !write_all(out, s.data, text.len) { return 1 }
+        if text.len != 0 && text[text.len - 1] != '\n' && !write_all(out, "\n", 1) { return 1 }
+        return if failed { 1 } else { 0 }
+    }
+    -1
+}
+
+// args starts with the socket path. A syntax error never opens a socket.
+pub fn client(ctx: *task.Context, args: []str) -> i64 {
+    if args.len < 2 || args[0].len < 2 || args[0][0] != '/' || args[0].len > 107 {
+        put(2, "Usage: jwc ctl /absolute/private/path COMMAND [ARG ...]\n")
+        return 2
+    }
+    match parse(args[1..]) {
+        None => { put(2, "jwc ctl: invalid command or arguments\n"); return 2 }
+        Some(_) => {}
+    }
+    let path = to_c(ctx.mem, args[0])
+    let fd = if private_path(path) { socket.connect_local(path, args[0].len) } else { -1 }
+    var s = zeroed(stream.Stream)
+    if fd < 0 || os.os_nonblocking(fd, true) != 0 || !stream.attach(ctx.mem, &s, fd, REPLY + 1) {
+        if fd >= 0 { os.os_close(fd) }
+        put(2, "jwc ctl: cannot connect to private socket\n")
+        return 1
+    }
+    let command = join(ctx.mem, args[1..], " ")
+    let status = exchange(ctx, &s, format(ctx.mem, f"{command}\n"))
+    stream.close(&s)
+    if status < 0 { put(2, "jwc ctl: missing or incomplete response\n"); return 1 }
+    status
+}

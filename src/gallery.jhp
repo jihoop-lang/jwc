@@ -1,0 +1,48 @@
+// Resolve artwork relative to the real executable so a staged installation
+// and a development build work from an arbitrary current directory.
+import gui as g
+import std.arena as mem
+import std.path
+import std.string { to_c }
+import libjihoop.linux { os_readlink }
+
+pub const CUSTOM = 4
+pub struct Gallery { items: [5]g.Image, count: i64 }
+
+pub fn name(i: i64) -> str {
+    let names = ["Afterglow", "High tide", "Meadow", "Polar night", "Custom"]
+    str(names[i])
+}
+
+pub fn open(w: *g.Window, out: *Gallery, a: *mem.Arena, custom: str) -> bool {
+    let exe = mem.alloc(a, 4097)
+    let n = os_readlink("/proc/self/exe", exe, 4096)
+    if n <= 0 || n >= 4096 { return false }
+    exe[n] = 0
+    let dir = path.join(a, path.dir(a, exe), "../wallpapers")
+    let files: [4]*u8 = ["afterglow.png", "tide.png", "meadow.png", "polar.png"]
+    for i, file in files {
+        var img = g.load_image(w, path.join(a, dir, file))
+        if img.width == 0 { img = g.load_image(w, path.join(a, "assets", file)) }
+        if img.width == 0 { return false }
+        out.items[i] = img
+        out.count += 1
+    }
+    if custom.len > 0 {
+        out.items[CUSTOM] = g.load_image(w, to_c(a, custom))
+        if out.items[CUSTOM].width == 0 { return false }
+        out.count += 1
+    }
+    true
+}
+
+pub fn picture(w: *g.Window, img: g.Image, box: g.Rect, radius: i64) -> bool {
+    if box.width <= 0 || box.height <= 0 { return true }
+    if radius == 0 { return g.image_cover(w, img, box) }
+    g.round_clip(w, box, radius) && g.image_cover(w, img, box) && g.unclip(w)
+}
+
+pub fn close(w: *g.Window, out: *Gallery) {
+    for i in 0..out.count { g.free_image(w, out.items[i]) }
+    out.count = 0
+}

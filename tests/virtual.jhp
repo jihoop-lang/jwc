@@ -1,0 +1,95 @@
+// Keep real displays out of the modeset test. Only a disposable Linux guest
+// with an explicit opt-in and a vkms platform device on card0 qualifies.
+import "../testing/desktop.jhp" { binary }
+import libjihoop.linux as os
+import std.json
+import std.process as proc
+import std.string { to_c }
+import std.task as task
+import std.testing { expect, expect_equal, fail }
+import std.text
+import std.time
+
+fn virtual_card(ctx: *task.Context) -> str {
+    let card = task.getenv(ctx, "JWC_VKMS")
+    if card != "/dev/dri/card0" { fail("requires JWC_VKMS=/dev/dri/card0 in a dedicated vkms guest") }
+    // A recent kernel may report "faux_driver" as the sysfs bus driver.
+    // The DRM debugfs name identifies the actual driver for minor zero.
+    var target = zeroed([256]u8)
+    let fd = os.os_open_private("/sys/kernel/debug/dri/0/name")
+    if fd < 0 { fail("mount debugfs inside the dedicated guest") }
+    let n = os.os_read(fd, &target[0], 256)
+    os.os_close(fd)
+    if n <= 0 || !text.starts_with(str(target[..n]), "vkms ") {
+        fail("refusing to change the mode of a non-vkms device")
+    }
+    card
+}
+
+fn listing(ctx: *task.Context, child: *proc.Child, path: str) -> str {
+    let until = time.millis() + 8000
+    while time.millis() < until {
+        var status = zeroed(proc.Exit)
+        if proc.wait(child, 0, &status) != 0 { fail("jwc exited before presenting all windows") }
+        if os.os_file_info(to_c(ctx.mem, path), false).status == 0 {
+            let r = task.output(ctx, [binary(ctx), "ctl", path, "list"])
+            if r.code == 0 && text.contains(r.stdout, "Sketch") && text.contains(r.stdout, "Notes") &&
+                text.contains(r.stdout, "Terminal") && text.contains(r.stdout, "Focus") { return r.stdout }
+        }
+        time.sleep_ms(20)
+    }
+    proc.terminate(child, false)
+    var status = zeroed(proc.Exit)
+    proc.wait(child, 3000, &status)
+    fail("no client frames arrived on vkms")
+    ""
+}
+
+fn exercise(ctx: *task.Context, card: str, inherited: bool) {
+    let exe = binary(ctx)
+    let ctl = format(ctx.mem, f"{ctx.tmp}/vkms")
+    let before = task.capture(ctx, [exe, "--outputs", card])
+    // Without fbdev emulation the first probe can report no cached modes.
+    expect(text.contains(before, " inactive") || text.contains(before, " active"))
+    let flag = if inherited { "--kms-fd" } else { "--kms" }
+    let value = if inherited { "0" } else { card }
+    var command = task.command(ctx, [exe, flag, value, "0", "--lang", "en", "--demo", "--control", ctl])
+    if inherited {
+        command.stdin = os.os_open_flags(to_c(ctx.mem, card), 0x80002, 0)
+        expect(command.stdin >= 0)
+    }
+    var child = zeroed(proc.Child)
+    let started = proc.start(ctx.mem, &command, &child)
+    if inherited { os.os_close(command.stdin) }
+    expect_equal(started, 0)
+    let windows = listing(ctx, &child, ctl)
+    let active = task.output(ctx, [exe, "--outputs", card])
+    let layout = task.output(ctx, [exe, "ctl", ctl, "layout", "grid"])
+    let space = task.output(ctx, [exe, "ctl", ctl, "space", "3"])
+    let current = task.output(ctx, [exe, "ctl", ctl, "spaces"])
+    var closed = false
+    if inherited { closed = proc.terminate(&child, false) == 0 }
+    else { closed = task.output(ctx, [exe, "ctl", ctl, "quit"]).code == 0 }
+    var status = zeroed(proc.Exit)
+    if proc.wait(&child, 5000, &status) != 1 {
+        proc.terminate(&child, true)
+        proc.wait(&child, 1000, &status)
+        fail("vkms compositor did not stop")
+    }
+    expect(closed && status.code == 0 && status.signal == 0)
+    let restored = task.capture(ctx, [exe, "--outputs", card])
+    expect_equal(text.contains(restored, " active"), text.contains(before, " active"))
+    expect_equal(os.os_file_info(to_c(ctx.mem, ctl), false).status, -2)
+    expect(active.code == 0 && text.contains(active.stdout, " active"))
+    expect(layout.code == 0 && space.code == 0 && current.code == 0)
+    let rows = text.collect(ctx.mem, text.lines(current.stdout))
+    expect(rows.len == 4 && json.enabled(json.decode(ctx.mem, rows[2]), "current"))
+    expect_equal(text.collect(ctx.mem, text.lines(windows)).len, 4)
+}
+
+// Both named and inherited vkms devices show live clients and restore the previous mode.
+pub fn test_monitor(ctx: *task.Context) {
+    let card = virtual_card(ctx)
+    exercise(ctx, card, false)
+    exercise(ctx, card, true)
+}

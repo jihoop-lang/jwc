@@ -1,0 +1,79 @@
+import jway.automation as way
+import std.task { Context, read, set_env, unset_env, write }
+import std.testing { expect_equal }
+
+fn desktop(ctx: *Context) -> *way.Display {
+    set_env(ctx, "HOME", ctx.tmp)
+    set_env(ctx, "SHELL", "/bin/false")
+    set_env(ctx, "JWC_LANG", "en")
+    unset_env(ctx, "JTERM_FONT")
+    way.session(ctx, 800, 480)
+}
+
+fn binary(ctx: *Context) -> str { format(ctx.mem, f"{ctx.root}/out/jwc") }
+
+// A preview starts no shell until Enter or a click on the start control.
+pub fn test_welcome(ctx: *Context) {
+    let d = desktop(ctx)
+    let argv = [binary(ctx), "--app", "terminal", "--welcome"]
+    let closed = way.launch(d, argv)
+    let preview = way.window(d, "Terminal", closed)
+    way.resize(preview, 220, 136)
+    way.drag(preview, 100, 90, 100, 20, 3)
+    way.request_close(preview)
+    expect_equal(way.wait(closed), 0)
+    // /bin/false exits immediately and makes actual activation observable.
+    let enter = way.launch(d, argv)
+    way.key(way.window(d, "Terminal", enter), "Return")
+    expect_equal(way.wait(enter), 1)
+    let click = way.launch(d, argv)
+    let w = way.window(d, "Terminal", click)
+    way.resize(w, 600, 320)
+    way.motion(w, 300, 260)
+    way.click(w)
+    expect_equal(way.wait(click), 1)
+    way.close(d)
+}
+
+// Preserve empty arguments, literal paths and both child and exec statuses.
+pub fn test_session(ctx: *Context) {
+    let d = desktop(ctx)
+    let exe = binary(ctx)
+    let name = format(ctx.mem, f"{ctx.tmp}/one $two *")
+    write(ctx, name, "")
+    expect_equal(way.wait(way.launch(d, [exe, "--app", "terminal", "/usr/bin/test", "-f", name])), 0)
+    expect_equal(way.wait(way.launch(d, [exe, "--app", "terminal", "/usr/bin/test", "-n", ""])), 1)
+    expect_equal(way.wait(way.launch(d, [exe, "--app", "terminal"])), 1)
+    expect_equal(way.wait(way.launch(d, [exe, "--app", "terminal", name])), 126)
+    expect_equal(way.wait(way.launch(d, [exe, "--app", "terminal", "/no/such/jwc-program"])), 127)
+    way.close(d)
+}
+
+// After a resize, preedit stays local and committed and pasted text arrive once.
+pub fn test_input(ctx: *Context) {
+    let d = desktop(ctx)
+    let dest = format(ctx.mem, f"{ctx.tmp}/received text")
+    let app = way.launch(d, [binary(ctx), "--app", "terminal", "/usr/bin/tee", dest])
+    let w = way.window(d, "Terminal", app)
+    let initial = way.resize(w, 530, 260)
+    let empty = way.pixels(w)
+    way.text(w, "", "하", 3, 3)
+    let preview = way.wait_pixels_after(w, initial.frame, 4000, fn img => img != empty)
+    let start = way.info(w).frame
+    way.text(w, "한", "", -1, -1)
+    let committed = way.wait_pixels_after(w, start, 4000, fn img => img != empty && img != preview)
+    way.clipboard_set(d, "글")
+    way.sync(w)
+    let first = way.info(w).frame
+    way.key(w, "Ctrl+Shift+v")
+    way.wait_pixels_after(w, first, 4000, fn img => img != committed)
+    way.drag(w, 15, 20, 150, 20, 4)
+    way.key(w, "Ctrl+Shift+c")
+    way.sync(w)
+    expect_equal(way.clipboard_get(d), "한글")
+    way.key(w, "Return")
+    way.key(w, "Ctrl+d")
+    expect_equal(way.wait(app), 0)
+    expect_equal(read(ctx, dest), "한글\n")
+    way.close(d)
+}

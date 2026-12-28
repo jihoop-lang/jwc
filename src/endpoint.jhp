@@ -1,0 +1,59 @@
+// Own the two named listeners in the same way. jway 1.0 unlinks a named
+// socket by path on close. Use its attach-only server so a replacement is
+// preserved even if another process reuses a display name during shutdown.
+import jway as way
+import libjihoop.linux as os
+import libjihoop.socket
+import std.bytes { copy_bytes, length }
+
+const SOCKET = 0xc000 // S_IFSOCK
+
+pub struct Listener {
+    fd: i64, private path: [108]u8, private identity: os.FileInfo
+}
+
+pub fn live(l: *Listener) -> bool { l != null && l.path[0] != 0 }
+
+pub fn close(l: *Listener) {
+    if !live(l) { return }
+    let path = &l.path[0]
+    let info = os.os_file_info(path, false)
+    if info.status == 0 && info.kind == SOCKET && info.device == l.identity.device &&
+        info.inode == l.identity.inode { os.os_unlink(path) }
+    os.os_close(l.fd)
+    *l = zeroed(Listener)
+}
+
+pub fn open(l: *Listener, path: *u8, backlog: i64) -> bool {
+    if l == null || live(l) || path == null || path[0] != '/' || path[1] == 0 { return false }
+    let n = length(path)
+    if n >= l.path.len { return false }
+    let fd = socket.listen_local(path, n, backlog)
+    if fd < 0 { return false }
+    l.fd = fd
+    copy_bytes(&l.path[0], path, n)
+    l.identity = os.os_file_info(path, false)
+    if l.identity.status != 0 || l.identity.kind != SOCKET || os.os_nonblocking(fd, true) != 0 {
+        close(l)
+        return false
+    }
+    true
+}
+
+pub fn watch(l: *Listener, set: *way.Watches) -> bool {
+    if !live(l) || set.count < 0 || set.count >= set.fds.len - 1 { return false }
+    set.fds[set.count] = os.poll_fd(l.fd, os.POLLIN)
+    set.count += 1
+    true
+}
+
+// Limit work per turn and let jway decide whether it has a free client slot.
+pub fn accept(l: *Listener, s: *way.Server) -> bool {
+    for i in 0..4 {
+        let fd = socket.accept_local(l.fd, true)
+        if os.os_retryable_io(fd) || fd == -103 { break }
+        if fd < 0 { return false }
+        if !way.attach(s, fd) { os.os_close(fd) }
+    }
+    true
+}

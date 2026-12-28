@@ -1,0 +1,129 @@
+// The outer server belongs to this test. Only its jwc window receives input.
+// Observe the inner display through the public control client and real pixels.
+import jway.automation as way
+import std.arena as mem
+import std.json
+import std.task as task
+import std.testing { fail }
+import std.text
+import std.time
+
+pub struct Desktop {
+    ctx: *task.Context, exe: str, socket: str, control: str
+    display: *way.Display, app: *way.App, w: *way.Window
+}
+
+pub fn binary(ctx: *task.Context) -> str { format(ctx.mem, f"{ctx.root}/out/jwc") }
+
+pub fn open(ctx: *task.Context, extra: []str) -> *Desktop {
+    task.set_env(ctx, "HOME", ctx.tmp)
+    task.set_env(ctx, "SHELL", "/bin/false")
+    task.set_env(ctx, "JWC_LANG", "en")
+    task.unset_env(ctx, "JTERM_FONT")
+    let d = mem.alloc_one(Desktop, ctx.mem)
+    d.ctx = ctx
+    d.exe = binary(ctx)
+    d.socket = format(ctx.mem, f"{ctx.tmp}/nested display")
+    d.control = format(ctx.mem, f"{ctx.tmp}/desktop control")
+    d.display = way.session(ctx, 1280, 800)
+    d.app = way.launch(d.display, task.arguments(ctx,
+            [d.exe, "--socket", d.socket, "--control", d.control], extra))
+    d.w = way.window(d.display, "jwc", d.app)
+    way.sync(d.w)
+    d
+}
+
+pub fn stop(d: *Desktop, message: str) {
+    way.close(d.display)
+    fail(message)
+}
+
+pub fn finish(d: *Desktop) {
+    let code = way.wait(d.app)
+    way.close(d.display)
+    if code != 0 { fail(format(d.ctx.mem, f"jwc exited with {code}")) }
+}
+
+pub fn close(d: *Desktop) {
+    way.request_close(d.w)
+    finish(d)
+}
+
+pub fn send(d: *Desktop, words: []str) -> task.Output {
+    task.output(d.ctx, task.arguments(d.ctx, [d.exe, "ctl", d.control], words))
+}
+
+pub fn ctl(d: *Desktop, words: []str) -> str {
+    let response = send(d, words)
+    if response.code != 0 { stop(d, response.stderr) }
+    response.stdout
+}
+
+pub fn num(value: *json.Value, name: *u8) -> i64 { json.integer(json.field(value, name)) }
+pub fn coord(value: *json.Value, name: *u8, pos: i64) -> i64 {
+    json.integer(json.at(json.field(value, name), pos))
+}
+pub fn title(value: *json.Value) -> str { str(json.get(value, "title")) }
+pub fn find(d: *Desktop, reply: str, name: str) -> *json.Value {
+    for row in text.lines(reply) {
+        if row.len == 0 { continue }
+        let value = json.decode(d.ctx.mem, row)
+        if title(value) == name { return value }
+    }
+    null
+}
+
+// A sync acknowledges dispatch, not a client launch, configure or buffer swap.
+pub fn until(d: *Desktop, verb: str, comptime matches: fn(str) -> bool) -> str {
+    let limit = time.millis() + 5000
+    while true {
+        let reply = ctl(d, [verb])
+        if matches(reply) { return reply }
+        if time.millis() >= limit || way.poll(d.app, 0) {
+            stop(d, format(d.ctx.mem, f"unexpected {verb} response: {reply}"))
+        }
+        time.sleep_ms(10)
+    }
+    ""
+}
+
+pub fn window(d: *Desktop, name: str, comptime matches: fn(*json.Value) -> bool) -> *json.Value {
+    let reply = until(d, "list", fn raw => {
+            let item = find(d, raw, name)
+            item != null && matches(item)
+        })
+    find(d, reply, name)
+}
+
+pub fn active(d: *Desktop, name: str) -> *json.Value {
+    window(d, name, fn value => json.enabled(value, "active"))
+}
+
+pub fn status(d: *Desktop) -> *json.Value { json.decode(d.ctx.mem, ctl(d, ["status"])) }
+
+pub fn space(d: *Desktop, n: i64) -> *json.Value {
+    let reply = until(d, "spaces", fn raw => {
+            let rows = text.collect(d.ctx.mem, text.lines(raw))
+            rows.len >= n && json.enabled(json.decode(d.ctx.mem, rows[n - 1]), "current")
+        })
+    let rows = text.collect(d.ctx.mem, text.lines(reply))
+    json.decode(d.ctx.mem, rows[n - 1])
+}
+
+pub fn key(d: *Desktop, chord: str) {
+    way.key(d.w, chord)
+    way.sync(d.w)
+}
+
+pub fn demo(ctx: *task.Context) -> *Desktop {
+    let d = open(ctx, ["--demo", "--no-motion"])
+    until(d, "list", fn raw => {
+            let term = find(d, raw, "Terminal")
+            let focus = find(d, raw, "Focus")
+            term != null && focus != null && find(d, raw, "Notes") != null &&
+                find(d, raw, "Sketch") != null && json.enabled(term, "active") &&
+                coord(term, "size", 0) == coord(term, "frame", 2) &&
+                coord(focus, "size", 1) == coord(focus, "frame", 3) - 36
+        })
+    d
+}

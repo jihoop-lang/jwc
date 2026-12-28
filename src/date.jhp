@@ -1,0 +1,76 @@
+// The clock uses the host's time zone and DST rules. Monotonic animation
+// and timer deadlines have no dependence on calendar time.
+import std.ffi
+import std.arena as mem
+import std.time
+
+struct Tm {
+    sec: i32, minute: i32, hour: i32, day: i32, month: i32, year: i32
+    weekday: i32, year_day: i32, dst: i32, offset: i64, zone: *u8
+}
+pub struct Date { year: i64, month: i64, day: i64, weekday: i64, hour: i64, minute: i64 }
+
+pub fn local() -> Date {
+    let lib = ffi.open("libc.so.6")
+    if lib == null { return zeroed(Date) }
+    var convert: cfn(*i64, *Tm) -> *Tm = null
+    var t = zeroed(Tm)
+    var seconds = time.unix_ns() / 1000000000
+    let ok = ffi.bind(lib, "localtime_r", &convert) && convert(&seconds, &t) != null
+    ffi.close(lib)
+    if !ok { return zeroed(Date) }
+    Date { year: t.year as i64 + 1900, month: t.month as i64, day: t.day as i64,
+        weekday: t.weekday as i64, hour: t.hour as i64, minute: t.minute as i64 }
+}
+
+pub fn month(i: i64) -> str {
+    let names = ["January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"]
+    str(names[i])
+}
+
+pub fn weekday(i: i64) -> str {
+    let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    str(names[i])
+}
+
+pub fn day_label(i: i64, ko: bool) -> str {
+    let short = ["일", "월", "화", "수", "목", "금", "토"]
+    if ko { str(short[i]) } else { weekday(i) }
+}
+
+pub fn days(year: i64, m: i64) -> i64 {
+    let values = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    if m == 1 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { return 29 }
+    values[m]
+}
+
+// Return the first day of the month relative to today.
+pub fn page(d: Date, delta: i64) -> Date {
+    var first = d
+    first.weekday = (d.weekday + 35 - (d.day - 1)) % 7
+    first.day = 1
+    var n = delta
+    while n > 0 {
+        first.weekday = (first.weekday + days(first.year, first.month)) % 7
+        first.month += 1
+        if first.month == 12 { first.year += 1; first.month = 0 }
+        n -= 1
+    }
+    while n < 0 {
+        if first.month == 0 { first.year -= 1; first.month = 12 }
+        first.month -= 1
+        first.weekday = (first.weekday + 35 - days(first.year, first.month)) % 7
+        n += 1
+    }
+    first
+}
+
+pub fn label(a: *mem.Arena, d: Date, compact: bool, ko: bool) -> str {
+    if d.year == 0 { return "jwc" }
+    let clock = format(a, f"{d.hour/10}{d.hour%10}:{d.minute/10}{d.minute%10}")
+    if compact { return clock }
+    if ko { return format(a, f"{d.month+1}월 {d.day}일 ({day_label(d.weekday,true)})    {clock}") }
+    let mon = str(month(d.month)[..3])
+    format(a, f"{weekday(d.weekday)}, {mon} {d.day}    {clock}")
+}

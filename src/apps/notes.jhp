@@ -1,0 +1,216 @@
+// Session-only checklist. The host owns routing, scrolling and text input.
+// Each row keeps its field and control IDs when a different row is removed.
+import gui as g
+import gui.widgets as ui
+import std.arena as mem
+import std.string { trim_ascii }
+import std.task as task
+import "../paint.jhp" as p
+import "../language.jhp" as lang
+import "common.jhp" { theme }
+
+pub const LIMIT = 64
+pub const DRAFT = 1
+const ADD = 2
+const SCROLL = 3
+
+pub struct Row {
+    field: *ui.Field, check: i64, text: i64, remove: i64, done: bool
+}
+
+pub struct List {
+    rows: [LIMIT]Row, count: i64, draft: *ui.Field
+    private arena: *mem.Arena, private serial: i64, private focus: i64
+    private height: i64, private full: bool, private ko: bool
+}
+
+pub type Action = Add | Toggle(i64) | Remove(i64) | Focus(i64)
+
+pub fn create(a: *mem.Arena) -> *List {
+    let list = mem.alloc_one(List, a)
+    list.arena = a
+    list.draft = ui.field(a, 512)
+    list.focus = DRAFT
+    list.serial = SCROLL
+    list
+}
+
+pub fn append(s: *List, value: str) -> bool {
+    let text = str(trim_ascii(value))
+    if s.count == LIMIT || text.len == 0 { return false }
+    let row = &s.rows[s.count]
+    if row.field == null { row.field = ui.field(s.arena, s.draft.limit) }
+    if !ui.set_value(row.field, text) { return false }
+    row.check = s.serial + 1
+    row.text = s.serial + 2
+    row.remove = s.serial + 3
+    s.serial += 3
+    row.done = false
+    s.count += 1
+    true
+}
+
+pub fn completed(s: *List) -> i64 {
+    var n = 0
+    for i in 0..s.count { if s.rows[i].done { n += 1 } }
+    n
+}
+
+pub fn update(s: *List, action: Action) {
+    match action {
+        Add => {
+            s.focus = DRAFT
+            s.full = s.count == LIMIT
+            if append(s, ui.value(s.draft)) { ui.set_value(s.draft, "") }
+        }
+        Toggle(i) => {
+            if i >= 0 && i < s.count { s.rows[i].done = !s.rows[i].done }
+        }
+        Remove(i) => {
+            if i < 0 || i >= s.count { return }
+            // Keep field storage alive through retirement and any late
+            // clipboard replies. Reuse it for the next new task.
+            let field = s.rows[i].field
+            ui.retire(field)
+            s.count -= 1
+            for j in i..s.count { s.rows[j] = s.rows[j + 1] }
+            s.rows[s.count].field = field
+            s.focus = if i < s.count { s.rows[i].text } else { DRAFT }
+            s.full = false
+        }
+        Focus(id) => { s.focus = id }
+    }
+}
+
+fn check(row: *Row, w: *g.Window, box: g.Rect) -> bool {
+    let x = box.x + box.width / 2
+    let y = box.y + box.height / 2
+    let mark = g.rect(x - 9, y - 9, 18, 18)
+    if !row.done { return g.stroke(w, mark, 9, 1.6, 0x808da8) }
+    g.rounded(w, mark, 9, p.MINT) &&
+        g.line(w, x - 4, y, x - 1, y + 3, 2.0, p.BASE) &&
+        g.line(w, x - 1, y + 3, x + 4, y - 3, 2.0, p.BASE)
+}
+
+fn cross(row: *Row, w: *g.Window, box: g.Rect) -> bool {
+    let x = box.x + box.width / 2
+    let y = box.y + box.height / 2
+    g.line(w, x - 4, y - 4, x + 4, y + 4, 1.5, 0x8390aa) &&
+        g.line(w, x - 4, y + 4, x + 4, y - 4, 1.5, 0x8390aa)
+}
+
+fn plus(s: *List, w: *g.Window, box: g.Rect) -> bool {
+    let x = box.x + box.width / 2
+    let y = box.y + box.height / 2
+    g.line(w, x - 6, y, x + 6, y, 2.0, p.BASE) &&
+        g.line(w, x, y - 6, x, y + 6, 2.0, p.BASE)
+}
+
+fn muted(row: *Row, w: *g.Window, box: g.Rect) -> bool {
+    p.glass(w, box, 0, p.BASE, 0.46)
+}
+
+fn progress(s: *List, w: *g.Window, box: g.Rect) -> bool {
+    let filled = if s.count == 0 { 0 } else { box.width * completed(s) / s.count }
+    g.rounded(w, box, 2, p.RULE) &&
+        g.rounded(w, g.rect(box.x, box.y, filled, box.height), 2, p.MINT)
+}
+
+fn entry(h: *ui.Host(Action), s: *List, i: i64, focused: i64) -> *ui.View {
+    let row = &s.rows[i]
+    let toggle = ui.button(h, row.check, "", Toggle(i))
+    let checked = ui.version(ui.custom(h, 0, row, check), row.done as i64)
+    let field = ui.text_field(h, row.text, row.field, lang.label(s.ko, "Untitled"), Focus(row.text))
+    ui.submit(h, field, Focus(DRAFT))
+    let faded = row.done && focused != row.text
+    let content = if faded { ui.stack(h, [field, ui.version(ui.custom(h, 0, row, muted), 1)]) }
+    else { field }
+    let remove = ui.button(h, row.remove, "", Remove(i))
+    let icon = ui.version(ui.custom(h, 0, row, cross), 1)
+    ui.size(ui.row(h, [
+                ui.size(ui.stack(h, [toggle, checked]), 32, 32), ui.grow(content, 1),
+                ui.size(ui.stack(h, [remove, icon]), 32, 32),
+            ]), 0, 34)
+}
+
+fn draft(h: *ui.Host(Action), s: *List) -> *ui.View {
+    let field = ui.text_field(h, DRAFT, s.draft, lang.label(s.ko, "Add a task"), Focus(DRAFT))
+    ui.submit(h, field, Add)
+    let button = ui.accent(ui.button(h, ADD, "", Add))
+    let icon = ui.version(ui.custom(h, 0, s, plus), 1)
+    let add = ui.size(ui.stack(h, [button, icon]), 30, 30)
+    // Let the field span the full height of its panel so focus traversal
+    // reveals the entire entry, including the button and rounded corners.
+    let left = ui.minimum(ui.grow(ui.space(h), 0), 12, 0)
+    let row = ui.row(h, [left, ui.grow(field, 1), ui.minimum(ui.center(h, add), 46, 42)])
+    ui.size(ui.padding(ui.panel(h, ui.spacing(row, 0)), 0), 0, 42)
+}
+
+fn shortcuts(h: *ui.Host(Action), s: *List, target: i64) {
+    ui.shortcut(h, 'n', g.CTRL, Focus(DRAFT))
+    ui.shortcut(h, 27, 0, Focus(DRAFT))
+    for i in 0..s.count {
+        let row = &s.rows[i]
+        if target == row.text || target == row.check || target == row.remove {
+            ui.shortcut(h, 13, g.CTRL, Toggle(i))
+            ui.shortcut(h, g.DELETE, g.CTRL, Remove(i))
+            ui.shortcut(h, g.UP, 0, Focus(if i > 0 { s.rows[i - 1].text } else { DRAFT }))
+            ui.shortcut(h, g.DOWN, 0, Focus(if i + 1 < s.count { s.rows[i + 1].text } else { DRAFT }))
+            return
+        }
+    }
+    if s.count > 0 {
+        ui.shortcut(h, g.UP, 0, Focus(s.rows[s.count - 1].text))
+        ui.shortcut(h, g.DOWN, 0, Focus(s.rows[0].text))
+    }
+}
+
+pub fn build(h: *ui.Host(Action), s: *List) -> *ui.View {
+    // Reveal the focused field on resize, keeping a manual scroll
+    // position intact between ordinary repaints.
+    let target = if s.focus != 0 { s.focus } else { ui.focus_id(h) }
+    if h.window != null && s.height != h.window.height {
+        if s.height == 0 && !g.minimum(h.window, 246, 196) { return null }
+        s.height = h.window.height
+        s.focus = target
+    }
+    if s.focus != 0 { ui.request_focus(h, s.focus); s.focus = 0 }
+    h.theme = theme(p.MINT)
+    h.theme.transparent = true
+    h.theme.radius = 10
+    h.theme.raised = p.BASE
+    h.theme.hover = p.SURFACE
+    h.theme.pad = 4
+    h.theme.gap = 6
+    shortcuts(h, s, target)
+    let done = completed(s)
+    let summary = match h.last_edit {
+        ui.TooLong => "512-byte limit"
+        ui.InvalidText => "Invalid text"
+        ui.PasteUnavailable => "Cannot paste"
+        _ => if s.full { "List full" } else if s.ko { format(h.frame, f"{done} / {s.count} 완료") }
+        else { format(h.frame, f"{done} of {s.count}") }
+    }
+    let title = ui.font(ui.label(h, lang.label(s.ko, "Today")), 21, true)
+    let count = ui.accent(ui.font(ui.label(h, lang.label(s.ko, summary)), 14, true))
+    let header = ui.row(h, [title, ui.space(h), count])
+    let bar = ui.size(ui.custom(h, 0, s, progress), 0, 4)
+    let items = mem.alloc_array(*ui.View, h.frame, s.count + 2)
+    for i in 0..s.count { items[i] = entry(h, s, i, target) }
+    items[s.count] = ui.space(h)
+    items[s.count + 1] = draft(h, s)
+    let contents = ui.column(h, slice_from(items, s.count + 2))
+    let list = ui.size(ui.scroll(h, SCROLL, contents), 0, 1)
+    let body = ui.padding(ui.spacing(ui.column(h, [header, bar, ui.grow(list, 1)]), 10), 18)
+    ui.center(h, ui.size(body, 660, 720))
+}
+
+pub fn run(ctx: *task.Context) -> i64 {
+    let s = create(ctx.mem)
+    s.ko = lang.korean(task.environment(ctx))
+    for item in ["Brew coffee", "Sketch a new layout", "Choose a color palette", "Take a walk"] {
+        if !append(s, lang.label(s.ko, str(item))) { return 1 }
+    }
+    s.rows[0].done = true
+    ui.run(if s.ko { "메모" } else { "Notes" }, 356, 306, task.environment(ctx), s, build, update)
+}

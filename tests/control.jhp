@@ -1,0 +1,240 @@
+import "../src/control.jhp" as ctl
+import "../src/layout.jhp" as desk
+import jway as way
+import libjihoop.linux as os
+import libjihoop.socket
+import std.arena as mem
+import std.slice { clone }
+import std.socket_stream as stream
+import std.string { to_c }
+import std.task { Context, read, write }
+import std.testing { expect, expect_equal }
+import std.text { repeat }
+import std.thread
+
+struct Session { control: ctl.Control, path: str, calls: i64, large: bool }
+
+fn record(context: *u8, req: ctl.Request, a: *mem.Arena) -> str {
+    let s = context as *Session
+    s.calls += 1
+    match req {
+        ctl.Status => "{}"
+        ctl.List => if s.large { repeat(a, "x", 524288) } else { "" }
+        ctl.Spaces => "{}\n{}\n"
+        ctl.Focus(id) => format(a, f"focus {id}")
+        ctl.Close(id) => format(a, f"close {id}")
+        ctl.Hide(id) => format(a, f"hide {id}")
+        ctl.Pin(id, on) => if on { format(a, f"pin {id}") } else { format(a, f"unpin {id}") }
+        ctl.Send(id, dest) => format(a, f"send {id} {dest}")
+        ctl.Space(n) => format(a, f"space {n}")
+        ctl.Layout(mode) => match mode { desk.Float => "float", desk.Stack => "stack", desk.Grid => "grid" }
+        ctl.Overview => "overview"
+        ctl.Wallpaper(n) => format(a, f"wallpaper {n}")
+        ctl.Quit => "quit"
+    }
+}
+
+fn start(ctx: *Context, s: *Session) {
+    s.path = format(ctx.mem, f"{ctx.tmp}/private socket")
+    expect(ctl.open(&s.control, to_c(ctx.mem, s.path)))
+}
+
+fn connect(ctx: *Context, s: *Session, bytes: str) -> i64 {
+    let fd = socket.connect_local(to_c(ctx.mem, s.path), s.path.len)
+    expect(fd >= 0)
+    expect_equal(socket.send_all(fd, clone(u8, ctx.mem, bytes).data, bytes.len, -1), bytes.len)
+    fd
+}
+
+fn dispatch(s: *Session) {
+    let scratch = mem.arena()
+    expect(ctl.dispatch(&s.control, scratch, s as *u8, record))
+    mem.release(scratch)
+}
+
+fn response(ctx: *Context, fd: i64, expected: str) {
+    var r = zeroed(stream.Stream)
+    expect(stream.attach(ctx.mem, &r, fd, 128))
+    expect_equal(stream.need(&r, expected.len + 1, stream.deadline(500)), 1)
+    expect_equal(str(slice_from(r.data, expected.len)), expected)
+    expect(r.data[expected.len] == 0)
+    stream.close(&r)
+}
+
+fn check(ctx: *Context, s: *Session, command: str, expected: str) {
+    let fd = connect(ctx, s, format(ctx.mem, f"{command}\n"))
+    dispatch(s)
+    response(ctx, fd, expected)
+}
+
+// Map workspace numbers once and reject invalid commands before invoking policy.
+pub fn test_commands(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    check(ctx, &s, "status", "{}")
+    check(ctx, &s, "list", "")
+    check(ctx, &s, "spaces", "{}\n{}\n")
+    check(ctx, &s, "focus 9223372036854775807", "focus 9223372036854775807")
+    check(ctx, &s, "close 7", "close 7")
+    check(ctx, &s, "hide 3", "hide 3")
+    check(ctx, &s, "pin 33", "pin 33")
+    check(ctx, &s, "unpin 82", "unpin 82")
+    check(ctx, &s, "send 4 1", "send 4 0")
+    check(ctx, &s, "space 4", "space 3")
+    check(ctx, &s, "layout float", "float")
+    check(ctx, &s, "layout master", "stack")
+    check(ctx, &s, "layout grid", "grid")
+    check(ctx, &s, "overview", "overview")
+    check(ctx, &s, "wallpaper 3", "wallpaper 2")
+    check(ctx, &s, "wallpaper 5", "wallpaper 4")
+    check(ctx, &s, "quit", "quit")
+    for invalid in ["", "focus 0", "focus 9223372036854775808", "space +1", "space 5",
+        "send 1", "send 1 0", "hide -2", "foo", "quit now", "layout unknown",
+        "wallpaper 6", "send 3 4 extra", "pin", "unpin -1", "pin 3 4"] {
+        check(ctx, &s, str(invalid), "error: invalid command")
+    }
+    check(ctx, &s, "list\0", "error: invalid command")
+    check(ctx, &s, repeat(ctx.mem, "x", 95), "error: invalid command")
+    check(ctx, &s, repeat(ctx.mem, "x", 96), "error: command too long")
+    expect_equal(s.calls, 17)
+    ctl.close(&s.control)
+}
+
+// Fragmented requests yield to other clients, even with only one watch slot free.
+pub fn test_stream(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    let first = connect(ctx, &s, "send 17")
+    dispatch(&s)
+    expect_equal(s.calls, 0)
+    var set = zeroed(way.Watches)
+    set.count = 30
+    expect(ctl.watches(&s.control, &set) && set.count == 31)
+    expect(ctl.wait(&s.control, -1) <= 16 && ctl.wait(&s.control, 0) == 0)
+    check(ctx, &s, "overview", "overview")
+    set.count = 0
+    expect(ctl.watches(&s.control, &set) && set.count == 2)
+    expect(ctl.wait(&s.control, -1) > 0)
+    expect_equal(socket.send_all(first, " 4\n", 3, -1), 3)
+    expect_equal(os.os_poll_fds(&set.fds[0], set.count, 500), 1)
+    dispatch(&s)
+    response(ctx, first, "send 17 3")
+    expect_equal(s.calls, 2)
+    expect_equal(ctl.wait(&s.control, -1), -1)
+    ctl.close(&s.control)
+}
+
+// A stalled response survives a scratch reset and never blocks another request.
+pub fn test_slow(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    s.large = true
+    let fd = connect(ctx, &s, "list\n")
+    // Leave the first reader stalled past a typical Unix send-buffer size.
+    for i in 0..10 { dispatch(&s) }
+    check(ctx, &s, "space 1", "space 0")
+    var reader = zeroed(stream.Stream)
+    expect(stream.attach(ctx.mem, &reader, fd, 524289))
+    while reader.end < reader.capacity {
+        dispatch(&s)
+        expect_equal(stream.need(&reader, reader.end + 1, stream.deadline(500)), 1)
+    }
+    expect_equal(str(slice_from(reader.data, reader.end - 1)), repeat(ctx.mem, "x", 524288))
+    expect(reader.data[reader.end - 1] == 0)
+    stream.close(&reader)
+    let gone = connect(ctx, &s, "list\n")
+    dispatch(&s)
+    os.os_close(gone)
+    check(ctx, &s, "layout grid", "grid")
+    expect_equal(s.calls, 4)
+    ctl.close(&s.control)
+}
+
+// Reclaim incomplete connections before admitting the next queued command.
+pub fn test_reconnect(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    var peers = zeroed([4]i64)
+    for i in 0..peers.len { peers[i] = connect(ctx, &s, "space") }
+    dispatch(&s)
+    expect_equal(s.calls, 0)
+    for fd in peers { os.os_close(fd) }
+    check(ctx, &s, "space 3", "space 2")
+    expect_equal(s.calls, 1)
+    ctl.close(&s.control)
+}
+
+// With no other events, expire an unfinished line at the advertised deadline.
+pub fn test_expiry(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    let fd = connect(ctx, &s, "quit")
+    dispatch(&s)
+    var set = zeroed(way.Watches)
+    expect(ctl.watches(&s.control, &set))
+    let timeout = ctl.wait(&s.control, -1)
+    expect(timeout >= 0 && timeout <= 2000)
+    expect_equal(os.os_poll_fds(&set.fds[0], set.count, timeout), 0)
+    dispatch(&s)
+    expect_equal(s.calls, 0)
+    expect_equal(ctl.wait(&s.control, -1), -1)
+    expect_equal(os.os_wait_fd(fd, os.POLLIN, 100), 1)
+    var b = 0u8
+    expect_equal(os.os_read(fd, &b, 1), 0)
+    os.os_close(fd)
+    check(ctx, &s, "spaces", "{}\n{}\n")
+    ctl.close(&s.control)
+}
+
+// Refuse shared directories and existing files. Keep a replacement on shutdown.
+pub fn test_lifecycle(ctx: *Context) {
+    var s = zeroed(Session)
+    let c = &s.control
+    dispatch(&s)
+    expect(!ctl.open(c, "relative"))
+    let parent = format(ctx.mem, f"{ctx.tmp}/shared")
+    expect_equal(os.os_mkdir(to_c(ctx.mem, parent)), 0)
+    let fd = os.os_open_private(to_c(ctx.mem, parent))
+    expect(fd >= 0 && os.os_set_permissions(fd, 0o755) == 0)
+    os.os_close(fd)
+    expect(!ctl.open(c, to_c(ctx.mem, format(ctx.mem, f"{parent}/control"))))
+    start(ctx, &s)
+    let path = to_c(ctx.mem, s.path)
+    var other = zeroed(ctl.Control)
+    expect(!ctl.open(&other, path))
+    ctl.close(&other)
+    check(ctx, &s, "list", "")
+    ctl.close(c)
+    expect_equal(os.os_file_info(path, false).status, -2)
+    expect(ctl.open(c, path))
+    expect_equal(os.os_remove(path), 0)
+    write(ctx, s.path, "replacement")
+    ctl.close(c)
+    expect(!ctl.open(c, path))
+    ctl.close(c)
+    expect_equal(read(ctx, s.path), "replacement")
+}
+
+fn serve(s: *Session) {
+    while s.calls == 0 {
+        var set = zeroed(way.Watches)
+        expect(ctl.watches(&s.control, &set))
+        expect(os.os_poll_fds(&set.fds[0], set.count, 2000) > 0)
+        dispatch(s)
+    }
+}
+
+// A client validates counted arguments and accepts a complete empty list.
+pub fn test_client(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    expect_equal(ctl.client(ctx, [s.path, "send 1", "4"]), 2)
+    expect_equal(ctl.client(ctx, [s.path, "space", "1\nquit"]), 2)
+    var worker = zeroed(thread.Thread)
+    expect(thread.spawn(&worker, &s, serve) > 0)
+    expect_equal(ctl.client(ctx, [s.path, "list"]), 0)
+    expect_equal(thread.join(&worker), 0)
+    expect_equal(s.calls, 1)
+    ctl.close(&s.control)
+    expect_equal(ctl.client(ctx, [s.path, "list"]), 1)
+}
