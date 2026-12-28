@@ -2,7 +2,7 @@
 
 [English](upstream.md) · [사용 안내](guide.ko.md)
 
-JWC는 [잠금 파일](../jihoop.lock)에 고정된 jway v1.0.0과 Jihoop 0.21.0을 사용합니다. 아래 항목은 이 버전에서의 처리 방법과 의존성 업데이트 시 확인할 내용입니다.
+JWC는 Jihoop 0.22.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway v1.0.0](https://github.com/jihoop-lang/jway/tree/v1.0.0)을 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요.
 
 ## 소켓 정리
 
@@ -30,6 +30,6 @@ GUI v1.1.0은 `gui/src/capture.jhp`에서 BMP 저장 기능을 제공합니다. 
 
 부모 창이 없는 GUI 입력 필드에 `edit(field, null, Stroke(...))`로 복사, 잘라내기, 붙여넣기를 요청하면 `PasteUnavailable`이 반환됩니다. [셸 클라이언트](../src/shell/input.jhp)가 공개된 선택 영역과 붙여넣기 대기 상태를 사용해 부모 입력 장치로 요청을 보냅니다. `gui/widgets/field.jhp`에 클립보드 콜백이 생기면 선택 변경과 지연 응답을 위젯 안에서 처리할 수 있습니다. `shell/edit`과 `shell/terminal`으로 확인하세요.
 
-## 실행 파일 여러 개를 함께 설치하기
+## 데스크톱 셸 설치
 
-Jihoop 0.21.0의 `jihoop stage`는 패키지 진입점과 선언된 리소스를 설치하므로 셸 실행 파일이 빠집니다. 현재 [데스크톱 빌드 대상](../build.jhp)에서 셸을 해당 경로에 추가로 빌드합니다. 패키지에 추가 실행 파일의 진입점을 선언할 수 있게 되면 기본 배포와 설치 명령으로 함께 설치할 수 있습니다.
+Jihoop 0.22.0은 [project.jhp](../project.jhp)의 `companion` 선언을 지원합니다. `jihoop stage`와 `jihoop install`은 선택한 대상에 맞게 `jwc`와 `jwc-shell`을 같은 디렉터리에 빌드합니다. 개발용 빌드도 같은 선언을 읽습니다. [단독 빌드 매니페스트](../core/project.jhp)에는 셸 리소스를 추가하지 마세요.

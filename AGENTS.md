@@ -117,8 +117,10 @@ Follow the shared guide at [../.github/AGENTS.md](../.github/AGENTS.md).
 - Launch external Wayland clients with argument vectors, using `std.task`
   and jway's launch environment. Leave the default session empty.
   Keep translated shell labels separate from client titles and user data.
-- The development tree under `out/` mirrors the staged layout. Keep resource
-  declarations in `project.jhp` and generated files out of `.jihoop/deps`.
+- Use Jihoop 0.22.0 or later. Declare `jwc-shell` as a private companion in
+  `project.jhp` so staging, installation and the development build agree on
+  the entry point. Keep the `out/` layout aligned with the installed tree.
+  Keep shell resources out of `core/` and generated files out of `.jihoop/deps`.
 
 ### Focused checks
 
@@ -126,6 +128,9 @@ Run `jihoop fetch --locked` once, then `jihoop build --offline -O3`. Inspect
 `jihoop test --offline --list` before choosing cases.
 
 - For layout, run `jihoop test --offline layout/restore layout/divider`.
+- For the shared entry, run `jihoop test --offline options/version`. After
+  `jihoop -C core fetch --locked`, compare the desktop and standalone
+  compositor binaries with `jihoop ci core --offline -O3`.
 - For the nested shell, run
   `jihoop ci display --offline -O3 -- desktop/drag desktop/divider`.
   This builds the locked parent when `JWAY` is unset. Pick `shell/edit`,

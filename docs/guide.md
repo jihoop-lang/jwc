@@ -2,7 +2,15 @@
 
 [Home](../README.md) · [Korean](guide.ko.md) · [Dependency notes](upstream.md)
 
-Run `./out/jwc --help` after building. To stage the **complete desktop**, run `jihoop build desktop --offline -O3 -- out/desktop` with a fresh destination. Keep `bin/jwc`, `bin/jwc-shell`, `assets` and `wallpapers` together. Plain `jihoop stage` builds only the entry executable alongside the resources. See the [core build](../core/README.md) for a resource-free installation.
+Run `./out/jwc --help` after building. The commands below assume a source checkout. For a downloaded desktop, use `./bin/jwc` from the extracted directory.
+
+## Install or move the desktop
+
+After `jihoop fetch --locked`, use Jihoop 0.22.0 or later to prepare the complete desktop.
+
+- `jihoop install . --offline` installs the checkout and exposes the `jwc` command. The compositor finds `jwc-shell` beside its real executable, even when launched through a symlink.
+- `jihoop stage --offline --dest out/desktop` builds a portable directory. Choose a fresh destination. Start it with `./out/desktop/bin/jwc`. The shortcut `jihoop build desktop --offline` uses the same destination.
+- Move the directory as a unit. It contains `bin/jwc`, `bin/jwc-shell`, fonts in `assets/`, images in `wallpapers/` and license files. For a compositor alone, use the [core build](../core/README.md).
 
 ## Start a session
 

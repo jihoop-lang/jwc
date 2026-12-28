@@ -1,4 +1,4 @@
-# jwc
+# jwc 0.1.0
 
 [Korean](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
 
@@ -8,13 +8,19 @@ A Wayland compositor for Linux written in Jihoop. Run it in a window on your des
 
 ## Run it
 
-Use Jihoop 0.21.0, glibc, a Vulkan loader and driver, libxkbcommon and XKB keyboard data. Both a hardware Vulkan driver and Mesa Lavapipe work. The [lockfile](jihoop.lock) pins GUI 1.1.0 for the fonts, widgets and icons. Run these commands from the repository root.
+JWC needs glibc, a Vulkan loader and driver, libxkbcommon and XKB keyboard data. Both a hardware Vulkan driver and Mesa Lavapipe work.
+
+**Linux downloads** · Choose the `x86_64-linux` or `aarch64-linux` archive from [Releases](https://github.com/jihoop-lang/jwc/releases). Extract it into a new directory and run `./bin/jwc --lang en` there. Keep the shell, fonts and wallpapers together. Running the included desktop needs no compiler. To load a `.jhp` profile, plugin or shell, put Jihoop on PATH.
+
+**Build from source** · Use [Jihoop 0.22.0](https://jihoop-lang.github.io/jihoop/#install) or later. The [lockfile](jihoop.lock) pins GUI 1.1.0 for the fonts, widgets and icons. Run these commands from the repository root.
 
 ```sh
 jihoop fetch --locked
 jihoop build --offline -O3
 ./out/jwc --lang en
 ```
+
+To install from this checkout after fetching, run `jihoop install . --offline`. Start it with `jihoop tool run jwc`. The [guide](docs/guide.md) describes the installed files.
 
 The default backend opens an empty desktop in the current Wayland session. It leaves the login session and physical display modes alone.
 

@@ -13,5 +13,8 @@ pub fn dependencies() = [
 ]
 
 pub fn resources() = [
-    tree("@gui/assets", "assets"), tree("assets", "wallpapers"), file("LICENSE", "LICENSE"),
+    companion("src/shell/main.jhp", "jwc-shell"),
+    tree("@gui/assets", "assets"),
+    tree("assets", "wallpapers"),
+    file("LICENSE", "LICENSE"),
 ]

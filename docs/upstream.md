@@ -2,7 +2,7 @@
 
 [Guide](guide.md) · [Korean](upstream.ko.md)
 
-JWC builds against the published [jway v1.0.0](https://github.com/jihoop-lang/jway/tree/v1.0.0) in [the lockfile](../jihoop.lock) and Jihoop 0.21.0. These adjustments keep the project buildable with those versions. Revisit them when updating the pins.
+JWC uses Jihoop 0.22.0 and [jway v1.0.0](https://github.com/jihoop-lang/jway/tree/v1.0.0) from [the lockfile](../jihoop.lock). Revisit these notes when updating the pins.
 
 ## Listener cleanup
 
@@ -30,6 +30,6 @@ GUI v1.1.0 provides the BMP writer in `gui/src/capture.jhp`. A program with only
 
 With a GUI field and no parent window, `edit(field, null, Stroke(...))` returns `PasteUnavailable` for copy, cut and paste. [The desktop client](../src/shell/input.jhp) uses the field's public selection and pending-paste state to route these operations to the parent seat. A clipboard callback in `gui/widgets/field.jhp` could keep selection changes and delayed replies entirely in the widget. Check `shell/edit` and `shell/terminal`.
 
-## Staging several executables
+## Installing the desktop shell
 
-Jihoop 0.21.0 stages the package entry and its declared resources. Plain `jihoop stage` omits the companion shell. [The desktop target](../build.jhp) builds the shell in the staged tree. A package declaration for additional executable entries would let the standard stage and installation commands include it directly.
+Jihoop 0.22.0 supports `companion` in [project.jhp](../project.jhp). Both `jihoop stage` and `jihoop install` build `jwc-shell` alongside `jwc` for the selected target. The development build reads the same declaration. Keep the [standalone manifest](../core/project.jhp) free of shell resources.

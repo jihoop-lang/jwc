@@ -1,4 +1,4 @@
-# jwc
+# jwc 0.1.0
 
 [English](README.md) · [실행 영상](docs/jwc.mp4) · [명령과 설정](docs/guide.ko.md) · [배경화면](docs/artwork.ko.md)
 
@@ -8,13 +8,19 @@ Jihoop으로 만든 Linux용 Wayland 컴포지터입니다. 현재 데스크톱 
 
 ## 바로 실행하기
 
-Jihoop 0.21.0, Vulkan 로더와 드라이버, glibc, libxkbcommon과 XKB 키보드 데이터가 필요합니다. 하드웨어 가속과 Mesa의 소프트웨어 드라이버 Lavapipe를 모두 사용할 수 있습니다. 글꼴, 위젯, 아이콘은 [잠금 파일](jihoop.lock)에 고정한 GUI 1.1.0에서 가져옵니다. 저장소 루트에서 아래 명령을 실행하세요.
+glibc, Vulkan 로더와 드라이버, libxkbcommon과 XKB 키보드 데이터가 필요합니다. 하드웨어 가속과 Mesa의 소프트웨어 드라이버 Lavapipe를 모두 사용할 수 있습니다.
+
+**Linux용 다운로드** · [릴리스](https://github.com/jihoop-lang/jwc/releases)에서 `x86_64-linux` 또는 `aarch64-linux` 파일을 받아 새 디렉터리에 압축을 풀고 그 안에서 `./bin/jwc --lang ko`를 실행하세요. 셸, 글꼴, 배경화면은 함께 옮겨야 합니다. 기본 데스크톱은 컴파일러 없이 실행할 수 있습니다. `.jhp` 설정, 플러그인 또는 셸을 쓰려면 PATH에 Jihoop을 추가하세요.
+
+**소스에서 빌드** · [Jihoop 0.22.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요. 글꼴, 위젯, 아이콘은 [잠금 파일](jihoop.lock)에 고정한 GUI 1.1.0에서 가져옵니다. 저장소 루트에서 아래 명령을 실행하세요.
 
 ```sh
 jihoop fetch --locked
 jihoop build --offline -O3
 ./out/jwc --lang ko
 ```
+
+의존성을 받은 뒤 이 저장소에서 `jihoop install . --offline`으로 설치하면 `jihoop tool run jwc`로 실행할 수 있습니다. 설치 파일 구성은 [사용 안내](docs/guide.ko.md)를 참고하세요.
 
 기본 실행은 현재 Wayland 세션 안에 빈 데스크톱을 엽니다. 로그인 설정이나 실제 모니터 모드를 건드리지 않습니다.
 

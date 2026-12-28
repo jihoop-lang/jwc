@@ -2,7 +2,15 @@
 
 [처음으로](../README.ko.md) · [English](guide.md) · [의존성 관련 메모](upstream.ko.md)
 
-빌드한 뒤 `./out/jwc --help`로 전체 명령을 확인하세요. **데스크톱 전체**를 배포하려면 새 경로에 `jihoop build desktop --offline -O3 -- out/desktop`을 실행합니다. `bin/jwc`, `bin/jwc-shell`, `assets`, `wallpapers`를 함께 옮기세요. 기본 `jihoop stage`는 진입점 실행 파일 하나와 리소스를 설치합니다. 데스크톱 리소스가 필요 없다면 [코어 빌드](../core/README.ko.md)를 사용하세요.
+빌드한 뒤 `./out/jwc --help`로 전체 명령을 확인하세요. 아래 예제는 소스 저장소에서 실행하는 명령입니다. 릴리스 파일을 받았다면 압축을 푼 디렉터리에서 `./bin/jwc`를 사용하세요.
+
+## 데스크톱 설치와 이동
+
+Jihoop 0.22.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 다음 방법으로 데스크톱을 준비할 수 있습니다.
+
+- `jihoop install . --offline`은 현재 저장소에서 데스크톱을 설치하고 `jwc` 명령을 등록합니다. 심볼릭 링크로 실행해도 컴포지터는 실제 실행 파일 옆에서 `jwc-shell`을 찾습니다.
+- `jihoop stage --offline --dest out/desktop`은 통째로 옮길 수 있는 디렉터리를 만듭니다. 새 경로를 지정하세요. `./out/desktop/bin/jwc`로 실행할 수 있습니다. `jihoop build desktop --offline`도 같은 경로에 빌드합니다.
+- 이동할 때는 `bin/jwc`, `bin/jwc-shell`, `assets/`의 글꼴, `wallpapers/`의 배경화면과 라이선스 파일을 함께 옮기세요. 컴포지터만 필요하다면 [코어 빌드](../core/README.ko.md)를 사용하세요.
 
 ## 시작 옵션
 
