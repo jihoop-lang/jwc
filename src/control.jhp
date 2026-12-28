@@ -141,7 +141,7 @@ fn reply(p: *Peer, text: str) {
     }
 }
 
-fn advance(p: *Peer, a: *mem.Arena, context: *u8, handler: fn(*u8, Request, *mem.Arena) -> str) {
+fn advance(p: *Peer, a: *mem.Arena, context: *u8, comptime handler: fn(*u8, Request, *mem.Arena) -> str) {
     if p.reply == null {
         let got = os.os_read(p.fd, &p.line[p.used], LIMIT - p.used)
         if os.os_retryable_io(got) { return }
@@ -171,7 +171,7 @@ fn advance(p: *Peer, a: *mem.Arena, context: *u8, handler: fn(*u8, Request, *mem
 
 // Service existing peers first so closed connections don't occupy slots
 // needed by a new caller. Bound accepts, reads and writes per dispatch.
-pub fn dispatch(c: *Control, a: *mem.Arena, context: *u8, handler: fn(*u8, Request, *mem.Arena) -> str) -> bool {
+pub fn dispatch(c: *Control, a: *mem.Arena, context: *u8, comptime handler: fn(*u8, Request, *mem.Arena) -> str) -> bool {
     if !endpoint.live(&c.listener) { return true }
     let now = millis()
     for i in 0..c.peers.len {
