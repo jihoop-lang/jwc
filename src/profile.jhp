@@ -1,7 +1,8 @@
 // Typed Jihoop configuration. Arrays and strings are borrowed only during
 // publish(). A profile exits before the compositor opens the display.
 pub import "config.jhp" { Workspace, Entry }
-pub import "layout.jhp" { Mode, Float, Stack, Grid }
+pub import "layout.jhp" { Mode, Float, Stack, Grid, Scroll }
+import "layout.jhp" as desk
 import std.arena as mem
 import std.json { encode_string }
 import std.string { append, view, to_c }
@@ -16,7 +17,7 @@ pub fn profile(workspaces: []Workspace, apps: []Entry) -> Profile {
 }
 
 pub fn workspace(name: str, mode: Mode) -> Workspace {
-    Workspace { name, mode, wallpaper: 0, master: 0 }
+    Workspace { name, mode, wallpaper: 0, master: 0, column_width: 0 }
 }
 
 pub fn app(name: str, argv: []str) -> Entry {
@@ -28,11 +29,11 @@ pub fn encode(a: *mem.Arena, profile: Profile) -> str {
     append(b, "{\"workspaces\":[")
     for i, w in profile.workspaces {
         if i != 0 { append(b, ",") }
-        let mode = match w.mode { Float => "float", Stack => "master", Grid => "grid" }
         append(b, "{\"layout\":")
-        append(b, encode_string(a, str(mode)))
+        append(b, encode_string(a, desk.key(w.mode)))
         if w.name.len != 0 { append(b, format(a, f",\"name\":{encode_string(a, w.name)}")) }
         if w.master != 0 { append(b, format(a, f",\"master\":{w.master}")) }
+        if w.column_width != 0 { append(b, format(a, f",\"column_width\":{w.column_width}")) }
         if w.wallpaper != 0 { append(b, format(a, f",\"wallpaper\":{w.wallpaper}")) }
         append(b, "}")
     }

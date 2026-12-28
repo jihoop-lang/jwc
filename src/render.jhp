@@ -43,11 +43,17 @@ fn arrange_item(a: *App, v: *View, index: i64, q: i64, dragging: bool) {
     if !dragging && (card.x >= m.width || card.x + card.width <= 0 || (!overview && n.hidden)) { return }
     let old = item(&a.from, n.id)
     let full = n.fullscreen && !overview
+    let column = !overview && m.spaces[n.space].mode == desk.Scroll && desk.tiled(m, n)
     let w = way.window(&a.server, n.id)
     var r = desk.area_at(m, n, view_ratio(a, n.space))
     if overview {
         r = preview(m, n, desk.card(m, n.space), g.rect(0, 0, w.width, w.height))
-    } else { r.x += card_at(a, n.space).x }
+    } else {
+        r.x += card_at(a, n.space).x
+        if column && a.drag.kind == Pan && n.space == m.current {
+            r.x += current(a).offset - a.drag.offset
+        }
+    }
     let bar = if full { 0 } else if overview { min(26, r.height / 3) } else { m.insets.title }
     if dragging { r = a.drag.box }
     else if q < 1000 {
@@ -63,7 +69,13 @@ fn arrange_item(a: *App, v: *View, index: i64, q: i64, dragging: bool) {
     }
     let h = min(bar, r.height - 1)
     let content = g.rect(r.x, r.y + h, r.width, max(1, r.height - h))
-    let clip = if dragging { screen(a) } else { card }
+    var clip = if dragging { screen(a) } else { card }
+    if column && !dragging && !full {
+        // Keep partially visible clients and their title buttons out of
+        // the shell's side reservations, including during a space switch.
+        clip.x += m.insets.left
+        clip.width = max(0, card.width - m.insets.left - m.insets.right)
+    }
     let radius = if full { 0 } else if overview { a.shell.frame.preview_radius } else { a.shell.frame.radius }
     v.items[v.count] = Item { id: n.id, frame: r, content, clip, radius, full, preview: overview }
     v.count += 1
@@ -102,6 +114,9 @@ fn build_frame(a: *App, v: *View, f: *scene.Frame, now: i64) -> bool {
     if !scene.begin_output(f, &a.server, 1) { return false }
     for i in 0..v.count {
         let it = &v.items[i]
+        // Retain offscreen geometry for continuous animation, but don't
+        // import invisible buffers. A pressed occurrence keeps its grab.
+        if a.seat.grab.root != it.id && g.intersect(it.frame, it.clip).width == 0 { continue }
         if !scene.place(f, it.id, it.id, bounds(it.content), bounds(it.clip)) ||
             !scene.rounded(f, it.id, it.radius) { return false }
     }
@@ -120,6 +135,7 @@ fn windows(a: *App, v: *View, f: *scene.Frame) -> bool {
     for i in 0..v.count {
         let it = &v.items[i]
         if i + 1 == v.count && a.drag.started && !host.draw(&a.shell, w, act.DropTarget) { return false }
+        if cursor == f.count || f.layers[cursor].root != it.id { continue }
         if !g.clip(w, it.clip) { return false }
         if !it.full && !host.decorate(&a.shell, w, it) { return false }
         while cursor < f.count && f.layers[cursor].root == it.id {

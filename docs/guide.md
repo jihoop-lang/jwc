@@ -18,7 +18,7 @@ After `jihoop fetch --locked`, use Jihoop 0.22.0 or later to prepare the complet
 - `--no-shell` releases all desktop margins and disables decorations and panels. It excludes `--shell`, `--overview`, `--launcher` and `--wallpaper`. Use Super+drag to move or resize undecorated windows. A standalone binary without a sibling `jwc-shell` starts in this mode by default.
 - `--shell PROGRAM` selects a shell. `--plugin PROGRAM` selects an independent placement plugin, also available without a shell. Either accepts one executable or a trusted `.jhp` source file. See [Shell and plugins](shell.md).
 - Every argument after `--` is passed literally. JWC returns the primary program's exit status when it exits. With `--socket` or `--control`, the desktop stays up between applications.
-- The initial size is 1280×800. Try `--size 960 600`. The minimum is 640×400 and each dimension is capped at 8192. Choose `--workspace 1` through `4` and `--layout float`, `master` or `grid`.
+- The initial size is 1280×800. Try `--size 960 600`. The minimum is 640×400 and each dimension is capped at 8192. Choose `--workspace 1` through `4` and `--layout float`, `master`, `grid` or `scroll`.
 - Open `--overview` or `--launcher` on startup. Use `--no-motion` for instant transitions. `--wallpaper FILE` sets a custom image on the initial workspace and makes it available as wallpaper 5 in Settings.
 - `--lang ko` or `--lang en` overrides the first nonempty value in `JWC_LANG`, `LC_ALL`, `LC_MESSAGES` and `LANG`. Korean locales select Korean. This setting applies to the desktop shell. Applications choose their own UI language.
 - `--headless` uses an offscreen Vulkan output without a parent display. `--snapshot FILE` composes a still frame offscreen, saves it as BMP and exits. It disables animations and cannot be combined with external display sockets, control sockets or KMS.
@@ -35,7 +35,26 @@ Start typing in the overview or press Super+Space. The launcher keeps the first 
 
 **Super+Enter** starts `jterm` from PATH. The top bar lists the current workspace's windows. Click an active title to minimize it, or another title to focus or restore it. If there are more windows than fit in the bar, click `+N` for the overview.
 
-In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction, [ and ] change the master width in five percentage point steps, and Space toggles animations.
+In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.
+
+## Scroll layout
+
+Start with `./out/jwc --layout scroll`. In a running session choose **Scroll** in Settings, search for **Scroll layout** in the launcher, or run `jwc ctl /path/to/control layout scroll` for the current workspace.
+
+Each tiled window gets its own full-height column. Open three terminals with **Super+Enter**. The first is centered, two fit side by side, and opening the third moves the first off the left edge. New columns appear to the right of the selected one. Existing columns keep their widths. Pinned windows and dialogs float above them.
+
+| Input | Action |
+| --- | --- |
+| Super+←/→ or Super+H/L | Focus a neighboring column. Stop at either end. |
+| Super+Shift+←/→ or Super+Shift+H/L | Swap the focused column with its neighbor. |
+| Super+C | Center the column as far as the ends of the strip allow. |
+| Super+[ or Super+] | Narrow or widen the selected column by five percentage points. |
+| Super+Shift+wheel or Super+horizontal wheel | Step through columns. Super+vertical wheel still switches workspaces. |
+| Super+middle button drag | Pan the strip. Release to apply or press Esc to cancel. |
+
+Each workspace remembers its own position. The top bar arrows step between columns. Choosing a title, a launcher result or a preview in the overview brings the whole column into view. **Alt+Tab** still wraps around and includes minimized windows.
+
+The width is a percentage of the work area including a share of the gap. With no tile focused, changing the width sets the default for new columns. A window keeps its width when you move it or change layouts. To snap a tiled window to one side in floating mode, use **Tile left** or **Tile right** from its title menu.
 
 ## Configuration
 
@@ -48,7 +67,7 @@ The [example profile](../examples/studio.json) adds Jem, jterm and Firefox to th
 
 `--config` and `--check-config` read a JSON file or **execute a trusted Jihoop profile** when its name ends in `.jhp`. The [Jihoop example](../examples/studio.jhp) also selects a shell and a plugin. Checking validates the resulting settings without opening a display or starting the configured apps, shell or plugin. JWC checks executable availability at launch. The limit is 128 KiB for static JSON or the document emitted by the profile. Unknown and duplicate fields are errors. Interactive changes stay in the current session.
 
-- `workspaces` takes up to four objects in order. All fields are optional. Use `name` (1–96 bytes), `layout` (`float`, `master`, `grid`), `master` (an integer percentage from 30 to 75) and `wallpaper` (1 Ridge, 2 Beacon, 3 Mesa, 4 Signal).
+- `workspaces` takes up to four objects in order. All fields are optional. Use `name` (1–96 bytes), `layout` (`float`, `master`, `grid`, `scroll`), `master` (30–75%), `column_width` (25–100%, default 50) and `wallpaper` (1 Ridge, 2 Beacon, 3 Mesa, 4 Signal). Both widths are integers. Workspace 4 in the example uses `scroll` with 60% columns. The Jihoop equivalent is `jwc.workspace("Other", jwc.Scroll)` with `other.column_width = 60`.
 - `apps` takes up to 16 entries. Each has a `name` (1–96 bytes) and `argv`, an array of 1–64 strings of up to 4096 bytes each. The first word is a nonempty program name. There is no shell expansion or word splitting. Relative paths are resolved from the working directory where you launched JWC.
 - Optional fields are `keywords` (1–256 bytes), `workspace` (1–4), `autostart` (a boolean) and `key` (one unshifted key such as `n` or `F8`). Super plus that key launches the entry. A configured shortcut takes precedence over the built-in one. JWC rejects duplicate keys, modifiers and Escape. Launch the GUI program directly for placement by PID.
 - Top-level `shell` and `plugin` each select a program. Leading and trailing spaces in the path are significant. Command-line values take precedence. `--no-shell` disables a configured shell.
@@ -82,6 +101,8 @@ rmdir "$dir"
 
 `status` returns JSON with output size and device, active space and window, panel, pointer, animation state, pending configures and frame statistics. `list` emits one JSON object per window, back to front. `frame` is [x, y, width, height] including decorations. `size` is the committed client [width, height]. `spaces` emits one object per workspace.
 
+For `scroll`, `spaces` includes the default `column_width` and horizontal `offset` in logical pixels. In `list`, each tile has its own `column_width` percentage. The frame's x coordinate can be negative or beyond the output. Only minimized windows have `hidden` set to true.
+
 Check `buffer` for each toplevel's current transport (`shm` or `dmabuf`). `direct` means the compositor samples a retained plane. `copied_bytes` counts bytes copied by the server for the last surface commit. It excludes other GPU and output transfers. Run `jihoop ci display --offline -O3 -- interop/dma` to check a compatible driver's direct import path as a client enters fullscreen and replaces its buffers.
 
 Use IDs from `list` with `focus ID`, `hide ID`, `close ID` and `send ID N`. `pin ID` keeps a window above other windows on its workspace. `unpin ID` returns it to the normal layout. Repeating either command preserves the requested state. Inspect `pinned` in `list`.
@@ -103,6 +124,8 @@ jihoop check --offline
 jihoop test --offline --groups
 jihoop test --offline --list
 jihoop test --offline --show layout/restore
+jihoop test --offline layout/scroll layout/viewport layout/columns
+jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
 jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```

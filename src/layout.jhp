@@ -16,13 +16,20 @@ pub fn valid(r: Insets, width: i64, height: i64) -> bool {
     height - r.top - r.bottom >= r.title + 96
 }
 
-pub type Mode = Float | Stack | Grid
+pub type Mode = Float | Stack | Grid | Scroll
+// The shell protocol also uses this order for mode tags. Append new modes.
+pub fn modes() = [Float, Stack, Grid, Scroll]
+
 pub type Snap = Free | West | East | NW | NE | SW | SE | Fill
 pub struct Window {
     id: i64, space: i64, depth: i64, order: i64, hidden: bool, dialog: bool, pinned: bool
     loose: g.Rect, snap: Snap, maximized: bool, fullscreen: bool
+    column: i64 // Width in percent, independent of the saved floating frame.
 }
-pub struct Space { mode: Mode, ratio: i64, active: i64, wallpaper: i64 }
+pub struct Space {
+    mode: Mode, ratio: i64, active: i64, wallpaper: i64
+    column: i64, offset: i64 // Default width in percent and viewport origin in logical pixels.
+}
 pub struct Model {
     width: i64, height: i64, current: i64, count: i64, serial: i64, insets: Insets
     spaces: [SPACES]Space, windows: [way.MAX_WINDOWS]Window
@@ -59,6 +66,7 @@ pub fn reserve(m: *Model, r: Insets) -> bool {
         n.loose.y -= dy
         n.loose = fit(work(m), n.loose)
     }
+    for i in 0..SPACES { reveal(m, i) }
     true
 }
 
@@ -70,7 +78,11 @@ pub fn fit(box: g.Rect, r: g.Rect) -> g.Rect {
 
 pub fn size(m: *Model, width: i64, height: i64) {
     if m.width == 0 {
-        for i in 0..SPACES { m.spaces[i].ratio = 580; m.spaces[i].wallpaper = i }
+        for i in 0..SPACES {
+            m.spaces[i].ratio = 580
+            m.spaces[i].column = 50
+            m.spaces[i].wallpaper = i
+        }
     }
     m.width = width
     m.height = height
@@ -80,6 +92,7 @@ pub fn size(m: *Model, width: i64, height: i64) {
         let n = &m.windows[i]
         if n.id != 0 { n.loose = fit(box, n.loose) }
     }
+    for i in 0..SPACES { reveal(m, i) }
 }
 
 pub fn focus(m: *Model, id: i64) {
@@ -89,6 +102,7 @@ pub fn focus(m: *Model, id: i64) {
     m.spaces[n.space].active = id
     m.serial += 1
     n.depth = m.serial
+    reveal(m, n.space)
 }
 
 fn fallback(m: *Model, space: i64) {
@@ -111,7 +125,28 @@ pub fn members(m: *Model, space: i64) -> i64 {
     count
 }
 
+// Insert immediately after the focused column. Moving focus alone never
+// changes this order, including when a minimized window comes back.
+fn insert(m: *Model, n: *Window) {
+    n.order = m.serial + 1
+    let d = &m.spaces[n.space]
+    if d.mode != Scroll || n.dialog || n.pinned { return }
+    let after = find(m, d.active)
+    if after == null || !tiled(m, after) { return }
+    n.order = after.order + 1
+    for i in 0..m.windows.len {
+        let other = &m.windows[i]
+        if other.id != 0 && other.id != n.id && other.space == n.space && other.order >= n.order {
+            other.order += 1
+        }
+    }
+}
+
 pub fn add(m: *Model, id: i64, space: i64, width: i64, height: i64) -> bool {
+    add_window(m, id, space, width, height, false)
+}
+
+pub fn add_window(m: *Model, id: i64, space: i64, width: i64, height: i64, dialog: bool) -> bool {
     if id <= 0 || space < 0 || space >= SPACES || find(m, id) != null { return false }
     let box = work(m)
     let gap = 30 * (members(m, space) % 6)
@@ -120,7 +155,9 @@ pub fn add(m: *Model, id: i64, space: i64, width: i64, height: i64) -> bool {
         if n.id != 0 { continue }
         n.id = id
         n.space = space
-        n.order = m.serial + 1
+        n.dialog = dialog
+        n.column = m.spaces[space].column
+        insert(m, n)
         let w = limit(width, 164, box.width)
         let h = limit(height + m.insets.title, m.insets.title + 32, box.height)
         n.loose = fit(box, g.rect(box.x + (box.width - w) / 2 + gap, box.y + (box.height - h) / 2 + gap, w, h))
@@ -138,6 +175,7 @@ pub fn remove(m: *Model, id: i64) {
     *n = zeroed(Window)
     m.count -= 1
     if m.spaces[space].active == id { fallback(m, space) }
+    reveal(m, space)
 }
 
 pub fn hide(m: *Model, id: i64) {
@@ -145,6 +183,7 @@ pub fn hide(m: *Model, id: i64) {
     if n == null || n.hidden { return }
     n.hidden = true
     if m.spaces[n.space].active == id { fallback(m, n.space) }
+    reveal(m, n.space)
 }
 
 pub fn send(m: *Model, id: i64, dest: i64) {
@@ -153,7 +192,8 @@ pub fn send(m: *Model, id: i64, dest: i64) {
     let was = n.space
     n.space = dest
     if m.spaces[was].active == id { fallback(m, was) }
-    n.order = m.serial + 1
+    reveal(m, was)
+    insert(m, n)
     focus(m, id)
 }
 
@@ -201,12 +241,22 @@ pub fn cycle(m: *Model, step: i64) -> i64 {
     m.windows[list[(current + count + step % count) % count]].id
 }
 
-pub fn next(mode: Mode) -> Mode {
-    match mode { Float => Stack, Stack => Grid, Grid => Float }
+pub fn step_mode(mode: Mode, step: i64) -> Mode {
+    let all = modes()
+    for i, value in all {
+        if mode == value { return all[(i + all.len + step % all.len) % all.len] }
+    }
+    mode
 }
 
+pub fn next(mode: Mode) -> Mode { step_mode(mode, 1) }
+
 pub fn name(mode: Mode) -> str {
-    match mode { Float => "Floating", Stack => "Master", Grid => "Grid" }
+    match mode { Float => "Floating", Stack => "Master", Grid => "Grid", Scroll => "Scroll" }
+}
+
+pub fn key(mode: Mode) -> str {
+    match mode { Float => "float", Stack => "master", Grid => "grid", Scroll => "scroll" }
 }
 
 // Divide both axes by their boundaries, assigning every leftover pixel.
@@ -262,6 +312,139 @@ pub fn tiled(m: *Model, n: *Window) -> bool {
     !n.dialog && !n.pinned && m.spaces[n.space].mode != Float
 }
 
+fn column(n: *Window, space: i64) -> bool {
+    n != null && n.id != 0 && n.space == space && !n.hidden && !n.dialog && !n.pinned
+}
+
+pub fn column_percent(m: *Model) -> i64 {
+    let n = find(m, active(m))
+    if column(n, m.current) { n.column } else { m.spaces[m.current].column }
+}
+
+// A column keeps its share of the work area as neighbors come and go.
+// Include one gap in the pitch so two 50% columns fit side by side.
+fn width_of(m: *Model, n: *Window) -> i64 {
+    if n.fullscreen { return m.width }
+    let width = work(m).width
+    if n.maximized { return width }
+    min(width, max(164, (width + GAP) * n.column / 100 - GAP))
+}
+
+// Coordinates here are relative to the start of the strip, before the
+// workspace viewport is applied. No server slot is retained across calls.
+struct Strip { start: i64, length: i64 }
+fn strip(m: *Model, space: i64, target: *Window) -> Strip {
+    var s = zeroed(Strip)
+    for i in 0..m.windows.len {
+        let n = &m.windows[i]
+        if !column(n, space) { continue }
+        let pitch = width_of(m, n) + GAP
+        if target != null && n.order < target.order { s.start += pitch }
+        s.length += pitch
+    }
+    s.length = max(0, s.length - GAP)
+    s
+}
+
+// Keep the old viewport whenever the whole focused column is already
+// visible. A floating utility does not pull the strip back to the start.
+pub fn reveal(m: *Model, space: i64) {
+    let d = &m.spaces[space]
+    if d.mode != Scroll { return }
+    let n = find(m, d.active)
+    let box = work(m)
+    let s = strip(m, space, n)
+    d.offset = limit(d.offset, 0, s.length - box.width)
+    if !column(n, space) { return }
+    if n.fullscreen { d.offset = s.start + box.x }
+    else { d.offset = limit(d.offset, s.start + width_of(m, n) - box.width, s.start) }
+}
+
+pub fn adjust(m: *Model, delta: i64) {
+    let d = &m.spaces[m.current]
+    if d.mode != Scroll {
+        d.ratio = limit(d.ratio + delta, 300, 750)
+        return
+    }
+    let n = find(m, d.active)
+    let percent = limit(column_percent(m) + delta / 10, 25, 100)
+    if column(n, m.current) { n.column = percent }
+    else { d.column = percent }
+    reveal(m, m.current)
+}
+
+// Directional focus stops at either end. Alt+Tab still cycles through
+// all windows, including pinned, transient and minimized clients.
+pub fn neighbor(m: *Model, step: i64) -> i64 {
+    let n = find(m, active(m))
+    if m.spaces[m.current].mode != Scroll || n == null || (step != 1 && step != -1) { return 0 }
+    var nearest: *Window = null
+    for i in 0..m.windows.len {
+        let v = &m.windows[i]
+        if !column(v, m.current) { continue }
+        if !tiled(m, n) {
+            // From a floating utility, return to the last focused tile.
+            if nearest == null || v.depth > nearest.depth { nearest = v }
+        } else if (v.order - n.order) * step > 0 &&
+            (nearest == null || (v.order - nearest.order) * step < 0) { nearest = v }
+    }
+    if nearest == null { 0 } else { nearest.id }
+}
+
+// Center within the available strip, without scrolling past either end.
+pub fn center(m: *Model) -> bool {
+    let d = &m.spaces[m.current]
+    let n = find(m, d.active)
+    if d.mode != Scroll || !column(n, m.current) || n.fullscreen { return false }
+    let s = strip(m, m.current, n)
+    let width = work(m).width
+    let offset = limit(s.start - (width - width_of(m, n)) / 2, 0, s.length - width)
+    if offset == d.offset { return false }
+    d.offset = offset
+    true
+}
+
+pub fn pan_offset(m: *Model, dx: i64) -> i64 {
+    let s = strip(m, m.current, null)
+    limit(m.spaces[m.current].offset - dx, 0, s.length - work(m).width)
+}
+
+// On release keep a fully visible focus, or focus the column nearest
+// the middle of the preview. A canceled pan never changes the model.
+pub fn pan(m: *Model, offset: i64) {
+    let d = &m.spaces[m.current]
+    if d.mode != Scroll || offset == d.offset { return }
+    let width = work(m).width
+    var order = zeroed([way.MAX_WINDOWS]i64)
+    let count = slots(m, m.current, false, false, order[..])
+    var x = -offset
+    var closest = 0
+    var distance = 0
+    for i in order[..count] {
+        let n = &m.windows[i]
+        if !column(n, m.current) { continue }
+        let w = width_of(m, n)
+        if n.id == d.active && x >= 0 && x + w <= width {
+            d.offset = offset
+            return
+        }
+        let dx = 2 * x + w - width
+        let gap = max(dx, -dx)
+        if closest == 0 || gap < distance { closest = n.id; distance = gap }
+        x += w + GAP
+    }
+    d.offset = offset
+    focus(m, closest)
+}
+
+fn scrolled(m: *Model, n: *Window) -> g.Rect {
+    let box = work(m)
+    let s = strip(m, n.space, n)
+    let x = box.x + s.start - m.spaces[n.space].offset + max(0, box.width - s.length) / 2
+    if n.fullscreen { return g.rect(x, 0, m.width, m.height) }
+    g.rect(x, box.y, width_of(m, n), box.height)
+}
+
 fn master_width(box: g.Rect, ratio: i64) -> i64 {
     (box.width - GAP) * limit(ratio, 300, 750) / 1000
 }
@@ -294,6 +477,7 @@ pub fn area(m: *Model, n: *Window) -> g.Rect {
 }
 
 pub fn area_at(m: *Model, n: *Window, ratio: i64) -> g.Rect {
+    if m.spaces[n.space].mode == Scroll && column(n, n.space) { return scrolled(m, n) }
     if n.fullscreen { return g.rect(0, 0, m.width, m.height) }
     let box = work(m)
     if n.maximized { return box }
@@ -331,6 +515,7 @@ pub fn swap(m: *Model, id: i64, other: i64) -> bool {
     let order = a.order
     a.order = b.order
     b.order = order
+    reveal(m, a.space)
     true
 }
 

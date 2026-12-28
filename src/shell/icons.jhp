@@ -29,6 +29,9 @@ pub fn draw(w: *g.Window, mark: Mark, box: g.Rect, color: i64) -> bool {
             desk.Grid => g.stroke(w, g.rect(x + 1, y + 2, 14, 12), 1, 1.3, color) &&
                 g.fill(w, g.rect(x + 7, y + 3, 1, 10), color) &&
                 g.fill(w, g.rect(x + 2, y + 8, 12, 1), color)
+            desk.Scroll => g.stroke(w, g.rect(x + 5, y + 2, 6, 12), 1, 1.3, color) &&
+                g.fill(w, g.rect(x, y + 2, 3, 12), color) &&
+                g.fill(w, g.rect(x + 13, y + 2, 3, 12), color)
         }
         Calendar => g.stroke(w, g.rect(x + 1, y + 3, 14, 12), 2, 1.3, color) &&
             g.fill(w, g.rect(x + 2, y + 7, 12, 1), color) &&

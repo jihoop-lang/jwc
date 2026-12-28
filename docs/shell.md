@@ -60,6 +60,8 @@ For complete control over surfaces, run `./out/jwc --empty --shell examples/pane
 
 ## jwc-shell-v1
 
+For the [scroll layout](guide.md#scroll-layout), build custom shells and plugins with a codec that recognizes `Scroll` (mode tag 3). Existing modes keep their wire format. In a scrolling workspace, the wallpaper index is followed by the default column percentage and the horizontal offset in logical pixels. Each window on that workspace carries its own column percentage after its floating rectangle. A frame can extend outside the output. Use the item's clip for picking and keep title controls relative to the full frame.
+
 JWC opens a private Unix stream socket pair per selected peer. The child inherits its end on standard input. The protocol has no Wayland registry global and does not implement `zwlr_layer_shell_v1`. Normal apps continue using their own Wayland connections. There is one shell and an optional policy peer.
 
 1. The host sends a numbered configure with output dimensions and scale, a workspace snapshot, window IDs, titles, target geometry and shell input. It sends no application pixels. Only one configure can be outstanding. Other Wayland clients keep running while the peer prepares a reply.

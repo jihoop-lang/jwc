@@ -5,6 +5,8 @@ import "../src/profile.jhp" as jwc
 fn main() -> i64 {
     var studio = jwc.workspace("Studio", jwc.Stack)
     studio.master = 62
+    var other = jwc.workspace("Other", jwc.Scroll)
+    other.column_width = 60
 
     var editor = jwc.app("Jem", ["jem"])
     editor.key = "e"
@@ -23,7 +25,7 @@ fn main() -> i64 {
 
     var config = jwc.profile([
             studio, jwc.workspace("Files", jwc.Float),
-            jwc.workspace("Research", jwc.Grid), jwc.workspace("Other", jwc.Float)
+            jwc.workspace("Research", jwc.Grid), other
         ], [editor, terminal, browser])
     config.plugin = "examples/rules.jhp"
     config.shell = "examples/ribbon.jhp"

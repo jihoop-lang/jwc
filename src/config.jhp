@@ -15,7 +15,7 @@ import "layout.jhp" as desk
 import "options.jhp" as cli
 
 pub const MAX_APPS = 16
-pub struct Workspace { name: str, mode: desk.Mode, wallpaper: i64, master: i64 }
+pub struct Workspace { name: str, mode: desk.Mode, wallpaper: i64, master: i64, column_width: i64 }
 pub struct Entry { name: str, keywords: str, argv: []str, space: i64, autostart: bool, key: str }
 pub struct Config {
     spaces: [desk.SPACES]Workspace, apps: [MAX_APPS]Entry, count: i64
@@ -51,7 +51,7 @@ fn label(v: *json.Value, limit: i64) -> str { setting(v, limit, false) }
 fn program(v: *json.Value) -> str { setting(v, 4096, true) }
 
 fn workspace(a: *mem.Arena, w: *Workspace, v: *json.Value) -> str {
-    let err = fields(a, v, ["name", "layout", "wallpaper", "master"])
+    let err = fields(a, v, ["name", "layout", "wallpaper", "master", "column_width"])
     if err.len != 0 { return err }
     if json.field(v, "name") != null {
         w.name = label(json.field(v, "name"), 96)
@@ -60,7 +60,7 @@ fn workspace(a: *mem.Arena, w: *Workspace, v: *json.Value) -> str {
     if json.field(v, "layout") != null {
         let value = label(json.field(v, "layout"), 16)
         match cli.mode(value) {
-            None => { return "layout must be float, master or grid" }
+            None => { return "layout must be float, master, grid or scroll" }
             Some(mode) => { w.mode = mode }
         }
     }
@@ -71,6 +71,10 @@ fn workspace(a: *mem.Arena, w: *Workspace, v: *json.Value) -> str {
     if json.field(v, "master") != null {
         w.master = json.integer(json.field(v, "master"))
         if w.master < 30 || w.master > 75 { return "master width must be between 30 and 75 percent" }
+    }
+    if json.field(v, "column_width") != null {
+        w.column_width = json.integer(json.field(v, "column_width"))
+        if w.column_width < 25 || w.column_width > 100 { return "column width must be between 25 and 100 percent" }
     }
     ""
 }
@@ -188,5 +192,6 @@ pub fn configure(m: *desk.Model, config: *Config, o: *cli.Options) {
         space.mode = if o.layout_set { o.mode } else { pref.mode }
         if pref.wallpaper > 0 { space.wallpaper = pref.wallpaper - 1 }
         if pref.master > 0 { space.ratio = pref.master * 10 }
+        if pref.column_width > 0 { space.column = pref.column_width }
     }
 }

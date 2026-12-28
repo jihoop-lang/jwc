@@ -82,6 +82,14 @@ fn tasks(a: *App, x: i64, width: i64) -> bool {
         zone(a, box, act.Show(cli.Overview))
 }
 
+fn column_button(a: *App, x: i64, step: i64) -> bool {
+    let box = g.rect(x, 0, 32, BAR)
+    let id = desk.neighbor(&a.state.model, step)
+    let arrow = if step < 0 { icons.Left } else { icons.Right }
+    if id == 0 { return icons.draw(&a.win, arrow, box, palette.QUIET) && zone(a, box, act.Ignore) }
+    chrome_button(a, box, arrow, act.Command(proto.Activate(id)))
+}
+
 fn topbar(a: *App) -> bool {
     let w = &a.win
     a.bar_height = BAR
@@ -94,9 +102,11 @@ fn topbar(a: *App) -> bool {
     let mode = g.rect(clock.x - 82 - mode_width, 0, mode_width, BAR)
     let start = left + step * desk.SPACES + 16
     let bar = g.rect(0, 0, w.width, BAR)
-    if !g.fill(w, bar, palette.CANVAS) || !zone(a, bar, act.Command(proto.HostMove)) ||
-        !spaces(a, left, step) || !tasks(a, start, mode.x - start - 16) { return false }
     let layout = current(a).mode
+    let nav = if layout == desk.Scroll { 64 } else { 0 }
+    if !g.fill(w, bar, palette.CANVAS) || !zone(a, bar, act.Command(proto.HostMove)) ||
+        !spaces(a, left, step) || !tasks(a, start, mode.x - start - nav - 16) { return false }
+    if nav > 0 && (!column_button(a, mode.x - 64, -1) || !column_button(a, mode.x - 32, 1)) { return false }
     let ink = if hot(a, mode) { palette.TEXT } else { palette.SECONDARY }
     if (hot(a, mode) && !g.fill(w, mode, palette.HOVER)) ||
         !marks.draw(w, marks.Layout(layout), g.rect(mode.x, 0, 36, BAR), ink) ||

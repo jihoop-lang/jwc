@@ -27,7 +27,9 @@ fn record(context: *u8, req: ctl.Request, a: *mem.Arena) -> str {
         ctl.Pin(id, on) => if on { format(a, f"pin {id}") } else { format(a, f"unpin {id}") }
         ctl.Send(id, dest) => format(a, f"send {id} {dest}")
         ctl.Space(n) => format(a, f"space {n}")
-        ctl.Layout(mode) => match mode { desk.Float => "float", desk.Stack => "stack", desk.Grid => "grid" }
+        ctl.Layout(mode) => match mode {
+            desk.Float => "float", desk.Stack => "stack", desk.Grid => "grid", desk.Scroll => "scroll"
+        }
         ctl.Overview => "overview"
         ctl.ReloadShell => "reload-shell"
         ctl.Wallpaper(n) => format(a, f"wallpaper {n}")
@@ -85,6 +87,7 @@ pub fn test_commands(ctx: *Context) {
     check(ctx, &s, "layout float", "float")
     check(ctx, &s, "layout master", "stack")
     check(ctx, &s, "layout grid", "grid")
+    check(ctx, &s, "layout scroll", "scroll")
     check(ctx, &s, "overview", "overview")
     check(ctx, &s, "reload-shell", "reload-shell")
     check(ctx, &s, "wallpaper 3", "wallpaper 2")
@@ -98,7 +101,7 @@ pub fn test_commands(ctx: *Context) {
     check(ctx, &s, "list\0", "error: invalid command")
     check(ctx, &s, repeat(ctx.mem, "x", 95), "error: invalid command")
     check(ctx, &s, repeat(ctx.mem, "x", 96), "error: command too long")
-    expect_equal(s.calls, 18)
+    expect_equal(s.calls, 19)
     ctl.close(&s.control)
 }
 

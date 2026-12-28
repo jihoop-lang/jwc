@@ -48,7 +48,10 @@ fn configure(a: *App) {
         let width = limit(r.width, max(1, w.min_w), if w.max_w > 0 { w.max_w } else { 8192 })
         let height = limit(r.height, max(1, w.min_h), if w.max_h > 0 { w.max_h } else { 8192 })
         let active = way.toplevel(s.focused) == w
-        if !w.fullscreen && (w.x != r.x || w.y != r.y) { way.move(w, r.x, r.y) }
+        // The scene carries the exact strip coordinates. Once a client is
+        // entirely off the output, park its server bounds just beyond it.
+        let x = limit(r.x, -max(r.width, w.width), a.model.width)
+        if !w.fullscreen && (w.x != x || w.y != r.y) { way.move(w, x, r.y) }
         if w.requested_serial == w.acked_serial {
             if !w.fullscreen && (t.width != width || t.height != height) {
                 let correct = w.requested_width == width && w.requested_height == height
@@ -85,6 +88,7 @@ fn zoom(a: *App, id: i64, on: bool, full: bool) {
     t.width = 0
     t.height = 0
     if on { desk.focus(&a.model, id) }
+    else { desk.reveal(&a.model, n.space) }
     animate(a)
 }
 
@@ -104,11 +108,11 @@ fn add_window(a: *App, id: i64) {
         if program.space > 0 { space = program.space - 1 }
     }
     if parent != null { space = parent.space }
-    if !desk.add(m, id, space, w.width, w.height) { return }
+    if !desk.add_window(m, id, space, w.width, w.height, parent != null) { return }
     let n = desk.find(m, id)
     n.fullscreen = w.fullscreen
     n.maximized = w.maximized
-    n.dialog = parent != null
+    if n.fullscreen || n.maximized { desk.reveal(m, n.space) }
     if parent != null {
         let b = desk.area(m, parent)
         n.loose.x = b.x + (b.width - n.loose.width) / 2
@@ -183,6 +187,7 @@ fn sync(a: *App, revised: bool) {
     if a.drag.kind == Divide && (changed || desk.divider(&a.model, current(a).ratio).width == 0) {
         cancel(a)
     }
+    if changed && a.drag.kind == Pan { cancel(a) }
     if changed { animate(a) }
     if a.seat.buttons != 0 && !way.mapped(way.window(s, a.seat.grab.id)) { release_pointer(a) }
 }

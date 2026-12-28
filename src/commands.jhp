@@ -49,16 +49,17 @@ fn choose(a: *App, id: i64) {
     if n == null { return }
     let hidden = n.hidden
     switch_to(a, n.space)
+    let before = current(a).offset
     desk.focus(&a.model, id)
     target(a, id).tucked = false
-    if hidden { animate(a) }
-    invalidate(a)
+    if hidden || current(a).offset != before { animate(a) }
+    else { invalidate(a) }
 }
 
 fn minimize(a: *App, id: i64) {
     let n = desk.find(&a.model, id)
     if n == null || n.hidden { return }
-    if a.drag.id == id { cancel(a) }
+    if a.drag.id == id || a.drag.kind == Pan { cancel(a) }
     if a.seat.grab.root == id { release_pointer(a) }
     if desk.active(&a.model) == id { dismiss(a) }
     target(a, id).tucked = false
@@ -99,6 +100,7 @@ fn pin(a: *App, id: i64, on: bool) {
     if on && n.maximized { zoom(a, id, false, false) }
     target(a, id).policy_serial = -1
     n.pinned = on
+    desk.reveal(&a.model, n.space)
     animate(a)
 }
 
@@ -124,6 +126,7 @@ fn layout(a: *App, mode: desk.Mode) {
         if n.fullscreen { zoom(a, n.id, false, true) }
         if n.maximized { zoom(a, n.id, false, false) }
     }
+    desk.reveal(&a.model, a.model.current)
     animate(a)
 }
 
@@ -188,9 +191,8 @@ fn perform(a: *App, action: act.Request) {
         }
         act.Layout(mode) => { layout(a, mode) }
         act.Ratio(dx) => {
-            if a.drag.kind == Divide { cancel(a) }
-            let d = current(a)
-            d.ratio = limit(d.ratio + dx, 300, 750)
+            if a.drag.kind == Divide || a.drag.kind == Pan { cancel(a) }
+            desk.adjust(&a.model, dx)
             animate(a)
         }
         act.ToggleMotion => { a.motion = !a.motion; a.moving = false; invalidate(a) }
@@ -266,6 +268,9 @@ fn list_windows(a: *App, arena: *mem.Arena) -> str {
         append(b, format(arena, f"\"buffer\":\"{buffer}\",\"direct\":{boolean(w.plane != null)},\"copied_bytes\":{w.copied},"))
         append(b, format(arena, f"\"space\":{n.space+1},\"active\":{boolean(active)},\"hidden\":{boolean(n.hidden)},"))
         append(b, format(arena, f"\"pinned\":{boolean(n.pinned)},\"maximized\":{boolean(n.maximized)},\"fullscreen\":{boolean(n.fullscreen)},"))
+        if a.model.spaces[n.space].mode == desk.Scroll && desk.tiled(&a.model, n) {
+            append(b, format(arena, f"\"column_width\":{n.column},"))
+        }
         append(b, format(arena, f"\"frame\":[{r.x},{r.y},{r.width},{r.height}],\"size\":[{w.width},{w.height}]"))
         append(b, "}\n")
     }
@@ -276,7 +281,7 @@ fn list_spaces(a: *App, arena: *mem.Arena) -> str {
     let b = mem.buffer(arena)
     for i in 0..desk.SPACES {
         let space = &a.model.spaces[i]
-        let mode = match space.mode { desk.Float => "float", desk.Stack => "master", desk.Grid => "grid" }
+        let mode = desk.key(space.mode)
         let count = desk.members(&a.model, i)
         let custom = a.session.config.spaces[i].name
         let fallback = host.wallpaper(&a.shell, space.wallpaper)
@@ -284,6 +289,9 @@ fn list_spaces(a: *App, arena: *mem.Arena) -> str {
         let name = json.encode_string(arena, label)
         append(b, "{")
         append(b, format(arena, f"\"name\":{name},\"master\":{space.ratio/10},"))
+        if space.mode == desk.Scroll {
+            append(b, format(arena, f"\"column_width\":{space.column},\"offset\":{space.offset},"))
+        }
         append(b, format(arena, f"\"space\":{i+1},\"current\":{boolean(a.model.current == i)},\"windows\":{count},"))
         append(b, format(arena, f"\"active\":{space.active},\"layout\":\"{mode}\",\"wallpaper\":{space.wallpaper+1}"))
         append(b, "}\n")

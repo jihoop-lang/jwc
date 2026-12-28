@@ -201,3 +201,22 @@ pub fn pair(ctx: *task.Context) -> *Desktop {
     until(d, "status", fn raw => !json.enabled(json.decode(ctx.mem, raw), "shell_pending"))
     d
 }
+
+// Focus the third column and leave the first one beyond the left edge.
+pub fn columns(ctx: *task.Context) -> *Desktop {
+    let exe = fixture(ctx)
+    var alpha = jwc.app("Alpha", [exe, "Alpha"])
+    alpha.autostart = true
+    var beta = jwc.app("Beta", [exe, "Beta"])
+    beta.key = "F8"
+    var gamma = jwc.app("Gamma", [exe, "Gamma"])
+    gamma.key = "F9"
+    let path = write_profile(ctx, jwc.profile(zeroed([]jwc.Workspace), [alpha, beta, gamma]))
+    let d = open(ctx, ["--config", path, "--layout", "scroll", "--no-motion", "--lang", "ko"])
+    active(d, "Alpha")
+    key(d, "Super+F8")
+    active(d, "Beta")
+    key(d, "Super+F9")
+    active(d, "Gamma")
+    d
+}

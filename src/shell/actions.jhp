@@ -79,9 +79,10 @@ pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
     offer(a, r, query, "Desktop settings", "wallpaper background motion 배경 설정", "Super + ,", marks.Shared(icons.Settings), Show(cli.Settings))
     offer(a, r, query, "Keyboard shortcuts", "help guide 단축키", "Super + /", marks.Keyboard, Show(cli.Shortcuts))
     offer(a, r, query, "Calendar", "clock date 달력", "", marks.Calendar, Show(cli.Calendar))
-    for mode in [desk.Float, desk.Stack, desk.Grid] {
+    for mode in desk.modes() {
         let title = format(a, f"{desk.name(mode)} layout")
-        offer(a, r, query, title, "tile arrange 배치", "", marks.Layout(mode), Command(shell.Layout(mode)))
+        let alias = if mode == desk.Scroll { "tile arrange scrolling columns niri 가로 배치" } else { "tile arrange 배치" }
+        offer(a, r, query, title, alias, "", marks.Layout(mode), Command(shell.Layout(mode)))
     }
     offer(a, r, query, "Show desktop", "hide restore minimize", "Super + D", marks.Shared(icons.Window), Command(shell.ShowDesktop))
     offer(a, r, query, "End session", "exit quit power 종료", "", marks.Shared(icons.Power), Show(cli.Power))

@@ -57,7 +57,7 @@ fn panel(c: *Codec, v: p.Panel) -> p.Panel {
     choice(p.Panel, c, v, [p.Desktop, p.Overview, p.Launcher, p.Settings, p.Shortcuts, p.Calendar, p.Power, p.WindowMenu, p.Custom])
 }
 fn mode(c: *Codec, v: desk.Mode) -> desk.Mode {
-    choice(desk.Mode, c, v, [desk.Float, desk.Stack, desk.Grid])
+    choice(desk.Mode, c, v, desk.modes())
 }
 fn snap(c: *Codec, v: desk.Snap) -> desk.Snap {
     choice(desk.Snap, c, v, [desk.Free, desk.West, desk.East, desk.NW, desk.NE, desk.SW, desk.SE, desk.Fill])
@@ -128,6 +128,12 @@ fn state(c: *Codec, s: *p.State) {
         d.ratio = range(c, d.ratio, 300, 750)
         d.active = number(c, d.active)
         d.wallpaper = range(c, d.wallpaper, 0, 4)
+        // Only the new tag carries extra fields. Existing modes keep their
+        // v1 representation for separately built shells and policy peers.
+        if d.mode == desk.Scroll {
+            d.column = range(c, d.column, 25, 100)
+            d.offset = range(c, d.offset, 0, (8192 + desk.GAP) * m.windows.len)
+        } else if !c.writing { d.column = 50 }
         s.names[i] = string(c, s.names[i], 96)
         rectangle(c, &s.view.cards[i])
     }
@@ -147,6 +153,9 @@ fn state(c: *Codec, s: *p.State) {
         n.fullscreen = flag(c, n.fullscreen)
         n.snap = snap(c, n.snap)
         rectangle(c, &n.loose)
+        if m.spaces[n.space].mode == desk.Scroll {
+            n.column = range(c, n.column, 25, 100)
+        } else if !c.writing { n.column = m.spaces[n.space].column }
         let w = &s.titles[i]
         range(c, 0, 0, 0) // Reserved in the v1 title record.
         w.title = string(c, w.title, 4096)

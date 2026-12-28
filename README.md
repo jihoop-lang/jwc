@@ -1,4 +1,4 @@
-# jwc 0.1.0
+# jwc 0.2.0
 
 [Korean](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
 
@@ -33,7 +33,7 @@ The default backend opens an empty desktop in the current Wayland session. It le
 
 1. Press **Super+Enter** to start [jterm](https://github.com/jihoop-lang/jterm) from PATH. To start another program, click **jwc** and type `>jem`, replacing `jem` with the executable name.
 2. Click the four squares at the top right. Drag a live window preview to another workspace, then choose that workspace.
-3. Click **Floating** to cycle through master and grid layouts. Right-click the desktop to choose a wallpaper for this workspace or turn off motion.
+3. Click **Floating** to cycle through master, grid and scroll layouts. Right-click the desktop to choose a wallpaper for this workspace or turn off motion.
 
 ![Live overview with Ridge, Beacon, Mesa and Signal](docs/overview.jpg)
 
@@ -59,8 +59,9 @@ The [standalone compositor](core/README.md) builds with just Canvas and jway. It
 | Super+Tab / 1–4 / wheel | Show the overview / select a workspace / step between spaces |
 | Super+Shift+1–4 | Send the focused window to a workspace and follow it |
 | Alt+Tab / Alt+Shift+Tab | Cycle between windows on this workspace |
-| Super+T / [ / ] | Cycle layouts / adjust the master width in five percentage point steps |
-| Super+← / → / ↑ / ↓ | Snap left or right / maximize / restore |
+| Super+T / [ / ] | Cycle layouts / adjust the master or focused column width in five percentage point steps |
+| Super+← / → | Focus the previous or next column in Scroll, otherwise snap left or right |
+| Super+↑ / ↓ | Maximize / restore |
 | Super+M / F / − / D | Toggle maximization / fullscreen / minimize / show desktop |
 | Super+P | Float a window above the tiles or unpin it |
 | Super+W / Q / Shift+Q | Window menu / close window / end the JWC session |
@@ -70,7 +71,13 @@ Drag the title bar to move, double-click it to maximize, or resize from an edge 
 
 In the master layout, drag the divider to preview both widths. Release to apply the split or press Esc to cancel. Pin a window and the other tiles fill the available space behind it. A fullscreen app covers the pinned window until you leave fullscreen.
 
-The top bar lists windows on the current workspace in the order they opened. Click a title to focus or restore it, or click the active title to minimize it. Click the clock for a calendar.
+The top bar lists windows in layout order. Click a title to focus or restore it, or click the active title to minimize it. Click the clock for a calendar.
+
+### Scroll across windows
+
+Run `./out/jwc --layout scroll` or choose **Scroll** in Settings. Open three windows. Each opens to the right of the focused column. Two fit side by side at the default width, and the third slides into view without shrinking the others.
+
+Use **Super+←/→** or the arrows in the top bar to focus a column. Add **Shift** to the shortcut to move the column. **Super+Shift+wheel** steps through columns. To pan freely, hold **Super** and drag with the middle button. Release to settle or press **Esc** to cancel. [More controls and column widths](docs/guide.md#scroll-layout)
 
 ## Connect your own apps
 

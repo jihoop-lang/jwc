@@ -3,7 +3,7 @@ import std.package *
 // Standalone build and dependency check for the compositor.
 pub fn project() = Package {
     name: "jwc",
-    version: "0.1.0",
+    version: "0.2.0",
     entry: "main.jhp",
 }
 

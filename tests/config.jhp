@@ -25,11 +25,33 @@ pub fn test_studio(ctx: *Context) {
     expect(m.spaces[0].ratio == 620 && m.spaces[1].ratio == 580)
     expect_equal(config.spaces[2].name, "Research")
     expect_equal(m.spaces[3].wallpaper, 3)
+    expect(m.spaces[3].mode == desk.Scroll && m.spaces[3].column == 60)
     var override = zeroed(cli.Options)
     expect(cli.parse(&override, ["--config", path, "--layout", "float", "--empty"]))
     expect(override.layout_set && override.empty)
     cfg.configure(&m, &config, &override)
     for space in m.spaces { expect(space.mode == desk.Float) }
+}
+
+// Scroll is available in profiles and on the CLI. A layout override preserves each space's column width.
+pub fn test_scroll(ctx: *Context) {
+    var custom = profile.workspace("Wide", profile.Scroll)
+    custom.column_width = 65
+    custom.master = 39
+    let setup = profile.profile([custom, profile.workspace("Side", profile.Float)], zeroed([]profile.Entry))
+    var c = zeroed(cfg.Config)
+    expect_equal(cfg.parse(ctx.mem, &c, profile.encode(ctx.mem, setup)), "")
+    expect(c.spaces[0].mode == desk.Scroll && c.spaces[1].mode == desk.Float)
+    var o = zeroed(cli.Options)
+    expect(cli.parse(&o, ["--layout", "scroll"]))
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    cfg.configure(&m, &c, &o)
+    for space in m.spaces { expect(space.mode == desk.Scroll) }
+    expect_equal(m.spaces[0].column, 65)
+    expect_equal(m.spaces[0].ratio, 390)
+    expect_equal(m.spaces[1].column, 50)
+    expect_equal(cfg.parse(ctx.mem, &c, "{\"workspaces\":[{\"column_width\":25},{\"column_width\":100}]}"), "")
 }
 
 // Preserve every argv boundary, including literal metacharacters, newlines and empty strings.
@@ -53,6 +75,8 @@ pub fn test_reject(ctx: *Context) {
     for raw in ["", "[]", "{\"workspaces\":false}", "{\"app\":[]}", "{\"apps\":[],\"apps\":[]}",
         "{\"workspaces\":[{},{},{},{},{}]}", "{\"workspaces\":[{\"layout\":\"full\"}]}",
         "{\"workspaces\":[{\"master\":29}]}", "{\"workspaces\":[{\"wallpaper\":5}]}",
+        "{\"workspaces\":[{\"column_width\":24}]}", "{\"workspaces\":[{\"column_width\":101}]}",
+        "{\"workspaces\":[{\"column_width\":\"50\"}]}", "{\"workspaces\":[{\"column_width\":52.5}]}",
         "{\"apps\":[{\"name\":\"A\",\"argv\":[]}]}", "{\"apps\":[{\"name\":\"A\",\"argv\":[\"\"]}]}",
         "{\"apps\":[{\"name\":\"A\",\"argv\":[\"jk\\u0000\"]}]}",
         "{\"apps\":[{\"name\":\"A\",\"argv\":[\"jk\"],\"autostart\":1}]}",

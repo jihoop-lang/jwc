@@ -23,9 +23,7 @@ pub fn integer(arg: str) -> i64 {
 }
 
 pub fn mode(name: str) -> Option(desk.Mode) {
-    if name == "float" { return Some(desk.Float) }
-    if name == "master" { return Some(desk.Stack) }
-    if name == "grid" { return Some(desk.Grid) }
+    for value in desk.modes() { if name == desk.key(value) { return Some(value) } }
     None
 }
 
@@ -132,7 +130,7 @@ pub fn usage(fd: i64) {
     put(fd, "  --config FILE              Load JSON or run a trusted Jihoop profile (.jhp)\n")
     put(fd, "  --check-config FILE        Evaluate and validate a profile without starting its apps\n")
     put(fd, "  --lang ko|en               Override the desktop UI language\n")
-    put(fd, "  --layout float|master|grid Choose the initial window arrangement\n")
+    put(fd, "  --layout MODE              Choose float, master, grid or scroll\n")
     put(fd, "  --workspace 1..4           Select the initial workspace\n")
     put(fd, "  --wallpaper FILE           Use this image on the initial workspace\n")
     put(fd, "  --overview | --launcher    Open workspace previews or the launcher\n")
@@ -144,8 +142,9 @@ pub fn usage(fd: i64) {
     put(fd, "  (--kms CARD | --kms-fd FD) CONNECTOR [--input PATH]...\n")
     put(fd, "                             Drive a dedicated display or lease\n\n")
     put(fd, "jwc ctl /PATH status|list|spaces|focus ID|hide ID|close ID|send ID N|space N\n")
-    put(fd, "              pin ID|unpin ID|layout float|master|grid|overview|wallpaper N|reload-shell|quit\n\n")
+    put(fd, "              pin ID|unpin ID|layout MODE|overview|wallpaper N|reload-shell|quit\n\n")
     put(fd, "Super+Space opens the launcher, Super+Tab shows all workspaces.\n")
     put(fd, "Super+Enter starts jterm from PATH. Super+W opens window actions. Super+P pins.\n")
+    put(fd, "In scroll layout, Super+Left/Right focuses a column. Add Shift to move it.\n")
     put(fd, "Super+/ lists shortcuts. Esc goes back. Ctrl+Alt also works for Super.\n")
 }

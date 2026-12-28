@@ -21,6 +21,7 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Floating" { return "자유 배치" }
     if value == "Master" { return "주 창" }
     if value == "Grid" { return "격자" }
+    if value == "Scroll" { return "스크롤" }
     if value == "Ridge" { return "능선" }
     if value == "Beacon" { return "등대" }
     if value == "Mesa" { return "대지" }
@@ -34,6 +35,10 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Wallpaper" { return "배경화면" }
     if value == "Window layout" { return "창 배치" }
     if value == "Master width" { return "주 창 너비" }
+    if value == "Column width" { return "열 너비" }
+    if value == "New columns" { return "새 열 너비" }
+    if value == "Focus column" { return "열로 이동" }
+    if value == "Move column" { return "열 순서 변경" }
     if value == "Animations" { return "애니메이션" }
     if value == "Today" { return "오늘" }
     if value == "Find a window or app" { return "창이나 앱 검색" }
@@ -43,6 +48,7 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Floating layout" { return "자유 배치" }
     if value == "Master layout" { return "주 창 배치" }
     if value == "Grid layout" { return "격자 배치" }
+    if value == "Scroll layout" { return "스크롤 배치" }
     if value == "New terminal" { return "새 터미널" }
     if value == "Switch workspace" { return "작업 공간 전환" }
     if value == "Send and follow" { return "창과 함께 이동" }

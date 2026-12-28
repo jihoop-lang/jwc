@@ -44,6 +44,39 @@ pub fn test_state(ctx: *Context) {
     }
 }
 
+// The shell sees both the scroll viewport and per-column overrides, and can request the new layout.
+pub fn test_scroll(ctx: *Context) {
+    let data = mem.alloc(ctx.mem, wire.CAPACITY)
+    var msg = zeroed(p.State)
+    msg.serial = 11
+    msg.scale = 120
+    desk.size(&msg.model, 960, 540)
+    msg.model.spaces[0].mode = desk.Scroll
+    msg.model.spaces[0].column = 60
+    for id in 1..=3 { expect(desk.add(&msg.model, id, 0, 500, 300)) }
+    desk.adjust(&msg.model, 50)
+    let first = desk.area(&msg.model, desk.find(&msg.model, 1))
+    let len = wire.encode_state(data, &msg)
+    var got = zeroed(p.State)
+    expect(wire.decode_state(data, len, &got))
+    expect(got.model.spaces[0].mode == p.Scroll && got.model.spaces[1].mode == p.Float)
+    expect_equal(got.model.spaces[0].column, 60)
+    expect_equal(desk.column_percent(&got.model), 65)
+    expect(first.x < 0 && desk.area(&got.model, desk.find(&got.model, 1)).x == first.x)
+    msg.model.spaces[0].offset = -1
+    expect_equal(wire.encode_state(data, &msg), 0)
+    var f = zeroed(p.Frame)
+    f.serial = 11
+    expect(p.request(&f, p.Layout(p.Scroll)))
+    let size = wire.encode_frame(data, &f)
+    var out = zeroed(p.Frame)
+    expect(wire.decode_frame(data, size, &out))
+    match out.requests[0] { p.Layout(mode) => expect(mode == p.Scroll), _ => fail("wrong layout") }
+    if size < 8 || size > wire.CAPACITY { fail("invalid layout packet") }
+    data[size - 8] = 4
+    expect(!wire.decode_frame(data, size, &out))
+}
+
 // A commit identifies one configure, preserves action arguments and rejects truncated or foreign records.
 pub fn test_commit(ctx: *Context) {
     let data = mem.alloc(ctx.mem, wire.CAPACITY)

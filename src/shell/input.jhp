@@ -142,8 +142,7 @@ fn stroke(a: *App, code: i64, mods: i64) {
         if code == 9 || code == g.BACK_TAB {
             // Several presses may share one configure.
             let space = current(a)
-            space.mode = desk.next(space.mode)
-            if back { space.mode = desk.next(space.mode) }
+            space.mode = desk.step_mode(space.mode, step)
             send(a, proto.Layout(space.mode))
         }
     } else if a.panel == cli.Power && code == 13 { send(a, proto.EndSession) }

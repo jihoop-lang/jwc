@@ -12,6 +12,10 @@ Open a named server, unlink its socket, create a replacement file at the same pa
 
 `jway/input/keys.jhp` maps `keys.physical("?", true)` to scan code 53. The direct launcher needs the reverse direction to type a question mark. [direct/input.jhp](../src/direct/input.jhp) builds two small lookup tables from the public mapping once. A `keys.printable(code, shift)` lookup using the same rows would remove the inversion. Check `direct/keyboard` and `direct/repeat`. Key shortcuts and focus remain desktop policy.
 
+## Offscreen columns
+
+On an 8192-pixel output with three full-width columns, the first window can be more than 8192 pixels to the left. In jway v1.0.0, `way.move(w, -8193, 0)` returns false and leaves the old server position in place. [session.jhp](../src/session.jhp) places fully offscreen server bounds just beyond the output. The scene, hit testing and control socket retain the exact positions. If `jway/server/mod.jhp` accepts the scene coordinate range for window origins independently of buffer size, the compositor can pass the exact origins directly. Keep `layout/columns` and `desktop/pan`.
+
 ## Control client
 
 A listener that stops accepting connections with its queue full can delay `jwc ctl` before its reply timeout begins. `jihoop/lib/libjihoop/socket.jhp` creates a blocking socket in `connect_local`. [control.jhp](../src/control.jhp) enables nonblocking I/O immediately after connecting. A nonblocking connect variant that creates the socket with `SOCK_NONBLOCK` and returns a retryable queue-full error would let one deadline cover connection and response. The compositor itself polls nonblocking peers. See `control/slow`, `control/expiry` and `control/client`.

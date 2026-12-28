@@ -18,7 +18,7 @@ Jihoop 0.22.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 �
 - `--no-shell`은 화면 가장자리 여백과 제목 표시줄, 패널을 없앱니다. `--shell`, `--overview`, `--launcher`, `--wallpaper`와 함께 쓸 수 없습니다. 창 장식이 없을 때는 Super를 누른 채 드래그해서 창을 옮기거나 크기를 조절하세요. 같은 디렉터리에 `jwc-shell`이 없는 단독 실행 파일은 기본적으로 이 모드로 시작합니다.
 - `--shell PROGRAM`은 셸을, `--plugin PROGRAM`은 독립된 창 배치 플러그인을 선택합니다. 플러그인은 셸 없이도 동작합니다. 각각 실행 파일 또는 신뢰하는 `.jhp` 소스 하나를 받습니다. [셸과 플러그인 안내](shell.ko.md)에 예제가 있습니다.
 - `-- COMMAND` 뒤의 각 인수는 그대로 프로그램에 전달합니다. 주 프로그램이 종료되면 JWC도 같은 종료 코드로 끝납니다. `--socket` 또는 `--control`이 있으면 다른 앱을 계속 받을 수 있도록 세션을 유지합니다.
-- 초기 크기는 1280×800입니다. `--size 960 600`처럼 지정합니다. 최소 640×400, 각 축 최대 8192입니다. `--workspace 1`부터 `4`까지, `--layout float`, `master`, `grid`로 처음 상태를 정합니다.
+- 초기 크기는 1280×800입니다. `--size 960 600`처럼 지정합니다. 최소 640×400, 각 축 최대 8192입니다. `--workspace 1`부터 `4`까지, `--layout float`, `master`, `grid`, `scroll`로 처음 상태를 정합니다.
 - `--overview`와 `--launcher` 중 하나를 선택할 수 있습니다. `--no-motion`은 애니메이션을 끕니다. `--wallpaper FILE`은 처음 표시할 공간에 사용자 이미지를 적용하고 설정에 다섯 번째 배경으로 추가합니다.
 - `--lang ko` 또는 `--lang en`이 없으면 `JWC_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG` 중 첫 번째로 설정된 값을 사용합니다. 한국어 로캘이면 데스크톱 셸을 한국어로 표시합니다. 앱은 각자 언어를 선택합니다.
 - `--headless`는 부모 디스플레이 없이 Vulkan으로 합성합니다. `--snapshot FILE`은 같은 방식으로 화면을 한 번 합성해 BMP로 저장하고 종료합니다. 애니메이션은 자동으로 꺼집니다. 제어 소켓, 외부 연결용 소켓, KMS와 함께 쓸 수 없습니다.
@@ -35,7 +35,26 @@ Jihoop 0.22.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 �
 
 **Super+Enter**는 PATH에서 `jterm`을 찾아 실행합니다. 상단 바에는 현재 작업 공간에 열린 창이 표시됩니다. 제목을 눌러 창을 활성화하거나 최소화할 수 있습니다. 공간에 창이 많으면 `+N`을 눌러 전체 보기를 여세요.
 
-설정에서 숫자 키 1~4로 배경화면을 고릅니다. 직접 지정한 이미지가 있으면 5번으로 고를 수 있습니다. Tab과 Shift+Tab은 배치를 바꾸고, [와 ]는 주 창 너비를 5%포인트씩 바꿉니다. Space는 전환 효과를 켜거나 끕니다.
+설정에서 숫자 키 1~4로 배경화면을 고릅니다. 직접 지정한 이미지가 있으면 5번으로 고를 수 있습니다. Tab과 Shift+Tab은 배치를 바꿉니다. 대괄호 키는 스크롤 배치에서 열 너비를, 다른 배치에서는 주 창 너비를 조절합니다. Space는 전환 효과를 켜거나 끕니다.
+
+## 스크롤 배치
+
+`./out/jwc --lang ko --layout scroll`로 시작하세요. 실행 중에는 설정에서 **스크롤**을 선택하거나 실행기에서 **스크롤 배치**를 검색하세요. 제어 소켓을 사용한다면 `jwc ctl /path/to/control layout scroll`로 현재 작업 공간의 배치를 바꿀 수 있습니다.
+
+한 열에 창 하나가 작업 영역의 높이를 채웁니다. **Super+Enter**로 터미널을 세 개 열어 보세요. 첫 창은 가운데에, 두 번째 창은 첫 창 옆에 놓입니다. 세 번째 창을 열면 첫 창은 화면 왼쪽 밖으로 이동합니다. 새 열은 선택한 열 오른쪽에 생기며 기존 열의 너비는 그대로입니다. 고정 창과 대화상자는 열 위에 떠 있습니다.
+
+| 입력 | 동작 |
+| --- | --- |
+| Super+←/→ 또는 Super+H/L | 이전·다음 열로 이동합니다. 양 끝에서는 멈춥니다. |
+| Super+Shift+←/→ 또는 Super+Shift+H/L | 선택한 열과 옆 열의 순서를 바꿉니다. |
+| Super+C | 양 끝을 넘지 않는 범위에서 선택한 열을 가운데로 옮깁니다. |
+| Super+[ 또는 Super+] | 선택한 열의 너비를 5%포인트씩 줄이거나 늘립니다. |
+| Super+Shift+휠 또는 Super+가로 휠 | 한 열씩 이동합니다. Super+세로 휠은 작업 공간을 전환합니다. |
+| Super+가운데 버튼 드래그 | 가로로 스크롤합니다. 버튼을 놓으면 적용하고 Esc를 누르면 취소합니다. |
+
+작업 공간마다 스크롤 위치를 기억합니다. 상단 바의 화살표로도 옆 열로 이동할 수 있습니다. 상단 바의 제목, 실행기 검색 결과, 전체 보기의 미리보기에서 창을 고르면 해당 열이 온전히 보이도록 화면이 이동합니다. **Alt+Tab**은 최소화한 창까지 포함하고 마지막 창에서 처음으로 돌아옵니다.
+
+열 너비는 창 사이 간격을 포함한 작업 영역의 비율입니다. 타일을 선택하지 않은 상태에서 조절하면 앞으로 열릴 창의 기본 너비를 바꿉니다. 창을 옮기거나 다른 배치로 전환해도 각 열의 너비는 유지됩니다. 창을 자유 배치로 전환해 한쪽에 붙이려면 제목 표시줄 메뉴에서 **왼쪽에 배치** 또는 **오른쪽에 배치**를 고르세요.
 
 ## 설정 파일
 
@@ -48,7 +67,7 @@ Jihoop 0.22.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 �
 
 `--config`와 `--check-config`는 JSON 파일을 읽거나, 이름이 `.jhp`로 끝나면 **지정한 Jihoop 코드를 실행**합니다. 신뢰하는 소스만 사용하세요. [Jihoop 설정 예제](../examples/studio.jhp)는 셸과 플러그인도 지정합니다. 검사할 때는 설정값까지만 확인하고 디스플레이를 열거나 등록한 앱, 셸, 플러그인을 시작하지 않습니다. 경로가 실제로 실행 가능한지는 실행 시 확인합니다. JSON 파일이나 설정 프로그램의 출력은 최대 128 KiB입니다. 알 수 없는 키와 중복 키는 오류입니다. 설정 화면에서 바꾼 값은 파일에 기록되지 않습니다.
 
-- `workspaces`는 배열 순서대로 최대 4개입니다. 각 객체의 `name`(1–96바이트), `layout`(`float`, `master`, `grid`), `master`(30–75 정수 퍼센트), `wallpaper`(1 능선, 2 등대, 3 대지, 4 전파)는 모두 선택 사항입니다.
+- `workspaces`는 배열 순서대로 최대 4개입니다. 각 객체의 `name`(1–96바이트), `layout`(`float`, `master`, `grid`, `scroll`), `master`(30–75%), `column_width`(25–100%, 기본 50), `wallpaper`(1 능선, 2 등대, 3 대지, 4 전파)는 모두 선택 사항입니다. 두 너비는 정수로 지정합니다. 예제의 4번 작업 공간은 열 너비가 60%인 스크롤 배치입니다. Jihoop에서는 `jwc.workspace("Other", jwc.Scroll)`로 만든 공간에 `other.column_width = 60`을 설정합니다.
 - `apps`는 최대 16개입니다. `name`(1–96바이트)과 `argv`가 필요합니다. 인수는 첫 실행 파일 이름을 포함해 최대 64개의 문자열이며 각 4096바이트 이하입니다. 첫 항목은 빈 문자열일 수 없습니다. 셸 확장이나 추가 분리는 없습니다. 상대 경로는 JWC를 시작한 작업 디렉터리를 기준으로 합니다.
 - `keywords`(1–256바이트), `workspace`(1–4), `autostart`(불리언), `key`(Shift 없이 누르는 `n`, `F8` 같은 키 하나)는 선택 사항입니다. Super와 지정한 키를 누르면 앱이 실행됩니다. 지정한 단축키가 기본 단축키보다 우선합니다. 중복 키, 조합용 키, Escape는 지정할 수 없습니다. 작업 공간 지정은 처음 실행한 프로세스의 PID로 연결하므로 GUI 앱을 직접 지정하세요.
 - 최상위 `shell`과 `plugin`에 각각 프로그램을 지정합니다. 경로 앞뒤에 공백을 넣으면 그 공백도 경로의 일부로 사용합니다. 명령줄에서 지정한 값이 우선하며 `--no-shell`은 설정한 셸도 비활성화합니다.
@@ -82,6 +101,8 @@ rmdir "$dir"
 
 `status`는 출력 크기와 장치, 현재 공간과 활성 창, 패널, 포인터, 전환 상태, 처리 중인 구성 요청 수와 프레임 통계를 JSON으로 반환합니다. `list`는 뒤에서 앞 순서로 창마다 JSON 한 줄을 출력합니다. `frame`은 장식을 포함한 [x, y, 너비, 높이], `size`는 앱이 제출한 [너비, 높이]입니다. `spaces`는 작업 공간마다 한 줄을 출력합니다.
 
+스크롤 배치에서 `spaces`의 `column_width`는 새 열의 기본 너비이고 `offset`은 논리 픽셀 단위의 가로 스크롤 위치입니다. `list`의 `column_width`는 각 열의 너비를 퍼센트로 표시합니다. 화면 밖에 있는 창은 x 좌표가 음수이거나 출력 너비보다 클 수 있습니다. `hidden`은 최소화한 창에만 참입니다.
+
 `buffer`는 각 최상위 창의 현재 전송 방식(`shm` 또는 `dmabuf`)입니다. `direct`는 컴포지터가 전달받은 버퍼를 직접 읽는다는 뜻입니다. `copied_bytes`는 마지막 표면 커밋에서 서버가 복사한 바이트 수로 다른 GPU 작업과 출력 전송은 제외합니다. 호환 드라이버에서 `jihoop ci display --offline -O3 -- interop/dma`로 클라이언트가 전체 화면으로 전환하고 버퍼를 교체하는 동안에도 직접 읽는지 확인할 수 있습니다.
 
 `list`에 나온 ID로 `focus ID`, `hide ID`, `close ID`, `send ID N`을 사용할 수 있습니다. `pin ID`로 해당 작업 공간의 다른 창들 위에 고정하고 `unpin ID`로 일반 배치에 돌려놓습니다. 같은 명령을 반복해도 지정한 상태를 유지합니다. `list`의 `pinned` 값으로 확인할 수 있습니다.
@@ -103,6 +124,8 @@ jihoop check --offline
 jihoop test --offline --groups
 jihoop test --offline --list
 jihoop test --offline --show layout/restore
+jihoop test --offline layout/scroll layout/viewport layout/columns
+jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
 jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```

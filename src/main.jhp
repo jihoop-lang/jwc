@@ -38,10 +38,11 @@ struct Seat {
     raw: [256]bool, buttons: i64, grab: scene.Hit, field: bool
     last_press: i64, last_id: i64, hover: i64, over_button: i64, over_divider: bool, card: i64
 }
-type Drag = Idle | Move | Resize | Swap | Transfer | Divide
+type Drag = Idle | Move | Resize | Swap | Transfer | Divide | Pan
 struct Gesture {
     kind: Drag, id: i64, origin: g.Rect, box: g.Rect, x: i64, y: i64
     button: i64, edge: i64, started: bool, snap: desk.Snap, other: i64, dest: i64, ratio: i64
+    offset: i64
 }
 struct App {
     ctx: *task.Context, temp: *mem.Arena, win: g.Window

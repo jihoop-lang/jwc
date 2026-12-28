@@ -4,7 +4,7 @@ import jway as way
 import canvas as g
 import "layout.jhp" as desk
 pub import "protocol/modes.jhp" *
-pub import "layout.jhp" { Insets, Mode, Float, Stack, Grid, Snap, Free, West, East }
+pub import "layout.jhp" { Insets, Mode, Float, Stack, Grid, Scroll, Snap, Free, West, East }
 
 pub const VERSION = 1
 pub const MAX_LAYERS = 48

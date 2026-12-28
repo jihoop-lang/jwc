@@ -36,8 +36,10 @@ fn settings(a: *App) -> bool {
         !wallpapers(a, b) ||
         !p.text(draw, tr(a, "Window layout"), g.rect(x, b.y + 196, 200, 30), 13, true, palette.SECONDARY, p.Left) { return false }
     let step = width - PAD * 2 + 8
-    for i, mode in [desk.Float, desk.Stack, desk.Grid] {
-        let box = g.rect(x + i * step / 3, b.y + 231, (i + 1) * step / 3 - i * step / 3 - 8, 38)
+    let modes = desk.modes()
+    for i, mode in modes {
+        let left = i * step / modes.len
+        let box = g.rect(x + left, b.y + 231, (i + 1) * step / modes.len - left - 8, 38)
         let selected = space.mode == mode
         let ink = if selected { a.style.accent } else { palette.TEXT }
         let bg = if hot(a, box) { palette.HOVER } else { palette.CONTROL }
@@ -51,9 +53,15 @@ fn settings(a: *App) -> bool {
             !zone(a, box, act.Command(proto.Layout(mode))) { return false }
     }
     let y = b.y + b.height - 50
-    let ratio = format(draw.temp, f"{space.ratio/10}%")
+    let scrolling = space.mode == desk.Scroll
+    let percent = if scrolling { desk.column_percent(&a.state.model) } else { space.ratio / 10 }
+    let n = desk.find(&a.state.model, space.active)
+    let label = if !scrolling { "Master width" } else if n != null && desk.tiled(&a.state.model, n) {
+        "Column width"
+    } else { "New columns" }
+    let ratio = format(draw.temp, f"{percent}%")
     if !rule(a, b, b.height - 70) ||
-        !p.text(draw, tr(a, "Master width"), g.rect(x, y, 108, 30), 14, false, palette.TEXT, p.Left) ||
+        !p.text(draw, tr(a, label), g.rect(x, y, 108, 30), 14, false, palette.TEXT, p.Left) ||
         !chrome_button(a, g.rect(x + 108, y, 30, 30), icons.Minus, act.Command(proto.Ratio(-50))) ||
         !p.mono(draw, ratio, g.rect(x + 138, y, 48, 30), 14, true, palette.TEXT, p.Center) ||
         !chrome_button(a, g.rect(x + 186, y, 30, 30), icons.Add, act.Command(proto.Ratio(50))) { return false }
@@ -102,10 +110,14 @@ fn shortcuts(a: *App) -> bool {
     let height = min(446, w.height - 24)
     let b = g.rect((w.width - width) / 2, (w.height - height) / 2, width, height)
     if !heading(a, b, "Keyboard shortcuts") { return false }
+    let scrolling = current(a).mode == desk.Scroll
     let keys = ["Space", "Enter", "Tab", "1 – 4", "Shift + 1 – 4", "T", "[   /   ]", "D", "W", "P",
-        "←   /   →", "↑   /   ↓", "M", "F", "-", "Q", ",", "/", "Shift + Q"]
-    let names = ["Launcher", "New terminal", "Workspaces", "Switch workspace", "Send and follow", "Cycle layout", "Master width", "Show desktop", "Window actions", "Keep above",
-        "Snap left or right", "Maximize or restore", "Toggle maximize", "Fullscreen", "Minimize", "Close window", "Desktop settings", "Keyboard shortcuts", "End session"]
+        "←   /   →", "↑   /   ↓", "M", "F", "-", "Q", ",", "/", "Shift + Q", "Shift + ← / →"]
+    let names = ["Launcher", "New terminal", "Workspaces", "Switch workspace", "Send and follow", "Cycle layout",
+        if scrolling { "Column width" } else { "Master width" }, "Show desktop", "Window actions", "Keep above",
+        if scrolling { "Focus column" } else { "Snap left or right" }, "Maximize or restore", "Toggle maximize",
+        "Fullscreen", "Minimize", "Close window", "Desktop settings", "Keyboard shortcuts", "End session",
+        if scrolling { "Move column" } else { "" }]
     let hint = if draw.ko { "Super 또는 Ctrl + Alt를 누른 채 아래 키를 누르세요." }
     else { "Hold Super or Ctrl + Alt with these keys." }
     if !p.text(draw, hint, g.rect(b.x + PAD, b.y + 53, width - 2 * PAD, 30), 14, false, palette.SECONDARY, p.Left) { return false }
@@ -114,13 +126,16 @@ fn shortcuts(a: *App) -> bool {
     let col = width / 2
     if !g.fill(w, g.rect(b.x + col, b.y + 92, 1, dy * rows), palette.RULE) { return false }
     for i, label in names {
+        if str(label).len == 0 { continue }
         let x = b.x + PAD + i / rows * col
         let y = b.y + 92 + (i % rows) * dy
         if !p.text(draw, tr(a, str(label)), g.rect(x, y, col - 148, dy), 14, false, palette.TEXT, p.Left) ||
             !p.mono(draw, str(keys[i]), g.rect(x + col - 142, y, 106, dy), 13, true, palette.SECONDARY, p.Right) { return false }
     }
     let line = g.rect(b.x + PAD, b.y + height - 42, width - 2 * PAD, 42)
-    let footer = if draw.ko { "Alt + Tab   창 전환      Super + 드래그   이동      Super + 우클릭 드래그   크기 조절" }
+    let footer = if scrolling && draw.ko { "Super + C   가운데 정렬      Super + Shift + 휠   열 이동      Super + 가운데 버튼 드래그   스크롤" }
+    else if scrolling { "Super + C   Center      Super + Shift + wheel   Focus      Super + middle-drag   Pan" }
+    else if draw.ko { "Alt + Tab   창 전환      Super + 드래그   이동      Super + 우클릭 드래그   크기 조절" }
     else { "Alt + Tab   Cycle windows      Super + drag   Move      Super + right-drag   Resize" }
     rule(a, b, height - 42) && p.text(draw, footer, line, 13, false, palette.SECONDARY, p.Left)
 }

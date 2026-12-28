@@ -89,8 +89,8 @@ fn describe(a: *App, s: *act.State) {
     if d.started {
         if d.kind == Move && d.snap != desk.Free { s.drag.drop = desk.snapped(desk.work(&a.model), d.snap) }
         else if d.kind == Swap && d.other != 0 {
-            let n = desk.find(&a.model, d.other)
-            if n != null { s.drag.drop = desk.area(&a.model, n) }
+            let it = item(&a.shown, d.other)
+            if it != null { s.drag.drop = g.intersect(screen(a), g.intersect(it.frame, it.clip)) }
         }
     }
     arrange_view(a, &s.view, 1000)

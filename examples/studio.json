@@ -3,7 +3,7 @@
     { "name": "Studio", "layout": "master", "master": 62, "wallpaper": 1 },
     { "name": "Files", "wallpaper": 2 },
     { "name": "Research", "layout": "grid", "wallpaper": 3 },
-    { "name": "Other", "wallpaper": 4 }
+    { "name": "Other", "layout": "scroll", "column_width": 60, "wallpaper": 4 }
   ],
   "apps": [
     { "name": "Jem", "keywords": "edit code", "argv": ["jem"], "workspace": 1, "key": "e" },
