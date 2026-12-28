@@ -1,13 +1,20 @@
 // Keep placement independent of Wayland commit timing. Every rect here
 // includes the title bar. Border strokes and shadows sit outside it.
-import gui as g
+import canvas as g
 import jway as way
 
 pub const SPACES = 4
-pub const BAR = 36
 pub const GAP = 12
-pub const TOP = 46
-pub const BOTTOM = 86
+
+// The shell reserves output edges in logical units. A detached shell has
+// no reservation and a bare toplevel occupies its whole frame.
+pub struct Insets { left: i64, top: i64, right: i64, bottom: i64, title: i64 }
+pub fn valid(r: Insets, width: i64, height: i64) -> bool {
+    r.left >= 0 && r.left <= width / 2 && r.right >= 0 && r.right <= width / 2 &&
+    r.top >= 0 && r.top <= height / 2 && r.bottom >= 0 && r.bottom <= height / 2 &&
+    r.title >= 0 && r.title <= 96 && width - r.left - r.right >= 160 &&
+    height - r.top - r.bottom >= r.title + 96
+}
 
 pub type Mode = Float | Stack | Grid
 pub type Snap = Free | West | East | NW | NE | SW | SE | Fill
@@ -17,7 +24,7 @@ pub struct Window {
 }
 pub struct Space { mode: Mode, ratio: i64, active: i64, wallpaper: i64 }
 pub struct Model {
-    width: i64, height: i64, current: i64, count: i64, serial: i64
+    width: i64, height: i64, current: i64, count: i64, serial: i64, insets: Insets
     spaces: [SPACES]Space, windows: [way.MAX_WINDOWS]Window
 }
 pub fn min(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
@@ -32,10 +39,27 @@ pub fn find(m: *Model, id: i64) -> *Window {
 }
 
 pub fn work(m: *Model) -> g.Rect {
-    let pad = if m.width >= 840 { 20 } else { 10 }
-    let top = if m.height >= 560 { TOP + 10 } else { TOP }
-    let bottom = if m.height >= 560 { BOTTOM } else { BOTTOM - 12 }
-    g.rect(pad, top, max(1, m.width - 2 * pad), max(1, m.height - top - bottom))
+    let r = m.insets
+    g.rect(r.left, r.top, max(1, m.width - r.left - r.right), max(1, m.height - r.top - r.bottom))
+}
+
+// Preserve the client size and position where possible when decoration
+// height changes. A compositor resize must never use out-of-range margins.
+pub fn reserve(m: *Model, r: Insets) -> bool {
+    if !valid(r, m.width, m.height) { return false }
+    let old = m.insets
+    if old.left == r.left && old.right == r.right && old.top == r.top &&
+        old.bottom == r.bottom && old.title == r.title { return false }
+    m.insets = r
+    let dy = r.title - old.title
+    for i in 0..m.windows.len {
+        let n = &m.windows[i]
+        if n.id == 0 { continue }
+        n.loose.height = max(1, n.loose.height + dy)
+        n.loose.y -= dy
+        n.loose = fit(work(m), n.loose)
+    }
+    true
 }
 
 pub fn fit(box: g.Rect, r: g.Rect) -> g.Rect {
@@ -50,6 +74,7 @@ pub fn size(m: *Model, width: i64, height: i64) {
     }
     m.width = width
     m.height = height
+    if !valid(m.insets, width, height) { reserve(m, zeroed(Insets)) }
     let box = work(m)
     for i in 0..way.MAX_WINDOWS {
         let n = &m.windows[i]
@@ -97,7 +122,7 @@ pub fn add(m: *Model, id: i64, space: i64, width: i64, height: i64) -> bool {
         n.space = space
         n.order = m.serial + 1
         let w = limit(width, 164, box.width)
-        let h = limit(height + BAR, BAR + 32, box.height)
+        let h = limit(height + m.insets.title, m.insets.title + 32, box.height)
         n.loose = fit(box, g.rect(box.x + (box.width - w) / 2 + gap, box.y + (box.height - h) / 2 + gap, w, h))
         m.count += 1
         focus(m, id)
@@ -196,7 +221,7 @@ fn cell(r: g.Rect, col: i64, row: i64, cols: i64, rows: i64, gap: i64) -> g.Rect
     g.rect(r.x + x, r.y + y, max(1, right - x), max(1, bottom - y))
 }
 
-pub fn grid(r: g.Rect, pos: i64, count: i64, gap: i64) -> g.Rect {
+pub fn grid(r: g.Rect, pos: i64, count: i64, gap: i64, title: i64) -> g.Rect {
     if count <= 1 { return r }
     var rows = 1
     // Prefer landscape tiles close to 3:2. A short window also needs
@@ -204,7 +229,7 @@ pub fn grid(r: g.Rect, pos: i64, count: i64, gap: i64) -> g.Rect {
     while rows < count && rows * (rows + 1) * r.width < count * r.height * 3 / 2 {
         rows += 1
     }
-    rows = limit(rows, 1, max(1, r.height / (BAR + 16)))
+    rows = limit(rows, 1, max(1, r.height / (title + 16)))
     let cols = (count + rows - 1) / rows
     let used = (count + cols - 1) / cols
     let row = pos / cols
@@ -221,7 +246,7 @@ pub fn snapped(box: g.Rect, side: Snap) -> g.Rect {
 pub fn edge(m: *Model, x: i64, y: i64) -> Snap {
     let l = x < 22
     let r = x >= m.width - 22
-    if y < TOP + 6 {
+    if y < max(22, m.insets.top) {
         if x < m.width / 5 { return NW }
         if x >= m.width * 4 / 5 { return NE }
         return Fill
@@ -286,15 +311,15 @@ pub fn area_at(m: *Model, n: *Window, ratio: i64) -> g.Rect {
     }
     if count <= 1 || n.hidden { return box }
     let d = &m.spaces[n.space]
-    if d.mode == Grid { return grid(box, pos, count, GAP) }
+    if d.mode == Grid { return grid(box, pos, count, GAP, m.insets.title) }
     let w = master_width(box, ratio)
     if pos == 0 { return g.rect(box.x, box.y, w, box.height) }
     let right = g.rect(box.x + w + GAP, box.y, box.width - w - GAP, box.height)
-    grid(right, pos - 1, count - 1, GAP)
+    grid(right, pos - 1, count - 1, GAP, m.insets.title)
 }
 
-pub fn content(area: g.Rect, full: bool) -> g.Rect {
-    let bar = if full { 0 } else { min(BAR, area.height - 1) }
+pub fn content(m: *Model, area: g.Rect, full: bool) -> g.Rect {
+    let bar = if full { 0 } else { min(m.insets.title, area.height - 1) }
     g.rect(area.x, area.y + bar, area.width, area.height - bar)
 }
 
@@ -311,7 +336,7 @@ pub fn swap(m: *Model, id: i64, other: i64) -> bool {
 
 // xdg edges are bit masks. Clamp against the opposite edge before
 // changing the position so it stays still even at a size constraint.
-pub fn resized(box: g.Rect, origin: g.Rect, edge: i64, dx: i64, dy: i64,
+pub fn resized(box: g.Rect, title: i64, origin: g.Rect, edge: i64, dx: i64, dy: i64,
     min_w: i64, min_h: i64, max_w: i64, max_h: i64) -> g.Rect {
     var b = origin
     let left = (edge & 4) != 0
@@ -325,8 +350,8 @@ pub fn resized(box: g.Rect, origin: g.Rect, edge: i64, dx: i64, dy: i64,
         if left { b.x += origin.width - b.width }
     }
     if (edge & 3) != 0 {
-        let hi = if max_h > 0 { min(h, max_h + BAR) } else { h }
-        let lo = min(hi, max(96, min_h) + BAR)
+        let hi = if max_h > 0 { min(h, max_h + title) } else { h }
+        let lo = min(hi, max(96, min_h) + title)
         b.height = limit(b.height + (if top { -dy } else { dy }), lo, hi)
         if top { b.y += origin.height - b.height }
     }
@@ -343,7 +368,8 @@ pub fn mix(a: g.Rect, b: g.Rect, t: i64) -> g.Rect {
 // Visible workspace previews, ordered left to right, top to bottom.
 pub fn card(m: *Model, index: i64) -> g.Rect {
     let gap = if m.height < 580 { 12 } else { 24 }
-    let body = g.rect(gap * 2, TOP + gap, m.width - 4 * gap, m.height - TOP - 2 * gap)
+    let heading = 46
+    let body = g.rect(gap * 2, heading + gap, m.width - 4 * gap, m.height - heading - 2 * gap)
     let c = cell(body, index % 2, index / 2, 2, 2, gap)
     g.rect(c.x, c.y + 24, c.width, max(1, c.height - 24))
 }

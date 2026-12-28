@@ -1,0 +1,115 @@
+// A radio observatory scans the western sky.
+import "ink.jhp" { WIDTH, abs, max, wash, fleck, profile, rough, render, mix }
+
+const NIGHT = 0x101d34
+const HORIZON = 0x8298ac
+const LIGHT = 0xf2dfb8
+const STAR = 0xf9edcf
+const PLATE = 0x344459
+const IRON = 0x1e2c41
+const INK = 0x0e1726
+const LAMP = 0xff7448
+
+struct Night {
+    distant: [WIDTH]i64, middle: [WIDTH]i64, near: [WIDTH]i64, site: [WIDTH]i64
+}
+
+fn prepare(s: *Night) {
+    for x in 0..WIDTH {
+        s.distant[x] = profile([[0, 774], [167, 884], [374, 859], [515, 948], [650, 887],
+                [728, 907], [876, 839], [1069, 929], [1282, 871], [1590, 991],
+                [1842, 900], [2033, 889], [2250, 791], [2318, 828], [2560, 742]], x) + rough(55, x)
+        s.middle[x] = profile([[0, 861], [207, 955], [332, 930], [708, 1036],
+                [1024, 983], [1151, 1027], [1229, 971], [1676, 1067], [1984, 964],
+                [2169, 992], [2397, 931], [2560, 985]], x) + rough(18, x) / 2
+        s.near[x] = profile([[0, 1070], [248, 1035], [532, 1133], [713, 1163],
+                [983, 1210], [1296, 1117], [1493, 1198], [1900, 1161], [2312, 983],
+                [2560, 1113]], x) + rough(6, x) / 2
+        s.site[x] = profile([[0, 1153], [257, 1261], [481, 1340], [648, 1357],
+                [803, 1336], [1004, 1283], [1158, 1232], [1278, 1237], [1520, 1165],
+                [1638, 1130], [2038, 1128], [2113, 1188], [2286, 1224], [2560, 1303]], x) + rough(3, x) / 4
+    }
+}
+
+fn dish(x: i64, y: i64) -> i64 {
+    if x < 1220 || x > 2180 || y < 340 || y > 1260 { return 0 }
+    let u = ((x - 1705) * 825 - (y - 662) * 565) / 1000
+    let v = ((x - 1705) * 565 + (y - 662) * 825) / 1000
+    let d = abs(u)
+    // Feed, struts and support ring.
+    if v >= -223 && v <= -188 && d <= 17 { return INK }
+    if d * d + (v + 226) * (v + 226) < 46 { return LAMP }
+    if v >= -199 && v <= 23 && (abs(d * 4 - (v + 199) * 5) < 10 || abs(d * 5 - (v + 199) * 2) < 9) { return INK }
+    let q = 342 * 342 - u * u
+    if q >= 0 {
+        let rim = q * 35 / (342 * 342)
+        let depth = q * 150 / (342 * 342)
+        if v >= -rim && v <= rim { return if v < -rim + 5 { PLATE } else { IRON } }
+        if v >= rim && v <= depth {
+            if d % 46 < 3 || v < rim + 4 { return PLATE }
+            return INK
+        }
+        if abs(v - depth - 14) < 4 || (v > depth && v < depth + 14 && d % 33 < 4) { return INK }
+    }
+    // The spindle and open truss below it.
+    let dx = abs(x - 1793)
+    if y >= 784 && y <= 835 && dx <= 47 { return INK }
+    if y >= 822 && y < 1090 {
+        let w = 33 + (y - 822) / 3
+        if dx <= w && (dx >= w - 14 || (y - 808) % 90 < 8 || (y < 856 && dx <= 44)) { return INK }
+        let diag = abs(((y - 811) % 90) - 45) * w / 45
+        if abs(diag - dx) < 7 { return IRON }
+    }
+    if y >= 1090 && dx < 154 { return INK }
+    // Equipment room and light.
+    if x >= 1280 && x < 1519 && y >= 1106 && y <= 1248 {
+        if y < 1120 && x >= 1307 && abs(x - 1473) > 2 { return 0 }
+        if y < 1172 && y >= 1148 && x > 1312 && x < 1473 && x % 29 > 4 { return LIGHT }
+        return INK
+    }
+    if (x - 1473) * (x - 1473) + (y - 940) * (y - 940) <= 18 { return LAMP }
+    if abs(x - 1473) <= 2 && y > 940 && y < 1107 { return INK }
+    if abs(x - 1473) <= 17 && (y == 982 || y == 983 || y == 1008 || y == 1009) { return INK }
+    if y > 969 && y < 1120 && abs(abs(x - 1473) * 4 - y + 969) < 2 { return IRON }
+    return 0
+}
+
+fn stars(x: i64, y: i64) -> i64 {
+    let i = x / 39
+    let j = y / 39
+    let magnitude = fleck(90, i, j)
+    if magnitude < 188 { return 0 }
+    let u = abs(x % 39 - 19 + fleck(66, i, j) / 38)
+    let v = abs(y % 39 - 19 + fleck(51, i, j) / 38)
+    if magnitude > 505 && (u == 0 && v < 6 || v == 0 && u < 5) { return STAR }
+    if u * u + v * v > (if magnitude > 466 { 3 } else { 1 }) { return 0 }
+    if magnitude > 384 { STAR } else { 0x98a9c0 }
+}
+
+fn sample(s: *Night, x: i64, y: i64, f: i64) -> i64 {
+    if y >= s.site[x] {
+        let u = x - y / 3 + 1024
+        let vein = wash(91, u, y, 74, 265) + wash(39, u, y, 39, 141) + f / 4
+        if vein > 305 && (x + y) % 8 < 3 && y > s.site[x] + 21 { return 0x18243a }
+        return INK
+    }
+    let telescope = dish(x, y)
+    if telescope != 0 { return telescope }
+    if y >= s.near[x] { return IRON }
+    if y >= s.middle[x] { return PLATE }
+    if y >= s.distant[x] { return 0x54657d }
+
+    let u = x - 748
+    let v = y - 515
+    let moon = u * u + v * v
+    let shade = (u - 82) * (u - 82) + (v + 39) * (v + 39)
+    if moon <= 214 * 214 + f / 2 && shade > 206 * 206 { return LIGHT }
+    let star = stars(x, y)
+    if star != 0 && moon > 214 * 214 && y < 800 { return star }
+    let haze = wash(82, x, y, 236, 134) + wash(18, x, y, 68, 54) / 3
+    let glow = max(0, 230 - moon / 624)
+    let value = y * y / 980 + haze / 7 + glow + f / 14
+    return mix(NIGHT, HORIZON, value / 22, 41)
+}
+
+fn main() -> i64 { render(Night, prepare, sample) }

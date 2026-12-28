@@ -1,0 +1,244 @@
+import "../testing/desktop.jhp" as desk
+import "../testing/desktop.jhp" { active, coord, key, num, space, window }
+import jway.automation as way
+import std.json
+import std.process as proc
+import std.string { to_c }
+import libjihoop.linux as os
+import std.task as task
+import std.testing { expect, expect_equal }
+
+fn ready(d: *desk.Desktop) -> *json.Value {
+    let raw = desk.until(d, "status", fn body => {
+            let s = json.decode(d.ctx.mem, body)
+            !json.enabled(s, "shell_pending") && !json.enabled(s, "plugin_pending") && num(s, "frames") > 0
+        })
+    json.decode(d.ctx.mem, raw)
+}
+
+// With no shell the whole output belongs to clients and shell actions fail explicitly.
+pub fn test_bare(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--no-shell", "--no-motion", "--layout", "grid",
+            "--", desk.fixture(ctx), "Alpha"])
+    let s = ready(d)
+    expect_equal(num(s, "shell_pid"), 0)
+    expect_equal(num(s, "title_height"), 0)
+    expect(desk.send(d, ["overview"]).code != 0 && desk.send(d, ["reload-shell"]).code != 0)
+    key(d, "Super+Space")
+    key(d, "Super+Tab")
+    expect_equal(str(json.get(desk.status(d), "panel")), "desktop")
+    let alpha = window(d, "Alpha", fn w => coord(w, "size", 0) == 1280 && coord(w, "size", 1) == 800)
+    expect_equal(coord(alpha, "frame", 1), 0)
+    expect_equal(coord(alpha, "frame", 3), 800)
+    desk.close(d)
+}
+
+// Losing the private shell releases keyboard focus and reservations. Restart preserves real clients.
+pub fn test_restart(ctx: *task.Context) {
+    let d = desk.pair(ctx)
+    let before = active(d, "Alpha")
+    key(d, "Super+Space")
+    let old = ready(d)
+    expect_equal(str(json.get(old, "panel")), "launcher")
+    let pid = num(old, "shell_pid")
+    if pid <= 1 || pid == d.app.pid || pid == num(before, "pid") { desk.stop(d, "no private shell") }
+    // This is the shell spawned by the test's own private compositor.
+    // Its parent reaps it. Never send a signal to an entire process group.
+    var shell = zeroed(proc.Child)
+    shell.pid = pid
+    expect_equal(proc.terminate(&shell, true), 0)
+    desk.until(d, "status", fn body => num(json.decode(ctx.mem, body), "shell_pid") == 0)
+    let bare = ready(d)
+    expect_equal(num(bare, "title_height"), 0)
+    expect_equal(str(json.get(bare, "panel")), "desktop")
+    let during = active(d, "Alpha")
+    expect_equal(num(during, "pid"), num(before, "pid"))
+    expect_equal(num(during, "id"), num(before, "id"))
+    key(d, "Super+p")
+    window(d, "Alpha", fn w => json.enabled(w, "pinned"))
+    desk.ctl(d, ["reload-shell"])
+    let next = ready(d)
+    expect(num(next, "shell_pid") > 1 && num(next, "shell_pid") != pid)
+    expect(num(next, "shell_serial") > 0 && num(next, "title_height") == 32)
+    let after = active(d, "Alpha")
+    expect_equal(num(after, "pid"), num(before, "pid"))
+    expect_equal(num(after, "id"), num(before, "id"))
+    expect(json.enabled(after, "pinned"))
+    expect_equal(coord(after, "frame", 3), coord(before, "frame", 3))
+    desk.close(d)
+}
+
+// A profile selects a custom bar, an app shortcut and a separate window rule.
+pub fn test_profile(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--config", desk.ribbon(ctx), "--no-motion"])
+    let alpha = active(d, "Alpha")
+    let s = ready(d)
+    expect(num(s, "shell_pid") > 1 && num(s, "plugin_pid") > 1 && num(s, "plugin_pid") != num(s, "shell_pid"))
+    expect_equal(num(s, "title_height"), 32)
+    expect_equal(coord(s, "insets", 1), 52)
+    expect_equal(coord(alpha, "frame", 0), 12)
+    expect_equal(coord(alpha, "frame", 1), 52)
+    expect_equal(str(json.get(space(d, 1), "name")), "Studio")
+    way.motion(d.w, 206, 25)
+    way.click(d.w)
+    expect_equal(str(json.get(space(d, 2), "name")), "Files")
+    key(d, "Super+n")
+    expect_equal(num(active(d, "Beta"), "space"), 2)
+    key(d, "Super+F8")
+    let player = window(d, "Picture-in-Picture", fn w => num(w, "space") == 4 && json.enabled(w, "pinned"))
+    let id = num(player, "id")
+    // A rule runs once, so a later manual decision survives new windows.
+    desk.ctl(d, ["unpin", format(ctx.mem, f"{id}")])
+    key(d, "Super+s")
+    desk.until(d, "status", fn body => num(json.decode(ctx.mem, body), "windows") == 4)
+    ready(d)
+    expect(!json.enabled(desk.find(d, desk.ctl(d, ["list"]), "Picture-in-Picture"), "pinned"))
+    desk.close(d)
+}
+
+// A placement plugin works without a desktop or a connection to its input.
+pub fn test_policy(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--no-shell", "--plugin", "examples/rules.jhp", "--no-motion",
+            "--", desk.fixture(ctx), "Picture-in-Picture"])
+    window(d, "Picture-in-Picture", fn w => num(w, "space") == 4 && json.enabled(w, "pinned"))
+    let s = ready(d)
+    expect(num(s, "plugin_pid") > 1 && num(s, "shell_pid") == 0)
+    desk.close(d)
+}
+
+// A standalone layer client picks the tab it drew even when desktop resources are unavailable.
+pub fn test_panel(ctx: *task.Context) {
+    task.set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{ctx.tmp}/no such directory"))
+    let d = desk.open(ctx, ["--empty", "--no-motion", "--shell", "examples/panel.jhp"])
+    let s = ready(d)
+    expect_equal(coord(s, "insets", 1), 48)
+    expect_equal(num(s, "title_height"), 0)
+    let initial = way.pixels(d.w)
+    way.motion(d.w, 114, 24)
+    way.click(d.w)
+    space(d, 3)
+    ready(d)
+    expect(way.pixels(d.w) != initial)
+    desk.ctl(d, ["reload-shell"])
+    let next = ready(d)
+    expect(num(next, "shell_pid") > 1 && num(next, "shell_pid") != num(s, "shell_pid"))
+    expect_equal(num(next, "space"), 3)
+    way.motion(d.w, 32, 24)
+    way.click(d.w)
+    space(d, 1)
+    ready(d)
+    expect_equal(way.pixels(d.w), initial)
+    way.click_button(d.w, "right")
+    desk.until(d, "status", fn body => str(json.get(json.decode(ctx.mem, body), "panel")) == "custom")
+    key(d, "4")
+    space(d, 4)
+    expect_equal(str(json.get(ready(d), "panel")), "desktop")
+    desk.close(d)
+}
+
+// Pure translations reuse the presented shell layer and leave the floating frame uncommitted until release.
+pub fn test_move(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--no-motion", "--shell", "examples/panel.jhp",
+            "--", desk.fixture(ctx), "Gamma"])
+    let initial = active(d, "Gamma")
+    let x = coord(initial, "frame", 0)
+    let y = coord(initial, "frame", 1)
+    ready(d)
+    way.key_down(d.w, "Super")
+    way.motion(d.w, x + 80, y + 100)
+    way.button(d.w, "left", true)
+    way.motion(d.w, x + 100, y + 100)
+    way.sync(d.w)
+    let start = ready(d)
+    let before = way.info(d.w).frame
+    for i in 1..6 { way.motion(d.w, x + 100 + i * 10, y + 100) }
+    way.after(d.w, before)
+    way.sync(d.w)
+    let end = ready(d)
+    expect_equal(num(end, "shell_serial"), num(start, "shell_serial"))
+    expect_equal(coord(active(d, "Gamma"), "frame", 0), x)
+    way.button(d.w, "left", false)
+    way.key_up(d.w, "Super")
+    window(d, "Gamma", fn v => coord(v, "frame", 0) == x + 70)
+    // A fullscreen client covers the raw panel, including its input.
+    key(d, "Super+f")
+    window(d, "Gamma", fn v => json.enabled(v, "fullscreen") && coord(v, "size", 0) == 1280)
+    ready(d)
+    way.motion(d.w, 115, 24)
+    way.click(d.w)
+    way.sync(d.w)
+    expect_equal(num(ready(d), "space"), 1)
+    desk.close(d)
+}
+
+// An invalid edit leaves the old shell interactive. Fixing the source replaces it on the next reload.
+pub fn test_reload(ctx: *task.Context) {
+    let file = format(ctx.mem, f"{ctx.tmp}/desktop preview.jhp")
+    let good = task.read(ctx, "testing/reload.jhp")
+    task.write(ctx, file, good)
+    let d = desk.open(ctx, ["--no-motion", "--empty", "--config", desk.profile(ctx), "--shell", file])
+    let first = ready(d)
+    let pid = num(first, "shell_pid")
+    expect(pid > 1)
+    let edit = format(ctx.mem, f"{ctx.tmp}/edited.jhp")
+    task.write(ctx, edit, "fn main( {\n")
+    expect_equal(os.os_rename(to_c(ctx.mem, edit), to_c(ctx.mem, file)), 0)
+    desk.ctl(d, ["reload-shell"])
+    let kept = ready(d)
+    expect_equal(num(kept, "shell_pid"), pid)
+    expect_equal(num(kept, "title_height"), 32)
+    key(d, "Super+Space")
+    way.type_text(d.w, "gamma")
+    key(d, "Return")
+    let gamma = active(d, "Gamma")
+    task.write(ctx, edit, good)
+    expect_equal(os.os_rename(to_c(ctx.mem, edit), to_c(ctx.mem, file)), 0)
+    desk.ctl(d, ["reload-shell"])
+    let updated = ready(d)
+    expect(num(updated, "shell_pid") > 1 && num(updated, "shell_pid") != pid)
+    expect_equal(num(active(d, "Gamma"), "pid"), num(gamma, "pid"))
+    desk.close(d)
+}
+
+// Launcher editing crosses the shell connection only on explicit clipboard gestures.
+pub fn test_edit(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--empty", "--no-motion", "--config", desk.profile(ctx)])
+    key(d, "Super+Space")
+    ready(d)
+    way.type_text(d.w, "gamma")
+    key(d, "Ctrl+a")
+    key(d, "Ctrl+x")
+    ready(d)
+    expect_equal(way.clipboard_get(d.display), "gamma")
+    key(d, "Ctrl+v")
+    key(d, "Escape")
+    desk.until(d, "status", fn body => str(json.get(json.decode(ctx.mem, body), "panel")) == "desktop")
+    key(d, "Super+Space")
+    ready(d)
+    let before = way.pixels(d.w)
+    let n = way.info(d.w).frame
+    key(d, "Ctrl+v")
+    way.wait_pixels_after(d.w, n, 4000, fn img => img != before)
+    ready(d)
+    key(d, "Return")
+    active(d, "Gamma")
+    desk.close(d)
+}
+
+// Both terminal entry points resolve an external client on the compositor's PATH.
+pub fn test_terminal(ctx: *task.Context) {
+    let exe = format(ctx.mem, f"{ctx.tmp}/jterm")
+    task.jihoop(ctx, ["build", "--offline", "testing/fixture.jhp", "-o", exe])
+    let path = task.getenv(ctx, "PATH")
+    task.set_env(ctx, "PATH", format(ctx.mem, f"{ctx.tmp}:{path}"))
+    let d = desk.open(ctx, ["--no-motion"])
+    expect_equal(num(ready(d), "windows"), 0)
+    key(d, "Super+Return")
+    let first = active(d, "External client")
+    key(d, "Super+Space")
+    way.type_text(d.w, "new terminal")
+    key(d, "Return")
+    desk.until(d, "status", fn raw => num(json.decode(ctx.mem, raw), "windows") == 2)
+    expect(num(first, "id") != num(ready(d), "active"))
+    desk.close(d)
+}

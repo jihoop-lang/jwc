@@ -2,13 +2,13 @@
 
 [Korean](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
 
-A Wayland compositor for Linux written in Jihoop. Open it as a window on your desktop. Each app inside runs in its own process, with JWC handling its Wayland connection, input, layout and Vulkan composition.
+A Wayland compositor for Linux written in Jihoop. Run it in a window on your desktop. `jwc` handles input, layout and Vulkan composition. A separate `jwc-shell` process draws the desktop and window decorations with GUI. You can replace it while your applications keep running.
 
-![JWC with Terminal and Focus floating over a mountain sunset](docs/desktop.jpg)
+![JWC on a new session with the Ridge wallpaper](docs/desktop.jpg)
 
 ## Run it
 
-Use Jihoop 0.21.0, glibc, a Vulkan loader and driver, libxkbcommon and XKB keyboard data. Both a hardware Vulkan driver and Mesa Lavapipe work. Run these commands from the repository root.
+Use Jihoop 0.21.0, glibc, a Vulkan loader and driver, libxkbcommon and XKB keyboard data. Both a hardware Vulkan driver and Mesa Lavapipe work. The [lockfile](jihoop.lock) pins GUI 1.1.0 for the fonts, widgets and icons. Run these commands from the repository root.
 
 ```sh
 jihoop fetch --locked
@@ -16,17 +16,29 @@ jihoop build --offline -O3
 ./out/jwc --lang en
 ```
 
-The default backend uses the current Wayland session. It leaves the login session and physical display modes alone. Workspace 1 opens Terminal and Focus, workspace 2 has Notes, workspace 3 has Sketch and workspace 4 is empty. Click **Start shell** or press Enter in the welcome terminal to open a real shell.
+The default backend opens an empty desktop in the current Wayland session. It leaves the login session and physical display modes alone.
 
-1. Click **jwc** at the top left and search for `sketch`. The open canvas comes first.
-2. Draw something, then click the four squares at the top right. Drag the canvas to workspace 4 in the live overview.
-3. Return to workspace 1. Click **Floating** to cycle through master and grid layouts. Right-click the desktop to change the wallpaper for this workspace or turn off motion.
+1. Press **Super+Enter** to start [jterm](https://github.com/jihoop-lang/jterm) from PATH. To start another program, click **jwc** and type `>jem`, replacing `jem` with the executable name.
+2. Click the four squares at the top right. Drag a live window preview to another workspace, then choose that workspace.
+3. Click **Floating** to cycle through master and grid layouts. Right-click the desktop to choose a wallpaper for this workspace or turn off motion.
 
-![The live overview with four workspaces and their current client windows](docs/overview.jpg)
+![Live overview with Ridge, Beacon, Mesa and Signal](docs/overview.jpg)
+
+## Make it your own
+
+```sh
+./out/jwc --lang en --config examples/studio.jhp
+./out/jwc --shell examples/ribbon.jhp
+./out/jwc --no-shell -- jterm
+```
+
+The [Jihoop profile](examples/studio.jhp) selects an [inset ribbon](examples/ribbon.jhp) and a [window placement plugin](examples/rules.jhp). It binds **Super+E** to Jem, **Super+N** to jterm and **Super+F8** to Firefox. Adjust the example to match your installed programs. Edit the bar or title buttons and run `jwc ctl /path/to/control reload-shell` on a session started with `--control`. Your apps stay open. Use trusted sources because JWC executes the selected programs.
+
+The [standalone compositor](core/README.md) builds with just Canvas and jway. It needs no desktop artwork, fonts or GUI package. See [Shell and plugins](docs/shell.md) for the Jihoop API, a minimal layer client and the private `jwc-shell-v1` protocol.
 
 ## Controls
 
-**Super** is the Windows key. Substitute **Ctrl+Alt** or use the top bar and dock if the parent compositor intercepts your shortcut. Esc dismisses a panel or cancels a drag.
+**Super** is the Windows key. Substitute **Ctrl+Alt** or use the top bar if the parent compositor intercepts your shortcut. Esc dismisses a panel or cancels a drag.
 
 | Input | Action |
 | --- | --- |
@@ -43,11 +55,21 @@ The default backend uses the current Wayland session. It leaves the login sessio
 
 Drag the title bar to move, double-click it to maximize, or resize from an edge or corner. Hold Super and drag anywhere with the left or right button to move or resize. At screen edges, a preview shows where a floating window will snap. Drag a tile over another to swap them. Right-click a title bar to send a window to a different workspace while staying on this one.
 
-In the master layout, drag the divider to preview both widths. Release to apply the split or press Esc to cancel. Pin a timer and the other tiles fill the available space behind it. A fullscreen app covers the timer until you leave fullscreen.
+In the master layout, drag the divider to preview both widths. Release to apply the split or press Esc to cancel. Pin a window and the other tiles fill the available space behind it. A fullscreen app covers the pinned window until you leave fullscreen.
 
-Click a running app in the dock to focus or minimize it. Middle-click or Shift+click a built-in app for a new instance. Click the clock for a calendar.
+The top bar lists windows on the current workspace in the order they opened. Click a title to focus or restore it, or click the active title to minimize it. Click the clock for a calendar.
 
 ## Connect your own apps
+
+![A running JWC session with Jem and jterm launched as independent Wayland clients](docs/session.jpg)
+
+If you've built the neighboring Jem and jterm checkouts, try them in a single session without changing your installed programs.
+
+```sh
+PATH="$PWD/../jem/out:$PWD/../jterm/out:$PATH" ./out/jwc --config examples/studio.json
+```
+
+Use **Super+E** to open Jem and **Super+Enter** to open jterm alongside it. Or run one of these commands independently.
 
 ```sh
 ./out/jwc --check-config examples/studio.json
@@ -61,7 +83,7 @@ The third command expects Jem on PATH. The last command saves a composed frame w
 ## Scope
 
 - One output and one keyboard and pointer seat. The backends are nested Wayland, offscreen Vulkan and a dedicated DRM/KMS output. Direct output has been exercised on `vkms` in an isolated Linux VM. Physical monitors and VT switching have not been tested.
-- Notes and Sketch keep data in memory until their windows close. Clients can share text selections inside JWC. There is no automatic clipboard sync with the parent.
+- Clients can share text selections inside JWC. There is no automatic clipboard sync with the parent.
 - XWayland, display hotplug, touch and login session management are out of scope for this version. Use trusted programs and configuration. Child processes run with your user permissions.
 
-Code is licensed under [Apache-2.0](LICENSE). NanumGothic from [gui](https://github.com/jihoop-lang/gui) is bundled with its SIL Open Font License. See the [wallpaper originals and generation prompts](docs/artwork.md).
+Code is licensed under [Apache-2.0](LICENSE). IBM Plex Sans, IBM Plex Mono and NanumGothic from [gui](https://github.com/jihoop-lang/gui) ship with their SIL Open Font licenses. See [Artwork](docs/artwork.md) for the Jihoop print sources and earlier wallpapers.

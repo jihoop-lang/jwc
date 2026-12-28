@@ -1,0 +1,11 @@
+// Shared input modes. Desktop leaves keys with the focused Wayland client.
+// Overview lets the compositor present and drag live window trees.
+// Custom gives an independent shell modal focus without a built-in panel.
+pub type Panel = Desktop | Overview | Launcher | Settings | Shortcuts | Calendar | Power | WindowMenu | Custom
+
+pub fn panel_name(p: Panel) -> str {
+    match p {
+        Desktop => "desktop", Overview => "overview", Launcher => "launcher", Settings => "settings",
+        Shortcuts => "shortcuts", Calendar => "calendar", Power => "power", WindowMenu => "window", Custom => "custom"
+    }
+}

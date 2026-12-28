@@ -1,0 +1,220 @@
+// Bridge compositor policy to the one explicitly selected shell. Client
+// commits usually change only scene damage and never wake the shell.
+fn backgrounds(a: *App) -> i64 { if a.session.options.wallpaper.len == 0 { 4 } else { 5 } }
+
+// UI-only changes wait for the next commit. Window geometry can be
+// presented independently.
+fn refresh_shell(a: *App) {
+    if host.live(&a.shell) { a.shell.dirty = true }
+}
+
+fn invalidate(a: *App) {
+    a.full = true
+    refresh_shell(a)
+}
+
+fn clear_events(a: *App) {
+    a.events.count = 0
+    a.queued = 0
+    mem.reset_arena(a.queue)
+}
+
+// The first character typed in the overview opens search. More keys can
+// arrive before the shell confirms that transition. Their strings still
+// belong to the queue, but clicks on the old overview no longer apply.
+fn keep_typing(a: *App) {
+    let q = &a.events
+    let count = q.count
+    q.count = 0
+    for i in 0..count {
+        match q.list[i] {
+            act.Stroke(_, _) => {}
+            act.Preedit(_, _, _) => {}
+            act.Commit(_) => {}
+            _ => { continue }
+        }
+        q.list[q.count] = q.list[i]
+        q.count += 1
+    }
+    if q.count == 0 { clear_events(a) }
+}
+
+fn copy_input(a: *App, data: *u8, size: i64) -> str {
+    if data == null || size < 1 || size > 262144 || a.queued + size > 524288 { return "" }
+    a.queued += size
+    str(mem.substring(a.queue, data, size))
+}
+
+fn enqueue(a: *App, e: act.Input) {
+    if !host.live(&a.shell) { return }
+    let queue = &a.events
+    if queue.count > 0 {
+        match e {
+            act.Motion(_, _) => {
+                match queue.list[queue.count - 1] {
+                    act.Motion(_, _) => { queue.count -= 1 }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    if queue.count == queue.list.len {
+        // A stalled peer cannot grow the input queue or keep focus forever.
+        detach_shell(a)
+        return
+    }
+    queue.list[queue.count] = e
+    queue.count += 1
+    a.shell.dirty = true
+}
+
+fn describe(a: *App, s: *act.State) {
+    s.epoch = a.epoch
+    s.panel = a.panel
+    s.menu = a.menu
+    s.scale = a.win.scale
+    s.model = a.model
+    s.motion = a.motion
+    s.closing = a.closing
+    if a.until != 0 { s.toast = a.toast }
+    let b = &a.seat
+    s.seat = act.Pointer { x: b.x, y: b.y, inside: b.inside, focused: b.focused,
+        hover: b.hover, over_divider: b.over_divider }
+    let d = &a.drag
+    s.drag.busy = d.kind != Idle
+    s.drag.started = d.started
+    s.drag.dest = d.dest
+    if d.kind == Divide { s.drag.ratio = d.ratio }
+    if d.started {
+        if d.kind == Move && d.snap != desk.Free { s.drag.drop = desk.snapped(desk.work(&a.model), d.snap) }
+        else if d.kind == Swap && d.other != 0 {
+            let n = desk.find(&a.model, d.other)
+            if n != null { s.drag.drop = desk.area(&a.model, n) }
+        }
+    }
+    arrange_view(a, &s.view, 1000)
+    for i in 0..a.model.windows.len {
+        let id = a.model.windows[i].id
+        if id == 0 { continue }
+        let w = way.window(&a.server, id)
+        if w != null {
+            a.targets[i].source_w = w.width
+            a.targets[i].source_h = w.height
+            s.titles[i] = act.Window { title: str(w.title), app_id: str(w.app_id) }
+        }
+    }
+    let config = &a.session.config
+    for i in 0..desk.SPACES { s.names[i] = config.spaces[i].name }
+    s.count = config.count
+    for i in 0..s.count {
+        let e = &config.apps[i]
+        s.apps[i] = act.Program { name: e.name, keywords: e.keywords, space: e.space }
+    }
+    s.events = a.events
+}
+
+fn publish(a: *App) -> bool {
+    let h = &a.shell
+    if !host.live(h) || !h.dirty || h.waiting || h.ready { return true }
+    var s = zeroed(act.State)
+    describe(a, &s)
+    let ok = host.configure(h, &s)
+    clear_events(a)
+    ok
+}
+
+fn detach_shell(a: *App) {
+    host.close(&a.shell, &a.win)
+    panel(a, cli.Desktop)
+    clear_events(a)
+    a.areas.count = 0
+    a.seat.field = false
+    a.seat.over_button = 0
+    a.seat.hover = 0
+    cancel(a)
+    desk.reserve(&a.model, zeroed(desk.Insets))
+    a.moving = false
+    a.full = true
+    keyboard(a)
+    configure(a)
+}
+
+// A replacement gets its own connection and must submit a valid first
+// frame before it takes over. A compile error leaves the old shell usable.
+fn restart_shell(a: *App) -> bool {
+    let next = &a.replacement
+    if host.live(next) || !host.open(next, a.ctx, &a.session, false) { return false }
+    var state = zeroed(act.State)
+    describe(a, &state)
+    state.epoch += 1
+    state.panel = cli.Desktop
+    state.menu = zeroed(Menu)
+    state.events.count = 0
+    if host.configure(next, &state) { return true }
+    host.close(next, &a.win)
+    false
+}
+
+fn replacement(a: *App, now: i64) {
+    let next = &a.replacement
+    if !host.live(next) { return }
+    let rc = host.dispatch(next, now)
+    if rc == 0 { return }
+    if rc < 0 {
+        host.close(next, &a.win)
+        put(2, "jwc: replacement shell failed to start\n")
+        notify(a, "Shell reload failed")
+        return
+    }
+    panel(a, cli.Desktop)
+    cancel(a)
+    clear_events(a)
+    a.epoch += 1
+    a.areas.count = 0
+    a.seat.field = false
+    a.seat.over_button = 0
+    a.seat.hover = 0
+    host.close(&a.shell, &a.win)
+    a.shell = *next
+    *next = zeroed(host.Host)
+    // Reconcile changes that arrived while the new peer was preparing.
+    a.shell.frame.actions = 0
+    desk.reserve(&a.model, a.shell.frame.insets)
+    invalidate(a)
+    keyboard(a)
+    configure(a)
+}
+
+fn service_shell(a: *App, now: i64) -> bool {
+    replacement(a, now)
+    let h = &a.shell
+    if !host.live(h) { return true }
+    let rc = host.dispatch(h, now)
+    if rc < 0 {
+        let required = a.session.options.snapshot.len > 0 ||
+            (!a.started && (a.session.options.wallpaper.len > 0 || a.session.options.shell.len > 0))
+        put(2, "jwc: shell disconnected\n")
+        detach_shell(a)
+        return !required
+    }
+    if rc > 0 {
+        let f = &h.frame
+        if desk.reserve(&a.model, f.insets) {
+            cancel(a)
+            h.dirty = true
+        }
+        // Ignore late actions for a panel replaced by a shortcut or a
+        // window that has gone away. Only the host owns window policy.
+        if h.epoch == a.epoch {
+            for i in 0..f.actions { perform(a, f.requests[i]) }
+            if a.dismiss_after_input && a.events.count == 0 { panel(a, cli.Desktop) }
+        }
+        f.actions = 0
+        a.full = true
+        keyboard(a)
+        configure(a)
+    }
+    if !publish(a) { detach_shell(a) }
+    true
+}

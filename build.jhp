@@ -1,13 +1,35 @@
-import std.build { Context, capture, executable, run }
+import std.build { Context, capture, executable, run, stage }
 import std.text { trim }
 
-// Mirror the installed layout. Keep fonts and wallpapers next to bin/.
-pub fn build(ctx: *Context) {
+// Keep the compositor usable without any of the desktop resources.
+pub fn core(ctx: *Context) {
     executable(ctx, "src/main.jhp", "out/bin/jwc")
+    run(ctx, ["ln", "-sfnT", "bin/jwc", "out/jwc"])
+}
+
+fn shell_program(ctx: *Context, dir: str) {
+    executable(ctx, "src/shell/main.jhp", format(ctx.mem, f"{dir}/bin/jwc-shell"))
+}
+
+// Rebuild the UI independently and keep its resources next to bin/.
+pub fn shell(ctx: *Context) {
+    shell_program(ctx, "out")
     let gui = trim(capture(ctx, [ctx.compiler, "path", "gui"]))
     run(ctx, ["ln", "-sfnT", format(ctx.mem, f"{gui}/assets"), "out/assets"])
     run(ctx, ["ln", "-sfnT", "../assets", "out/wallpapers"])
-    run(ctx, ["ln", "-sfnT", "bin/jwc", "out/jwc"])
+}
+
+pub fn build(ctx: *Context) {
+    core(ctx)
+    shell(ctx)
+}
+
+// Jihoop stages one entry and the declared resources. Add the
+// independently linked shell to that tree for a complete installation.
+pub fn desktop(ctx: *Context) {
+    let dest: str = if ctx.args.len == 1 { ctx.args[0] } else { "out/desktop" }
+    stage(ctx, dest)
+    shell_program(ctx, dest)
 }
 
 // Build jwc and a private parent display from the locked jway revision.

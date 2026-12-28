@@ -1,0 +1,13 @@
+import std.package *
+
+// Standalone build and dependency check for the compositor.
+pub fn project() = Package {
+    name: "jwc",
+    version: "0.1.0",
+    entry: "main.jhp",
+}
+
+pub fn dependencies() = [
+    git("canvas", "https://github.com/jihoop-lang/canvas.git", tag("v0.1.0")),
+    git("jway", "https://github.com/jihoop-lang/jway.git", tag("v1.0.0")),
+]

@@ -1,0 +1,126 @@
+// The lantern house on a cut headland.
+import "ink.jhp" { WIDTH, abs, max, wash, profile, rough, render, mix }
+
+const PAPER = 0xf3e6cb
+const SKY = 0x90b3b6
+const SEA = 0x416f78
+const DEEP = 0x23495a
+const FOAM = 0xb2cac1
+const RED = 0xd4492b
+const INK = 0x172c38
+
+struct Coast {
+    distant: [WIDTH]i64, near: [WIDTH]i64, rock: [WIDTH]i64,
+    beach: [WIDTH]i64, shoal: [WIDTH]i64, cape: [WIDTH]i64
+}
+
+fn prepare(s: *Coast) {
+    for x in 0..WIDTH {
+        s.distant[x] = profile([[0, 682], [260, 713], [410, 677], [489, 714],
+                [580, 678], [654, 721], [785, 714], [1060, 823], [1185, 810],
+                [1489, 877], [2560, 872]], x) + rough(52, x) / 2
+        s.near[x] = profile([[0, 706], [208, 770], [291, 791], [539, 829],
+                [722, 836], [796, 851], [1010, 904], [2560, 930]], x) + rough(61, x) / 3
+        s.rock[x] = profile([[0, 1950], [1020, 1665], [1288, 1108], [1421, 1094],
+                [1467, 972], [1588, 912], [1646, 833], [1760, 810], [1870, 822],
+                [1982, 814], [2071, 817], [2355, 784], [2560, 839]], x) + rough(23, x) / 2
+        s.beach[x] = profile([[0, 1080], [1242, 1082], [1430, 1116], [1654, 1161],
+                [1711, 1180], [1950, 1194], [2268, 1190], [2560, 1240]], x) + rough(34, x) / 3
+        s.shoal[x] = profile([[0, 1006], [405, 1107], [809, 1317], [1094, 1276],
+                [1200, 1319], [1597, 1422], [1928, 1390], [2293, 1245], [2560, 1254]], x) + rough(87, x) / 2
+        s.cape[x] = profile([[0, 1892], [1140, 1700], [1550, 1485], [1678, 1462],
+                [1971, 1305], [2247, 1346], [2365, 1278], [2560, 1233]], x) + rough(91, x)
+    }
+}
+
+fn lantern(x: i64, y: i64) -> i64 {
+    let dx = x - 1852
+    let d = abs(dx)
+    if y < 256 || y >= 861 || dx < -144 || dx > 391 { return 0 }
+    // Finial, cupola, windows, gallery and railing.
+    if d <= 2 && y <= 334 { return INK }
+    if d * d + (y - 302) * (y - 302) < 95 { return INK }
+    if y >= 309 + d * 3 / 4 && y <= 352 { return INK }
+    if y >= 350 && y <= 358 && d <= 58 { return INK }
+    if y >= 358 && y < 416 && d <= 46 {
+        if d > 42 || abs(d - 16) <= 2 || y > 401 { return INK }
+        return if dx > 15 { SKY } else { PAPER }
+    }
+    if d <= 81 && y >= 379 && y <= 416 {
+        if y < 383 || y > 410 || (d + 1) % 16 < 3 { return INK }
+    }
+    if y >= 412 && y < 442 && d <= 82 - (y - 412) { return INK }
+    let radius = 54 + (y - 440) / 13
+    if y >= 438 && d <= radius {
+        if dx < -15 && dx > -32 && y > 558 && (y - 558) % 96 < 37 { return INK }
+        if y <= 526 || (y >= 631 && y < 726) { return if dx > 22 { 0xa03821 } else { RED } }
+        if dx > 22 { return if (x + y) % 7 < 2 { 0x768d8e } else { 0xadb5a8 } }
+        return PAPER
+    }
+    // Low keeper's cottage.
+    if dx >= 103 && dx < 350 && y >= 663 && y <= 827 {
+        if dx >= 274 && dx < 294 && y < 739 { return INK }
+        let top = 691 + max(0, abs(dx - 224) - 72)
+        if y < top { return 0 }
+        if y < 752 && dx < 201 && y > 695 + abs(dx - 154) { return PAPER }
+        if y < 752 { return INK }
+        if dx < 111 || dx > 338 { return 0 }
+        if y > 765 && y < 799 && ((dx > 123 && dx < 139) || (dx > 166 && dx < 182) ||
+            (dx > 224 && dx < 253) || (dx > 278 && dx < 306)) { return INK }
+        return if dx < 198 { PAPER } else { 0xadc0b6 }
+    }
+    0
+}
+
+fn cliff(x: i64, y: i64, edge: i64, f: i64) -> i64 {
+    if y < edge + 17 + wash(67, x, y, 17, 13) / 30 { return 0x7c8873 }
+    let u = x + y / 3 + wash(28, x, y, 32, 27) / 30
+    let line = wash(11, u, y, 31, 112) + wash(20, u, y, 110, 225) + f / 4
+    if line > 407 { return if (u + y) % 6 > 2 { SEA } else { 0x879996 } }
+    if line > 224 { return DEEP }
+    if line > 14 && u % 8 < 2 { return SEA }
+    INK
+}
+
+fn water(s: *Coast, x: i64, y: i64, f: i64) -> i64 {
+    let dy = y - 866
+    let edge = s.beach[x]
+    let reef = s.rock[x] < y + 28 && y - edge < 30
+    let swell = wash(7, x, y, 85, 29) / 35 + wash(31, x, y, 54, 16) / 66
+    let v = y + swell * dy / 520 + f / 400
+    let u = x * 550 / (dy + 205)
+    let z = (v - 840) * 1150 / (v - 303)
+    let wave = wash(10, u, z, 56, 4) + wash(55, x, v, 34, 3) / 2 + f / 7
+    if reef && wave > 40 || (abs(y - s.shoal[x] + swell) < 10 && wave > 100) { return PAPER }
+    if wave > 564 || wave > 156 + abs(x - 522) / 3 + dy { return PAPER }
+    if wave > 350 { return FOAM }
+    let base = mix(0x739698, 0x154054, (dy + f / 31) / 35, 14)
+    if wave > 197 { return SKY }
+    if wave < -240 { return DEEP }
+    if wave < -100 { return SEA }
+    base
+}
+
+fn gull(x: i64, y: i64, span: i64) -> bool {
+    let s = abs(x)
+    if s > span || abs(y) > span / 2 { return false }
+    let wing = span / 4 - ((s * 3 / 2 - span) * (s * 3 / 2 - span)) / (4 * span)
+    abs(y + wing - x / 12) <= 1 + (span - s) / 15
+}
+
+fn sample(s: *Coast, x: i64, y: i64, f: i64) -> i64 {
+    if y > s.cape[x] { return cliff(x, y, s.cape[x], f) }
+    if y >= s.rock[x] && y <= s.beach[x] { return cliff(x, y, s.rock[x], f) }
+    if y >= 866 { return water(s, x, y, f) }
+    let tower = lantern(x, y)
+    if tower != 0 { return tower }
+    if y >= s.near[x] { return 0x516d71 }
+    if y >= s.distant[x] { return 0x839994 }
+    if gull(x - 816, y - 524, 42) || gull(x - 1001, y - 429, 28) || gull(x - 1072, y - 472, 22) ||
+        gull(x - 683, y - 581, 28) { return INK }
+    let cloud = wash(0, x, y, 280, 100) + wash(36, x, y, 153, 53) / 3 + wash(42, x, y, 63, 14) / 3
+    let whiten = max(0, cloud - 262)
+    mix(SKY, PAPER, (y + whiten + f / 29) / 31, 28)
+}
+
+fn main() -> i64 { render(Coast, prepare, sample) }

@@ -1,9 +1,7 @@
 pub import "layout.jhp" as layout
 pub import "direct.jhp" as direct
-pub import "focus.jhp" as focus
-pub import "notes.jhp" as notes
 pub import "options.jhp" as options
 pub import "date.jhp" as date
 pub import "control.jhp" as control
-pub import "sketch.jhp" as sketch
 pub import "config.jhp" as config
+pub import "protocol.jhp" as protocol

@@ -20,7 +20,7 @@ import std.time { millis }
 
 pub type Request = Status | List | Spaces | Focus(i64) | Close(i64) | Hide(i64) | Pin(i64, bool) |
     Send(i64, i64) | Space(i64) | Layout(desk.Mode) |
-    Overview | Wallpaper(i64) | Quit
+    Overview | Wallpaper(i64) | ReloadShell | Quit
 
 const LIMIT = 96
 // Room for 32 windows with both metadata fields fully JSON-escaped.
@@ -37,6 +37,7 @@ fn parse(args: []str) -> Option(Request) {
         if name == "list" { return Some(List) }
         if name == "spaces" { return Some(Spaces) }
         if name == "overview" { return Some(Overview) }
+        if name == "reload-shell" { return Some(ReloadShell) }
         if name == "quit" { return Some(Quit) }
         return None
     }

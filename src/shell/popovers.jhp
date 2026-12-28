@@ -1,0 +1,140 @@
+fn wallpapers(a: *App, b: g.Rect) -> bool {
+    let draw = &a.paint
+    let x = b.x + PAD
+    let width = b.width - 2 * PAD
+    if !p.text(draw, tr(a, "Wallpaper"), g.rect(x, b.y + 54, width, 32), 13, true, palette.SECONDARY, p.Left) {
+        return false
+    }
+    let count = a.gallery.count
+    for i in 0..count {
+        let left = x + i * (width + 10) / count
+        let right = x + (i + 1) * (width + 10) / count - 10
+        let box = g.rect(left, b.y + 90, right - left, 99)
+        let picture = g.rect(left, box.y, box.width, 70)
+        let chosen = current(a).wallpaper == i
+        let ink = if chosen { a.style.accent } else if hot(a, box) { palette.TEXT } else { palette.SECONDARY }
+        if !art.picture(&a.win, a.gallery.items[i], picture, 1) ||
+            ((chosen || hot(a, box)) && !g.stroke(&a.win, p.expand(picture, 2), 2, 2.0, ink)) ||
+            !p.mono(draw, format(draw.temp, f"0{i+1}"), g.rect(left, box.y + 73, 18, 26), 12, false, palette.QUIET, p.Left) ||
+            !p.text(draw, tr(a, art.name(i)), g.rect(left + 22, box.y + 73, box.width - 22, 26), 13, chosen, ink, p.Left) ||
+            !zone(a, box, act.Command(proto.Wallpaper(i))) { return false }
+    }
+    true
+}
+
+fn settings(a: *App) -> bool {
+    let draw = &a.paint
+    let w = &a.win
+    let space = current(a)
+    let width = min(580, w.width - 28)
+    let b = g.rect((w.width - width) / 2, (w.height - 354) / 2, width, 354)
+    let x = b.x + PAD
+    let n = a.state.model.current + 1
+    let tag = if draw.ko { format(draw.temp, f"작업 공간 {n}") } else { format(draw.temp, f"Workspace {n}") }
+    if !heading(a, b, "Desktop settings") ||
+        !p.text(draw, tag, g.rect(b.x + width - 214, b.y, 156, HEADER), 13, false, palette.SECONDARY, p.Right) ||
+        !wallpapers(a, b) ||
+        !p.text(draw, tr(a, "Window layout"), g.rect(x, b.y + 196, 200, 30), 13, true, palette.SECONDARY, p.Left) { return false }
+    let step = width - PAD * 2 + 8
+    for i, mode in [desk.Float, desk.Stack, desk.Grid] {
+        let box = g.rect(x + i * step / 3, b.y + 231, (i + 1) * step / 3 - i * step / 3 - 8, 38)
+        let selected = space.mode == mode
+        let ink = if selected { a.style.accent } else { palette.TEXT }
+        let bg = if hot(a, box) { palette.HOVER } else { palette.CONTROL }
+        let label = tr(a, desk.name(mode))
+        let label_width = p.width(draw, label, 14, selected)
+        let icon = g.rect(box.x + (box.width - 24 - label_width) / 2, box.y, 16, 38)
+        if !g.rounded(w, box, 2, bg) ||
+            (selected && !g.stroke(w, box, 2, 1.0, ink)) ||
+            !marks.draw(w, marks.Layout(mode), icon, ink) ||
+            !p.text(draw, label, g.rect(icon.x + 24, box.y, label_width, 38), 14, selected, ink, p.Left) ||
+            !zone(a, box, act.Command(proto.Layout(mode))) { return false }
+    }
+    let y = b.y + b.height - 50
+    let ratio = format(draw.temp, f"{space.ratio/10}%")
+    if !rule(a, b, b.height - 70) ||
+        !p.text(draw, tr(a, "Master width"), g.rect(x, y, 108, 30), 14, false, palette.TEXT, p.Left) ||
+        !chrome_button(a, g.rect(x + 108, y, 30, 30), icons.Minus, act.Command(proto.Ratio(-50))) ||
+        !p.mono(draw, ratio, g.rect(x + 138, y, 48, 30), 14, true, palette.TEXT, p.Center) ||
+        !chrome_button(a, g.rect(x + 186, y, 30, 30), icons.Add, act.Command(proto.Ratio(50))) { return false }
+    let toggle = g.rect(b.x + b.width - PAD - 18, y + 6, 18, 18)
+    let hit = g.rect(toggle.x - 120, y, 138, 30)
+    let on = a.state.motion
+    return p.text(draw, tr(a, "Animations"), g.rect(hit.x, y, 109, 30), 14, false, palette.TEXT, p.Right) &&
+        g.rounded(w, toggle, 2, if on { a.style.accent } else { palette.CONTROL }) &&
+        (!on || icons.draw(w, icons.Check, toggle, palette.ON_ACCENT)) &&
+        ((on && !hot(a, hit)) || g.stroke(w, toggle, 2, 1.0, if hot(a, hit) { palette.TEXT } else { palette.QUIET })) &&
+        zone(a, hit, act.Command(proto.ToggleMotion))
+}
+
+fn calendar(a: *App) -> bool {
+    let draw = &a.paint
+    let w = &a.win
+    let b = g.rect(w.width - 318, BAR + 6, 308, 324)
+    let month = date.page(a.date, a.current_month)
+    let title = if draw.ko { format(draw.temp, f"{month.year}년 {month.month+1}월") }
+    else { format(draw.temp, f"{date.month(month.month)} {month.year}") }
+    if !popover(a, b) || !rule(a, b, HEADER) ||
+        !p.text(draw, title, g.rect(b.x + PAD, b.y, 200, HEADER), 16, true, palette.TEXT, p.Left) ||
+        !chrome_button(a, g.rect(b.x + 228, b.y + 9, 30, 30), icons.Left, act.Month(-1)) ||
+        !chrome_button(a, g.rect(b.x + 262, b.y + 9, 30, 30), icons.Right, act.Month(1)) { return false }
+    for i in 0..7 {
+        let r = g.rect(b.x + 14 + i * 40, b.y + 55, 40, 28)
+        if !p.text(draw, date.day_label(i, draw.ko), r, 12, false, palette.QUIET, p.Center) { return false }
+    }
+    for i in 0..date.days(month.year, month.month) {
+        let pos = month.weekday + i
+        let x = b.x + 14 + pos % 7 * 40
+        let y = b.y + 86 + pos / 7 * 30
+        let today = a.current_month == 0 && i + 1 == a.date.day
+        let weekend = pos % 7 == 0 || pos % 7 == 6
+        let ink = if today { palette.ON_ACCENT } else if weekend { palette.SECONDARY } else { palette.TEXT }
+        if today && !g.rounded(w, g.rect(x + 5, y, 30, 28), 2, a.style.accent) { return false }
+        if !p.mono(draw, format(draw.temp, f"{i+1}"), g.rect(x, y, 40, 28), 13, today, ink, p.Center) { return false }
+    }
+    option(a, g.rect(b.x + PAD, b.y + 276, b.width - 2 * PAD, 32), false, "Today", act.Month(0))
+}
+
+fn shortcuts(a: *App) -> bool {
+    let draw = &a.paint
+    let w = &a.win
+    let width = min(650, w.width - 30)
+    let height = min(446, w.height - 24)
+    let b = g.rect((w.width - width) / 2, (w.height - height) / 2, width, height)
+    if !heading(a, b, "Keyboard shortcuts") { return false }
+    let keys = ["Space", "Enter", "Tab", "1 – 4", "Shift + 1 – 4", "T", "[   /   ]", "D", "W", "P",
+        "←   /   →", "↑   /   ↓", "M", "F", "-", "Q", ",", "/", "Shift + Q"]
+    let names = ["Launcher", "New terminal", "Workspaces", "Switch workspace", "Send and follow", "Cycle layout", "Master width", "Show desktop", "Window actions", "Keep above",
+        "Snap left or right", "Maximize or restore", "Toggle maximize", "Fullscreen", "Minimize", "Close window", "Desktop settings", "Keyboard shortcuts", "End session"]
+    let hint = if draw.ko { "Super 또는 Ctrl + Alt를 누른 채 아래 키를 누르세요." }
+    else { "Hold Super or Ctrl + Alt with these keys." }
+    if !p.text(draw, hint, g.rect(b.x + PAD, b.y + 53, width - 2 * PAD, 30), 14, false, palette.SECONDARY, p.Left) { return false }
+    let rows = (names.len + 1) / 2
+    let dy = (height - 142) / rows
+    let col = width / 2
+    if !g.fill(w, g.rect(b.x + col, b.y + 92, 1, dy * rows), palette.RULE) { return false }
+    for i, label in names {
+        let x = b.x + PAD + i / rows * col
+        let y = b.y + 92 + (i % rows) * dy
+        if !p.text(draw, tr(a, str(label)), g.rect(x, y, col - 148, dy), 14, false, palette.TEXT, p.Left) ||
+            !p.mono(draw, str(keys[i]), g.rect(x + col - 142, y, 106, dy), 13, true, palette.SECONDARY, p.Right) { return false }
+    }
+    let line = g.rect(b.x + PAD, b.y + height - 42, width - 2 * PAD, 42)
+    let footer = if draw.ko { "Alt + Tab   창 전환      Super + 드래그   이동      Super + 우클릭 드래그   크기 조절" }
+    else { "Alt + Tab   Cycle windows      Super + drag   Move      Super + right-drag   Resize" }
+    rule(a, b, height - 42) && p.text(draw, footer, line, 13, false, palette.SECONDARY, p.Left)
+}
+
+fn power(a: *App) -> bool {
+    let w = &a.win
+    let b = g.rect((w.width - 404) / 2, (w.height - 158) / 2, 404, 158)
+    let title = if a.paint.ko { if a.state.closing { "남은 앱의 연결을 끊을까요?" } else { "세션을 종료할까요?" } }
+    else if a.state.closing { "Disconnect remaining apps?" } else { "End this session?" }
+    let message = if a.paint.ko { if a.state.closing { "열려 있는 창의 연결이 끊깁니다." } else { "이 jwc 세션의 창을 모두 닫습니다." } }
+    else if a.state.closing { "This will disconnect the remaining windows." } else { "All windows in this jwc session will close." }
+    let cta = if a.state.closing { "Disconnect" } else { "End session" }
+    heading(a, b, title) &&
+        p.text(&a.paint, message, g.rect(b.x + PAD, b.y + 60, b.width - 2 * PAD, 30), 14, false, palette.TEXT, p.Left) &&
+        option(a, g.rect(b.x + 152, b.y + 106, 98, 34), false, "Cancel", act.Show(cli.Desktop)) &&
+        option(a, g.rect(b.x + 258, b.y + 106, 128, 34), true, cta, act.Command(proto.EndSession))
+}

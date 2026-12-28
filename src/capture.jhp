@@ -1,0 +1,38 @@
+// The compositor has only a Canvas output. Write its top-down BGRA rows
+// directly and atomically rename the finished snapshot, without a codec.
+import canvas as g
+import std.io { write_all }
+import std.string { to_c }
+import std.task { Context }
+import libjihoop.linux as os
+
+// The two-byte signature is followed by a 12-byte file header and a
+// 40-byte BITMAPINFOHEADER. Linux targets here use little-endian fields.
+struct Header {
+    length: i32, reserved: i32, offset: i32, info: i32, width: i32, height: i32
+    planes: u16, depth: u16, compression: i32, pixels: i32, resolution: [2]i32
+    palette: i32, important: i32
+}
+
+pub fn capture(ctx: *Context, w: *g.Window, path: str) -> bool {
+    let pixels = g.read_pixels(w)
+    if pixels == null { return false }
+    let tmp = to_c(ctx.mem, format(ctx.mem, f"{path}.tmp-{os.os_id()}"))
+    let fd = os.os_create_private(tmp)
+    if fd < 0 { return false }
+    let size = w.pixels_w * w.pixels_h * 4
+    var header = zeroed(Header)
+    header.offset = (2 + size_of(Header)) as i32
+    header.length = (54 + size) as i32
+    header.info = 40
+    header.width = w.pixels_w as i32
+    header.height = (-w.pixels_h) as i32
+    header.planes = 1
+    header.depth = 32
+    header.pixels = size as i32
+    let ok = write_all(fd, "BM", 2) && write_all(fd, (&header) as *u8, size_of(Header)) &&
+        write_all(fd, pixels, size)
+    if os.os_close(fd) == 0 && ok && os.os_rename(tmp, to_c(ctx.mem, path)) == 0 { return true }
+    os.os_unlink(tmp)
+    false
+}

@@ -1,0 +1,71 @@
+// An inset, paper-colored ribbon with named workspaces and light frames.
+// The default shell still supplies the launcher, overview and settings.
+import gui as g
+import gui.design as d
+import gui.icons as icons
+import "../src/shell/desktop.jhp" as ui
+import "../src/shell/actions.jhp" { caption }
+import "../src/protocol.jhp" as jwc
+import "../src/layout.jhp" as layout
+import "../src/paint.jhp" as paint
+import "../src/date.jhp" as clock
+
+fn margins(width: i64, height: i64) -> jwc.Insets {
+    jwc.Insets { left: 12, top: 52, right: 12, bottom: 12, title: 32 }
+}
+
+fn tab(a: *ui.App, box: g.Rect, name: str, selected: bool, action: jwc.Request) -> bool {
+    let hover = ui.hovered(a, box)
+    let bg = if selected { d.CANVAS } else if hover { d.SECONDARY } else { d.TEXT }
+    return g.rounded(&a.win, box, 2, bg) &&
+        paint.text(&a.paint, name, paint.expand(box, -3), 13, true, if selected { d.TEXT } else { d.CANVAS }, paint.Center) &&
+        ui.button(a, 0, box, action)
+}
+
+fn ribbon(a: *ui.App) -> bool {
+    let width = a.win.width
+    let model = &a.state.model
+    let step = if width < 820 { 44 } else { 84 }
+    if !g.rounded(&a.win, g.rect(12, 7, width - 24, 36), 3, d.TEXT) ||
+        !tab(a, g.rect(16, 11, 56, 28), "Open", false, jwc.Show(jwc.Launcher)) { return false }
+    for i in 0..layout.SPACES {
+        let name = a.state.names[i]
+        let label = if step < 84 || name.len == 0 { format(a.paint.temp, f"0{i+1}") } else { name }
+        let box = g.rect(80 + i * step, 11, step - 3, 28)
+        if !tab(a, box, label, model.current == i, jwc.Space(i)) { return false }
+    }
+    let date = clock.label(a.paint.temp, clock.local(), true, false)
+    let mode = layout.name(model.spaces[model.current].mode)
+    let toggle = jwc.Layout(layout.next(model.spaces[model.current].mode))
+    return tab(a, g.rect(width - 284, 11, 84, 28), mode, false, toggle) &&
+        tab(a, g.rect(width - 196, 11, 92, 28), "Overview", false, jwc.Show(jwc.Overview)) &&
+        tab(a, g.rect(width - 100, 11, 84, 28), date, false, jwc.Show(jwc.Calendar))
+}
+
+fn decoration(a: *ui.App, item: *jwc.Item, origin: g.Rect) -> bool {
+    let r = item.frame
+    let height = item.content.y - r.y
+    let active = layout.active(&a.state.model) == item.id
+    let paper = if active { d.TEXT } else { d.SECONDARY }
+    if !g.rounded(&a.win, r, item.radius, paper) ||
+        !paint.outline(&a.win, paint.expand(r, 1), item.radius + 1, d.CANVAS, 0.6f32) { return false }
+    if height < 16 || r.width < 58 { return true }
+    let title = caption(jwc.find(a.state, item.id))
+    if !paint.text(&a.paint, title, g.rect(r.x + 13, r.y, r.width - 53, height),
+        13, true, d.CANVAS, paint.Left) { return false }
+    if item.preview { return true }
+    let button = g.rect(r.width - 30, 4, 24, 24)
+    let hover = ui.hovered(a, g.rect(origin.x + button.x, origin.y + button.y, 24, 24))
+    let icon = g.rect(r.x + button.x, r.y + button.y, 24, 24)
+    return (!hover || g.rounded(&a.win, icon, 2, d.CANVAS)) &&
+        icons.draw(&a.win, icons.Close, icon, if hover { d.TEXT } else { d.CANVAS }) &&
+        ui.button(a, item.id, button, jwc.Close(item.id))
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var style = ui.defaults()
+    style.insets = margins
+    style.bar = ribbon
+    style.decoration = decoration
+    ui.run(argc, argv, style)
+}

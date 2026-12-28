@@ -1,6 +1,7 @@
 // The outer server belongs to this test. Only its jwc window receives input.
 // Observe the inner display through the public control client and real pixels.
 import jway.automation as way
+import "../src/profile.jhp" as jwc
 import std.arena as mem
 import std.json
 import std.task as task
@@ -16,8 +17,13 @@ pub struct Desktop {
 pub fn binary(ctx: *task.Context) -> str { format(ctx.mem, f"{ctx.root}/out/jwc") }
 
 pub fn open(ctx: *task.Context, extra: []str) -> *Desktop {
+    with_terminal_child(ctx, extra, "/bin/false")
+}
+
+// Choose the child of a terminal independently of the compositor's UI shell.
+pub fn with_terminal_child(ctx: *task.Context, extra: []str, terminal_child: str) -> *Desktop {
     task.set_env(ctx, "HOME", ctx.tmp)
-    task.set_env(ctx, "SHELL", "/bin/false")
+    task.set_env(ctx, "SHELL", terminal_child)
     task.set_env(ctx, "JWC_LANG", "en")
     task.unset_env(ctx, "JTERM_FONT")
     let d = mem.alloc_one(Desktop, ctx.mem)
@@ -115,15 +121,83 @@ pub fn key(d: *Desktop, chord: str) {
     way.sync(d.w)
 }
 
-pub fn demo(ctx: *task.Context) -> *Desktop {
-    let d = open(ctx, ["--demo", "--no-motion"])
-    until(d, "list", fn raw => {
-            let term = find(d, raw, "Terminal")
-            let focus = find(d, raw, "Focus")
-            term != null && focus != null && find(d, raw, "Notes") != null &&
-                find(d, raw, "Sketch") != null && json.enabled(term, "active") &&
-                coord(term, "size", 0) == coord(term, "frame", 2) &&
-                coord(focus, "size", 1) == coord(focus, "frame", 3) - 36
-        })
+// Build a real Wayland client only for tests that need one. A space in
+// the path also exercises argument boundaries in profiles and commands.
+pub fn fixture(ctx: *task.Context) -> str {
+    let exe = format(ctx.mem, f"{ctx.tmp}/client window")
+    task.jihoop(ctx, ["build", "--offline", "testing/fixture.jhp", "-o", exe])
+    exe
+}
+
+fn write_profile(ctx: *task.Context, p: jwc.Profile) -> str {
+    let path = format(ctx.mem, f"{ctx.tmp}/test profile.json")
+    task.write(ctx, path, jwc.encode(ctx.mem, p))
+    path
+}
+
+pub fn profile(ctx: *task.Context) -> str {
+    let exe = fixture(ctx)
+    var studio = jwc.workspace("Studio", jwc.Stack)
+    studio.master = 62
+    var alpha = jwc.app("Alpha", [exe, "Alpha"])
+    alpha.space = 1
+    alpha.autostart = true
+    var beta = jwc.app("Beta", [exe, "Beta", "324", "340"])
+    beta.space = 2
+    beta.autostart = true
+    var gamma = jwc.app("Gamma", [exe, "Gamma"])
+    gamma.keywords = "관측소"
+    gamma.space = 4
+    write_profile(ctx, jwc.profile([studio, jwc.workspace("Files", jwc.Float),
+                jwc.workspace("Research", jwc.Grid), jwc.workspace("Other", jwc.Float)], [alpha, beta, gamma]))
+}
+
+pub fn ribbon(ctx: *task.Context) -> str {
+    let exe = fixture(ctx)
+    var alpha = jwc.app("Alpha", [exe, "Alpha"])
+    alpha.space = 1
+    alpha.key = "s"
+    alpha.autostart = true
+    var beta = jwc.app("Beta", [exe, "Beta"])
+    beta.key = "n"
+    beta.space = 2
+    var player = jwc.app("Player", [exe, "Picture-in-Picture"])
+    player.key = "F8"
+    var setup = jwc.profile([jwc.workspace("Studio", jwc.Stack), jwc.workspace("Files", jwc.Float)],
+        [alpha, beta, player])
+    setup.shell = "examples/ribbon.jhp"
+    setup.plugin = "examples/rules.jhp"
+    write_profile(ctx, setup)
+}
+
+pub fn quartet(ctx: *task.Context) -> str {
+    let exe = fixture(ctx)
+    var apps = zeroed([4]jwc.Entry)
+    var args = zeroed([4][2]str)
+    for i, name in ["Alpha", "Beta", "Gamma", "Delta"] {
+        args[i] = [exe, str(name)]
+        apps[i] = jwc.app(str(name), args[i][..])
+        apps[i].space = i + 1
+        apps[i].autostart = true
+    }
+    write_profile(ctx, jwc.profile(zeroed([]jwc.Workspace), apps[..]))
+}
+
+// Map in a fixed order, independently of process scheduling, then return
+// focus to the first client without changing its tiling position.
+pub fn pair(ctx: *task.Context) -> *Desktop {
+    let exe = fixture(ctx)
+    var alpha = jwc.app("Alpha", [exe, "Alpha"])
+    alpha.autostart = true
+    var beta = jwc.app("Beta", [exe, "Beta", "324", "340"])
+    beta.key = "F8"
+    let path = write_profile(ctx, jwc.profile(zeroed([]jwc.Workspace), [alpha, beta]))
+    let d = open(ctx, ["--config", path, "--no-motion"])
+    let id = num(active(d, "Alpha"), "id")
+    key(d, "Super+F8")
+    active(d, "Beta")
+    ctl(d, ["focus", format(ctx.mem, f"{id}")])
+    active(d, "Alpha")
+    until(d, "status", fn raw => !json.enabled(json.decode(ctx.mem, raw), "shell_pending"))
     d
 }

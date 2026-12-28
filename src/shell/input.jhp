@@ -1,0 +1,216 @@
+// A press can reference the previous map while a newer commit is in
+// flight. Keep both alive through the construction of the next reply.
+fn target(a: *App, owner: i64, box: g.Rect, action: act.Action) -> bool {
+    if a.behind_panel { return true }
+    let z = a.zones
+    let capture = match action { act.Search => true, _ => false }
+    if z.count >= z.list.len || !proto.area(&a.connection.frame, box, owner, z.count + 1, capture) { return false }
+    z.list[z.count] = Zone { box, owner, action, selected: act.Ignore }
+    z.count += 1
+    true
+}
+
+fn zone(a: *App, box: g.Rect, action: act.Action) -> bool { target(a, 0, box, action) }
+
+fn send(a: *App, req: proto.Request) {
+    // Later strokes in this batch can change the edit buffer before
+    // commit. Snapshot a literal executable name at activation time.
+    let command = match req {
+        proto.Execute(name) => proto.Execute(str(to_c(a.paint.temp, name)))
+        _ => req
+    }
+    if !proto.request(&a.connection.frame, command) { a.failed = true }
+}
+
+fn reset(a: *App, next: cli.Panel) {
+    if a.panel == cli.Launcher {
+        ui.retire(a.search)
+        // Replies for this focus epoch are discarded by the host.
+        ui.late_input(a.search, g.Clipboard(null, 0))
+        ui.set_value(a.search, "")
+    }
+    a.panel = next
+    a.selection = if next == cli.Overview { a.state.model.current } else { 0 }
+    a.first_row = 0
+    a.current_month = 0
+}
+
+fn panel(a: *App, next: cli.Panel) {
+    if next == a.panel { return }
+    reset(a, next)
+    send(a, proto.Show(next))
+}
+
+fn results(a: *App, r: *act.Result) {
+    r.ko = a.paint.ko
+    act.results(a.paint.temp, r, a.state, ui.value(a.search))
+    a.selection = act.selected(a.selection, r.count, 0)
+}
+
+fn edit(a: *App, e: g.Event) {
+    let f = a.search
+    match ui.edit(f, null, e) {
+        ui.Changed => { a.selection = 0; a.first_row = 0 }
+        ui.PasteUnavailable => {
+            // Offscreen fields have no connection to the parent seat.
+            // Only an explicit copy, cut or paste gesture requests access.
+            match e {
+                g.Stroke(code, mods) => {
+                    if code == ('v' as i64) || code == ('V' as i64) || code == g.INSERT {
+                        f.paste = true
+                        f.discard = false
+                        send(a, proto.Paste)
+                    } else if f.cursor != f.anchor {
+                        let start = min(f.cursor, f.anchor)
+                        let end = max(f.cursor, f.anchor)
+                        let value = mem.substring(a.paint.temp, f.input.data + start, end - start)
+                        send(a, proto.Copy(str(value)))
+                        if code == ('x' as i64) || code == ('X' as i64) { edit(a, g.Stroke(g.DELETE, 0)) }
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+fn activate(a: *App, action: act.Action) {
+    match action {
+        act.Run(name) => { send(a, proto.Execute(name)) }
+        _ => { panel(a, cli.Desktop); perform(a, action) }
+    }
+}
+
+fn select_entry(a: *App, i: i64) {
+    var r = zeroed(act.Result)
+    results(a, &r)
+    if i >= 0 && i < r.count { activate(a, r.items[i].action) }
+}
+
+fn perform(a: *App, action: act.Action) {
+    match action {
+        act.Ignore => {}
+        act.Show(next) => { panel(a, if next == a.panel { cli.Desktop } else { next }) }
+        act.Command(req) => { send(a, req) }
+        act.Month(delta) => {
+            a.current_month = if delta == 0 { 0 } else { limit(a.current_month + delta, -1200, 1200) }
+        }
+        act.Select(i) => {
+            if a.panel == cli.WindowMenu { menu_choice(a, i) }
+            else if a.panel == cli.Launcher { select_entry(a, i) }
+        }
+        act.Search => {}
+        act.Run(_) => {}
+    }
+}
+
+fn stroke(a: *App, code: i64, mods: i64) {
+    let back = code == g.UP || code == g.LEFT || code == g.BACK_TAB || (code == 9 && (mods & g.SHIFT) != 0)
+    let step = if back { -1 } else { 1 }
+    if a.panel == cli.Overview {
+        if code == 13 { send(a, proto.Space(a.selection)); return }
+        if code >= 49 && code < 49 + desk.SPACES { send(a, proto.Space(code - 49)); return }
+        if code == g.UP || code == g.DOWN { a.selection = (a.selection + 2) % desk.SPACES }
+        else if code == 9 || code == g.LEFT || code == g.RIGHT || code == g.BACK_TAB {
+            a.selection = (a.selection + desk.SPACES + step) % desk.SPACES
+        } else if code >= 32 && code < 0x110000 {
+            panel(a, cli.Launcher)
+            edit(a, g.Stroke(code, mods))
+        }
+    } else if a.panel == cli.Launcher {
+        if code == 13 { select_entry(a, a.selection); return }
+        if code == 9 || code == g.UP || code == g.DOWN || code == g.BACK_TAB {
+            var r = zeroed(act.Result)
+            results(a, &r)
+            a.selection = act.selected(a.selection, r.count, step)
+        } else { edit(a, g.Stroke(code, mods)) }
+    } else if a.panel == cli.WindowMenu {
+        if code == 13 || code == 32 { menu_choice(a, a.selection); return }
+        if code >= 49 && code < 49 + desk.SPACES { menu_choice(a, MENU_ROWS + code - 49); return }
+        if code == 9 || code == g.BACK_TAB || code == g.UP || code == g.DOWN || code == g.LEFT || code == g.RIGHT {
+            a.selection = act.selected(a.selection, MENU_ROWS + desk.SPACES, step)
+        }
+    } else if a.panel == cli.Calendar {
+        if code == g.LEFT || code == g.RIGHT { perform(a, act.Month(step)) }
+        if code == g.HOME { perform(a, act.Month(0)) }
+    } else if a.panel == cli.Settings {
+        if code >= 49 && code < 49 + a.gallery.count { send(a, proto.Wallpaper(code - 49)) }
+        if code == '[' as i64 { send(a, proto.Ratio(-50)) }
+        if code == ']' as i64 { send(a, proto.Ratio(50)) }
+        if code == 32 { send(a, proto.ToggleMotion) }
+        if code == 9 || code == g.BACK_TAB {
+            // Several presses may share one configure.
+            let space = current(a)
+            space.mode = desk.next(space.mode)
+            if back { space.mode = desk.next(space.mode) }
+            send(a, proto.Layout(space.mode))
+        }
+    } else if a.panel == cli.Power && code == 13 { send(a, proto.EndSession) }
+}
+
+fn press(a: *App, serial: i64, token: i64, button: i64, x: i64, y: i64) {
+    if serial < 1 { return }
+    let map = &a.history[serial % a.history.len]
+    if map.serial != serial || token <= 0 || token > map.count { return }
+    let entry = &map.list[token - 1]
+    match entry.action {
+        act.Search => { if button == 0x110 { edit(a, g.Click(x, y)) }; return }
+        act.Select(_) => {
+            if button == 0x110 && a.panel == cli.Launcher { activate(a, entry.selected); return }
+        }
+        _ => {}
+    }
+    if button == 0x110 { perform(a, entry.action) }
+}
+
+fn input(a: *App) {
+    let s = a.state
+    let b = &s.seat
+    let same = s.epoch == a.epoch
+    if !same {
+        if s.panel != a.panel || a.epoch == 0 || s.epoch > a.epoch + 1 { reset(a, s.panel) }
+        a.epoch = s.epoch
+    }
+    if a.focused != b.focused { edit(a, g.Focus(b.focused)); a.focused = b.focused }
+    if same && b.inside && (a.x != b.x || a.y != b.y) && a.zones != null {
+        for i in 0..a.zones.count {
+            let z = &a.zones.list[i]
+            if z.owner == 0 && hot(a, z.box) {
+                match z.action { act.Select(index) => { a.selection = index }, _ => {} }
+            }
+        }
+    }
+    a.x = b.x
+    a.y = b.y
+    for event in s.events.list[..s.events.count] {
+        match event {
+            proto.Stroke(code, mods) => { stroke(a, code, mods) }
+            proto.Highlight(i) => { if a.panel == cli.Overview { a.selection = i } }
+            proto.Press(serial, token, btn, x, y, _) => { press(a, serial, token, btn, x, y) }
+            proto.Motion(x, y) => { edit(a, g.Motion(x, y)) }
+            proto.Release(x, y) => { edit(a, g.Release(x, y)) }
+            proto.Wheel(step) => {
+                if a.panel == cli.Calendar { perform(a, act.Month(step)) }
+                else if a.panel == cli.Launcher || a.panel == cli.WindowMenu {
+                    stroke(a, if step > 0 { g.DOWN } else { g.UP }, 0)
+                }
+            }
+            proto.Commit(text) => {
+                if a.panel == cli.Overview && text.len > 0 { panel(a, cli.Launcher) }
+                if a.panel == cli.Launcher { edit(a, g.Commit(to_c(a.paint.temp, text), text.len)) }
+            }
+            proto.Preedit(text, first, last) => {
+                if a.panel == cli.Overview && text.len > 0 { panel(a, cli.Launcher) }
+                if a.panel == cli.Launcher { edit(a, g.Preedit(to_c(a.paint.temp, text), text.len, first, last)) }
+            }
+            proto.Clipboard(text) => {
+                if a.panel == cli.Launcher { edit(a, g.Clipboard(to_c(a.paint.temp, text), text.len)) }
+            }
+        }
+    }
+    a.zones = &a.history[s.serial % a.history.len]
+    mem.reset_arena(a.zones.arena)
+    a.zones.count = 0
+    a.zones.serial = s.serial
+}

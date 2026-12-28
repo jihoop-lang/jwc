@@ -1,5 +1,7 @@
 import "../src/options.jhp" as cli
 import "../src/layout.jhp" as desk
+import "../project.jhp" { project }
+import std.task { Context, capture }
 import std.testing { expect, expect_equal }
 
 fn invalid(args: []str) -> bool {
@@ -7,19 +9,26 @@ fn invalid(args: []str) -> bool {
     !cli.parse(&o, args)
 }
 
-// Keep real command arguments intact and select demo clients only when requested or implicit.
+// The shared compositor reports the desktop package version without opening a display.
+pub fn test_version(ctx: *Context) {
+    let pkg = project()
+    let result = capture(ctx, [ctx.compiler, "run", "--offline", "--", "--version"])
+    expect_equal(result, format(ctx.mem, f"{pkg.name} {pkg.version}\n"))
+}
+
+// Preserve literal arguments and leave startup empty without an explicit command or profile.
 pub fn test_command() {
     var a = zeroed(cli.Options)
-    expect(cli.parse(&a, zeroed([]str)) && a.demo && a.width == 1280 && a.height == 800)
+    expect(cli.parse(&a, zeroed([]str)) && a.command.len == 0 && a.width == 1280 && a.height == 800)
     var b = zeroed(cli.Options)
     expect(cli.parse(&b, ["--socket", "/tmp/an actual path", "--", "app", "a b", "", "--size"]))
-    expect(!b.demo && b.command.len == 4 && b.command[1] == "a b")
+    expect(b.command.len == 4 && b.command[1] == "a b")
     expect_equal(b.command[2], "")
     expect_equal(b.command[3], "--size")
     var c = zeroed(cli.Options)
-    expect(cli.parse(&c, ["--layout", "master", "--workspace", "4", "--snapshot", "demo.bmp", "--overview"]))
+    expect(cli.parse(&c, ["--layout", "master", "--workspace", "4", "--snapshot", "desktop.bmp", "--overview"]))
     expect(c.mode == desk.Stack && c.space == 3 && c.panel == cli.Overview)
-    expect(c.backend == cli.Headless && c.demo && c.no_motion)
+    expect(c.backend == cli.Headless && c.command.len == 0 && c.no_motion)
 }
 
 // Reject invalid dimensions, ambiguous actions and conflicting socket paths before launch.
@@ -29,7 +38,7 @@ pub fn test_invalid() {
     expect(invalid(["--size", "8193", "400"]))
     expect(invalid(["--size", "640", "9999999999999999999999999999999999999999"]))
     expect(invalid(["--workspace", "0"]) && invalid(["--workspace", "5"]))
-    expect(invalid(["--demo", "--empty"]) && invalid(["--empty", "--", "test"]))
+    expect(invalid(["--empty", "--empty"]) && invalid(["--empty", "--", "test"]))
     expect(invalid(["--layout", "portrait"]) && invalid(["--overview", "--launcher"]))
     expect(invalid(["--"]) && invalid(["--", ""]) && invalid(["--bogus"]))
     expect(invalid(["--socket", "relative"]) && invalid(["--control", "relative"]))
@@ -47,7 +56,7 @@ pub fn test_monitor() {
     expect(invalid(["--kms", "/card", "0", "--snapshot", "x.bmp"]))
     expect(invalid(["--kms-fd", "2", "1"]) && invalid(["--outputs-fd", "2147483648"]))
     expect(invalid(["--headless", "--kms", "/card", "0"]))
-    expect(invalid(["--outputs", "card1"]) && invalid(["--outputs", "/card", "--demo"]))
+    expect(invalid(["--outputs", "card1"]) && invalid(["--outputs", "/card", "--empty"]))
 }
 
 // An explicit UI language is independent of client program arguments.
@@ -58,4 +67,20 @@ pub fn test_language() {
     expect(invalid(["--lang", "fr"]))
     expect(invalid(["--lang", "en", "--lang", "ko"]))
     expect(invalid(["--config", "a", "--config", "b"]))
+}
+
+// Bare startup is empty by default. Source files remain single arguments and modes cannot conflict.
+pub fn test_shell() {
+    var bare = zeroed(cli.Options)
+    expect(cli.parse(&bare, ["--no-shell", "--plugin", "a policy.jhp"]))
+    expect(bare.bare && bare.plugin == "a policy.jhp")
+    var custom = zeroed(cli.Options)
+    expect(cli.parse(&custom, ["--shell", "my bar.jhp", "--config", "studio.jhp", "--", "tool", "--no-shell"]))
+    expect(!custom.bare && custom.shell == "my bar.jhp" && custom.config == "studio.jhp")
+    expect_equal(custom.command[1], "--no-shell")
+    expect(invalid(["--no-shell", "--shell", "a"]) && invalid(["--shell", "a", "--no-shell"]))
+    expect(invalid(["--no-shell", "--overview"]) && invalid(["--launcher", "--no-shell"]))
+    expect(invalid(["--no-shell", "--wallpaper", "image.png"]))
+    expect(invalid(["--shell", "one", "--shell", "two"]) && invalid(["--plugin", "a", "--plugin", "b"]))
+    expect(invalid(["--no-shell", "--no-shell"]) && invalid(["--shell", ""]))
 }

@@ -9,7 +9,6 @@ import std.process as proc
 import std.slice { clone }
 import std.task as task
 import std.text { chars }
-import "../src/language.jhp" as lang
 import std.time
 
 const FPS = 30
@@ -84,91 +83,44 @@ fn type_words(m: *Movie, text: str) {
     }
 }
 
+// Exercise the actual shell in an otherwise empty private compositor.
+// The recording never depends on an installed client application.
 fn tour(m: *Movie) {
     let w = m.window
-    let ko = lang.korean(task.environment(w.display.ctx))
-    record(m, 40)
-    if m.failed { return }
-    // Start a focus session, then move the Notes preview to workspace four.
-    way.motion(w, 1035, 602)
-    way.click(w)
-    record(m, 27)
-    way.key(w, "Super+Tab")
+    way.motion(w, 720, 400)
     record(m, 38)
-    way.motion(w, 940, 240)
-    way.button(w, "left", true)
-    for i in 1..23 {
-        let y = 240 + 380 * i * i * (66 - 2 * i) / (22 * 22 * 22)
-        way.motion(w, 940 + (i - 11) * (i - 11) / 3 - 40, y)
-        record(m, 1)
-    }
-    way.button(w, "left", false)
-    record(m, 20)
-    way.key(w, "Return")
-    record(m, 24)
-    way.key(w, "Ctrl+n")
-    type_words(m, if ko { "jwc 써 보기" } else { "Try jwc" })
-    way.key(w, "Return")
-    record(m, 26)
-    if m.failed { return }
-    // Search for the existing sketch and draw a star in its top left.
-    way.key(w, "Super+Space")
-    record(m, 14)
-    type_words(m, if ko { "스케치" } else { "sketch" })
-    record(m, 14)
-    way.key(w, "Return")
-    record(m, 26)
-    way.key(w, "3")
-    let xs = [440, 456, 414, 466, 424, 440]
-    let ys = [258, 308, 277, 277, 308, 258]
-    way.motion(w, xs[0], ys[0])
-    way.button(w, "left", true)
-    for i in 0..5 {
-        for j in 1..6 {
-            way.motion(w, xs[i] + (xs[i + 1] - xs[i]) * j / 5, ys[i] + (ys[i + 1] - ys[i]) * j / 5)
-            record(m, 1)
-        }
-    }
-    way.button(w, "left", false)
-    record(m, 22)
-    way.key(w, "Super+1")
-    record(m, 22)
-    way.key(w, "Super+t")
-    record(m, 23)
-    way.motion(w, 738, 385)
-    record(m, 5)
-    way.button(w, "left", true)
-    for i in 1..25 {
-        way.motion(w, 738 - i * 9, 385)
-        record(m, 1)
-    }
-    record(m, 8)
-    way.button(w, "left", false)
-    record(m, 18)
-    // Pin Focus through the window menu, then focus the tile behind it.
-    way.key(w, "Super+w")
-    record(m, 8)
-    way.motion(w, 577, 448)
-    record(m, 15)
-    way.click(w)
-    record(m, 19)
-    way.key(w, "Alt+Tab")
-    record(m, 17)
-    way.key(w, "Alt+Tab")
-    way.key(w, "Super+p")
-    record(m, 16)
-    for i in 0..2 {
-        way.key(w, "Super+t")
-        record(m, 26)
-    }
-    way.key(w, "Super+,")
-    record(m, 19)
-    way.key(w, "4")
-    record(m, 11)
-    way.key(w, "Escape")
-    record(m, 27)
     way.key(w, "Super+Tab")
-    record(m, 47)
+    record(m, 34)
+    way.key(w, "Right")
+    record(m, 16)
+    way.key(w, "Return")
+    record(m, 32)
+    if m.failed { return }
+    way.key(w, "Super+Space")
+    record(m, 22)
+    type_words(m, "calendar")
+    record(m, 18)
+    way.key(w, "Return")
+    record(m, 26)
+    way.key(w, "Right")
+    record(m, 22)
+    way.key(w, "Escape")
+    record(m, 16)
+    way.key(w, "Super+,")
+    record(m, 28)
+    way.key(w, "4")
+    record(m, 18)
+    way.key(w, "Tab")
+    record(m, 18)
+    way.key(w, "Escape")
+    record(m, 30)
+    if m.failed { return }
+    way.key(w, "Super+1")
+    record(m, 23)
+    way.key(w, "Super+/")
+    record(m, 42)
+    way.key(w, "Escape")
+    record(m, 25)
 }
 
 fn run(ctx: *task.Context) -> i64 {
@@ -178,11 +130,10 @@ fn run(ctx: *task.Context) -> i64 {
     }
     let d = way.session(ctx, WIDTH, HEIGHT)
     let exe = format(ctx.mem, f"{ctx.root}/out/jwc")
-    let app = way.launch(d, [exe, "--demo"])
+    let app = way.launch(d, [exe])
     let w = way.window(d, "jwc", app)
-    way.wait_pixels(w, fn image => image[(1280 * 196 + 210) * 4 + 2] < 64 &&
-        image[(1280 * 285 + 940) * 4 + 2] < 60)
-    time.sleep_ms(300)
+    way.wait_pixels(w, fn image => image[(WIDTH * 35 + 100) * 4 + 2] > 240 &&
+        image[(WIDTH * 35 + 100) * 4 + 1] < 150)
     var m = zeroed(Movie)
     m.window = w
     var ok = open(&m, ctx, ctx.args[0])

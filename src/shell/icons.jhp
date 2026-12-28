@@ -1,0 +1,42 @@
+// The shell adds only symbols that depend on desktop policy. All standard
+// controls use the same 16 px grid and foreground ink as gui.icons.
+import gui as g
+import gui.icons as icons
+import "../layout.jhp" as desk
+
+pub type Mark = Shared(icons.Icon) | Layout(desk.Mode) | Calendar | Keyboard
+
+fn key_row(w: *g.Window, x: i64, y: i64, color: i64) -> bool {
+    for i in 0..4 {
+        if !g.fill(w, g.rect(x + i * 3, y, 2, 1), color) { return false }
+    }
+    true
+}
+
+pub fn draw(w: *g.Window, mark: Mark, box: g.Rect, color: i64) -> bool {
+    let x = box.x + box.width / 2 - 8
+    let y = box.y + box.height / 2 - 8
+    match mark {
+        Shared(symbol) => icons.draw(w, symbol, box, color)
+        Layout(mode) => match mode {
+            desk.Float => g.stroke(w, g.rect(x + 5, y + 5, 10, 9), 1, 1.4, color) &&
+                g.fill(w, g.rect(x + 1, y + 2, 10, 1), color) &&
+                g.fill(w, g.rect(x + 1, y + 3, 1, 8), color) &&
+                g.fill(w, g.rect(x + 2, y + 10, 1, 1), color)
+            desk.Stack => g.stroke(w, g.rect(x + 1, y + 2, 14, 12), 1, 1.3, color) &&
+                g.fill(w, g.rect(x + 8, y + 3, 1, 10), color) &&
+                g.fill(w, g.rect(x + 9, y + 8, 5, 1), color)
+            desk.Grid => g.stroke(w, g.rect(x + 1, y + 2, 14, 12), 1, 1.3, color) &&
+                g.fill(w, g.rect(x + 7, y + 3, 1, 10), color) &&
+                g.fill(w, g.rect(x + 2, y + 8, 12, 1), color)
+        }
+        Calendar => g.stroke(w, g.rect(x + 1, y + 3, 14, 12), 2, 1.3, color) &&
+            g.fill(w, g.rect(x + 2, y + 7, 12, 1), color) &&
+            g.fill(w, g.rect(x + 4, y + 1, 1, 4), color) &&
+            g.fill(w, g.rect(x + 11, y + 1, 1, 4), color) &&
+            g.fill(w, g.rect(x + 4, y + 10, 2, 2), color)
+        Keyboard => g.stroke(w, g.rect(x, y + 3, 16, 11), 2, 1.3, color) &&
+            key_row(w, x + 3, y + 6, color) && key_row(w, x + 3, y + 8, color) &&
+            g.fill(w, g.rect(x + 5, y + 11, 6, 1), color)
+    }
+}

@@ -1,0 +1,302 @@
+// Each connection belongs to exactly one child launched here.
+// There is no listener, registry global, title match or shared token.
+// At most one configure is outstanding. Neither send nor receive blocks.
+import "../protocol.jhp" as p
+import "wire.jhp" as wire
+import "../launch.jhp" as app
+import canvas as g
+import jway as way
+import jway.launch
+import std.arena as mem
+import std.process as proc
+import std.socket_stream as stream
+import std.task as task
+import std.text { ends_with }
+import std.time { millis }
+import libjihoop.linux as os
+import libjihoop.socket
+
+struct Texture { key: i64, image: g.Image }
+
+pub struct Host {
+    child: proc.Child
+    dirty: bool, waiting: bool, input: bool, ready: bool, wake: i64
+    serial: i64, epoch: i64, presented: i64, frame: p.Frame
+    private policy: bool, private partial: bool
+    private link: stream.Stream, private arena: *mem.Arena
+    private packet: *u8, private size: i64, private sent: i64
+    private width: i64, private height: i64, private deadline: i64
+    private pool: i64, private textures: [p.MAX_LAYERS]Texture
+    private names: [5][96]u8, private lengths: [5]i64
+    private order: [p.MAX_LAYERS]i64, private scratch: *u8, private bytes: i64
+}
+
+pub fn live(h: *Host) -> bool { h.link.open }
+
+fn finish(child: *proc.Child) {
+    if child.pid <= 0 { return }
+    var result = zeroed(proc.Exit)
+    if proc.wait(child, 60, &result) == 1 { return }
+    proc.terminate(child, true)
+    proc.wait(child, -1, &result);
+}
+
+pub fn close(h: *Host, w: *g.Window) {
+    if h.arena == null { return }
+    stream.close(&h.link)
+    if h.pool >= 0 { os.os_close(h.pool) }
+    for t in h.textures { if t.key != 0 { g.free_image(w, t.image) } }
+    if h.scratch != null { os.os_unmap(h.scratch, h.bytes) }
+    finish(&h.child)
+    mem.release(h.arena)
+    *h = zeroed(Host)
+}
+
+fn spawn(h: *Host, ctx: *task.Context, s: *app.Session, fd: i64) -> bool {
+    var child = *ctx
+    child.mem = h.arena
+    var path = if h.policy { s.options.plugin } else { s.options.shell }
+    if !h.policy {
+        if path.len == 0 { path = app.sibling(h.arena, "jwc-shell") }
+        task.set_env(&child, "JWC_ROOT", app.sibling(h.arena, ".."))
+        task.set_env(&child, "JWC_WALLPAPER", s.options.wallpaper)
+    }
+    if path.len == 0 { return false }
+    if path[0] == '-' { path = format(h.arena, f"./{path}") }
+    var cmd = if ends_with(path, ".jhp") {
+        task.command(&child, [ctx.compiler, "run", "--offline", "-O3", path])
+    } else { task.command(&child, [path]) }
+    cmd.stdin = fd
+    cmd.clear_signal_mask = true
+    cmd.group = true
+    cmd.env = launch.environment(h.arena, cmd.env, str(s.dir), str(s.path))
+    cmd.env != null && proc.start(h.arena, &cmd, &h.child) == 0
+}
+
+pub fn open(h: *Host, ctx: *task.Context, s: *app.Session, policy: bool) -> bool {
+    if h.arena != null { return false }
+    var pair = zeroed([2]i32)
+    if socket.pair(&pair) != 0 { return false }
+    let fd = pair[0] as i64
+    let other = pair[1] as i64
+    h.policy = policy
+    h.arena = mem.arena()
+    h.pool = -1
+    let ok = os.os_nonblocking(fd, true) == 0 && stream.attach(h.arena, &h.link, fd, wire.CAPACITY) &&
+        spawn(h, ctx, s, other)
+    os.os_close(other)
+    if !ok {
+        if h.link.open { stream.close(&h.link) } else { os.os_close(fd); }
+        mem.release(h.arena)
+        *h = zeroed(Host)
+        return false
+    }
+    h.link.rights = true
+    h.packet = mem.alloc(h.arena, wire.CAPACITY)
+    h.dirty = true
+    true
+}
+
+pub fn watch(h: *Host, batch: *way.Watches) {
+    if !live(h) { return }
+    h.partial = batch.count >= batch.fds.len - 1
+    if h.partial { return }
+    let mask = if h.sent < h.size { os.POLLIN | os.POLLOUT } else { os.POLLIN }
+    batch.fds[batch.count] = os.poll_fd(h.link.fd, mask)
+    batch.count += 1
+}
+
+pub fn wait(h: *Host, now: i64, delay: i64) -> i64 {
+    if !live(h) { return delay }
+    let until = if h.waiting { h.deadline } else { h.wake }
+    let bound = if h.partial && delay > 16 { 16 } else { delay }
+    if until != 0 && until <= now { return 0 }
+    if until != 0 && until - now < bound { return until - now }
+    bound
+}
+
+fn flush(h: *Host) -> bool {
+    if h.sent >= h.size { return true }
+    let left = h.size - h.sent
+    let n = socket.send(h.link.fd, h.packet + h.sent, left, -1)
+    if os.os_retryable_io(n) { return true }
+    if n <= 0 { return false }
+    h.sent += n
+    true
+}
+
+pub fn configure(h: *Host, s: *p.State) -> bool {
+    if !live(h) || h.waiting || h.ready { return false }
+    h.serial += 1
+    h.epoch = s.epoch
+    h.width = s.model.width
+    h.height = s.model.height
+    s.serial = h.serial
+    s.policy = h.policy
+    h.size = wire.encode_state(h.packet, s)
+    h.sent = 0
+    h.input = s.events.count > 0
+    h.waiting = true
+    h.dirty = false
+    h.deadline = millis() + (if h.serial == 1 { 6000 } else { 2500 })
+    h.wake = 0
+    h.size != 0 && flush(h)
+}
+
+// A descriptor is required precisely when the transaction has new pixels.
+// Read only regular files and check the sum again at the point of use.
+fn accept_pool(h: *Host, bytes: i64) -> bool {
+    if bytes == 0 { return h.link.count == 0 }
+    if h.link.count != 1 { return false }
+    h.pool = stream.take_fd(&h.link)
+    let info = os.os_fd_info(h.pool)
+    info.status == 0 && info.kind == os.OS_REGULAR && info.size == bytes
+}
+
+// 1 means a complete commit, 0 means no change, -1 retires this peer.
+// Requests borrow strings until the caller next dispatches the connection.
+pub fn dispatch(h: *Host, now: i64) -> i64 {
+    if !live(h) || h.ready { return 0 }
+    if h.waiting && now >= h.deadline { return -1 }
+    if !flush(h) { return -1 }
+    let len = wire.receive(&h.link, 0)
+    if len == 0 { return 0 }
+    if len < 0 || !h.waiting || h.sent != h.size ||
+        !wire.decode_frame(stream.data(&h.link), len, &h.frame) ||
+        h.frame.serial != h.serial || !p.permitted(&h.frame, h.policy) || !p.valid(&h.frame, h.width, h.height) { return -1 }
+    var bytes = 0
+    var largest = 0
+    for l in h.frame.layers[..h.frame.count] {
+        if l.fresh {
+            let size = l.width * l.height * 4
+            if size > largest { largest = size }
+            bytes += size
+        } else {
+            let i = slot(h, l.key)
+            if i < 0 || h.textures[i].image.width != l.width || h.textures[i].image.height != l.height { return -1 }
+        }
+    }
+    if !accept_pool(h, bytes) { return -1 }
+    // Return full-output staging memory once subsequent commits reuse
+    // their background and send only small strips.
+    if h.bytes > 2 * 1024 * 1024 && largest * 2 < h.bytes {
+        os.os_unmap(h.scratch, h.bytes)
+        h.scratch = null
+        h.bytes = 0
+    }
+    for i, name in h.frame.wallpapers {
+        h.lengths[i] = name.len
+        for j in 0..name.len { h.names[i][j] = name[j] }
+    }
+    stream.consume(&h.link, len)
+    h.waiting = false
+    h.ready = true
+    h.wake = if h.frame.delay == 0 { 0 } else { now + h.frame.delay }
+    1
+}
+
+fn slot(h: *Host, key: i64) -> i64 {
+    for i in 0..h.textures.len {
+        if h.textures[i].key == key { return i }
+    }
+    -1
+}
+
+fn retained(f: *p.Frame, key: i64) -> bool {
+    for i in 0..f.count { if f.layers[i].key == key { return true } }
+    false
+}
+
+fn upload(h: *Host, w: *g.Window, img: *g.Image, l: *p.Layer, offset: i64) -> bool {
+    let bytes = l.width * l.height * 4
+    if h.bytes < bytes {
+        let mapping = os.os_map(bytes)
+        if mapping < 0 { return false }
+        if h.scratch != null { os.os_unmap(h.scratch, h.bytes) }
+        h.scratch = mapping as *u8
+        h.bytes = bytes
+    }
+    // Never map the peer's file into the compositor. A short read or a
+    // concurrent truncation retires the shell without a process signal.
+    var used = 0
+    while used < bytes {
+        let got = os.os_read_at(h.pool, h.scratch + used, bytes - used, offset + used)
+        if got == -4 { continue }
+        if got <= 0 { return false }
+        used += got
+    }
+    g.upload_bgra(w, img, l.width, l.height, h.scratch, bytes)
+}
+
+// Run only after canvas.clear has released references from the last draw.
+// The complete set replaces the old layers and input map together.
+pub fn apply(h: *Host, w: *g.Window) -> bool {
+    if !h.ready { return true }
+    let f = &h.frame
+    for i in 0..h.textures.len {
+        let t = &h.textures[i]
+        if t.key != 0 && !retained(f, t.key) {
+            g.free_image(w, t.image)
+            *t = zeroed(Texture)
+        }
+    }
+    var offset = 0
+    for i in 0..f.count {
+        let l = &f.layers[i]
+        var index = slot(h, l.key)
+        if index < 0 && l.fresh { index = slot(h, 0) }
+        if index < 0 { return false }
+        h.order[i] = index
+        let t = &h.textures[index]
+        if l.fresh {
+            if !upload(h, w, &t.image, l, offset) { return false }
+            t.key = l.key
+            offset += l.width * l.height * 4
+        } else if t.image.width != l.width || t.image.height != l.height { return false }
+    }
+    if h.pool >= 0 { os.os_close(h.pool); h.pool = -1 }
+    true
+}
+
+pub fn draw(h: *Host, w: *g.Window, level: p.Level) -> bool {
+    for i in 0..h.frame.count {
+        let l = &h.frame.layers[i]
+        if l.level == level && !g.image(w, h.textures[h.order[i]].image, p.place(l, w.width, w.height)) { return false }
+    }
+    true
+}
+
+// A vertical stretch row preserves the two ends of a decoration, including
+// text and shadows, without transferring a window-sized transparent middle.
+pub fn decorate(h: *Host, w: *g.Window, it: *p.Item) -> bool {
+    for i in 0..h.frame.count {
+        let l = &h.frame.layers[i]
+        if l.level != p.Decoration || l.owner != it.id { continue }
+        let img = h.textures[h.order[i]].image
+        let d = l.margin
+        let r = g.rect(it.frame.x - d, it.frame.y - d, it.frame.width + d * 2, it.frame.height + d * 2)
+        if l.stretch == 0 || r.height <= l.box.height {
+            if !g.image(w, img, r) { return false }
+            continue
+        }
+        let y = l.stretch
+        let tail = l.box.height - y - 1
+        let a = (y * l.height + l.box.height / 2) / l.box.height
+        let b = ((y + 1) * l.height + l.box.height / 2) / l.box.height
+        if a < 1 || b <= a || b >= l.height || tail < 1 {
+            if !g.image(w, img, r) { return false }
+            continue
+        }
+        if !g.image_region(w, img, g.rect(0, 0, l.width, a), g.rect(r.x, r.y, r.width, y)) ||
+            !g.image_region(w, img, g.rect(0, a, l.width, b - a), g.rect(r.x, r.y + y, r.width, r.height - y - tail)) ||
+            !g.image_region(w, img, g.rect(0, b, l.width, l.height - b), g.rect(r.x, r.y + r.height - tail, r.width, tail)) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn wallpaper(h: *Host, index: i64) -> str {
+    if index < 0 || index >= h.names.len { return "" }
+    str(h.names[index][..h.lengths[index]])
+}

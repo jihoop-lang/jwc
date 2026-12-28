@@ -1,0 +1,68 @@
+// Typed Jihoop configuration. Arrays and strings are borrowed only during
+// publish(). A profile exits before the compositor opens the display.
+pub import "config.jhp" { Workspace, Entry }
+pub import "layout.jhp" { Mode, Float, Stack, Grid }
+import std.arena as mem
+import std.json { encode_string }
+import std.string { append, view, to_c }
+import std.io { write_all }
+
+pub struct Profile {
+    workspaces: []Workspace, apps: []Entry, shell: str, plugin: str
+}
+
+pub fn profile(workspaces: []Workspace, apps: []Entry) -> Profile {
+    Profile { workspaces, apps, shell: "", plugin: "" }
+}
+
+pub fn workspace(name: str, mode: Mode) -> Workspace {
+    Workspace { name, mode, wallpaper: 0, master: 0 }
+}
+
+pub fn app(name: str, argv: []str) -> Entry {
+    Entry { name, argv, keywords: "", key: "", space: 0, autostart: false }
+}
+
+pub fn encode(a: *mem.Arena, profile: Profile) -> str {
+    let b = mem.buffer(a)
+    append(b, "{\"workspaces\":[")
+    for i, w in profile.workspaces {
+        if i != 0 { append(b, ",") }
+        let mode = match w.mode { Float => "float", Stack => "master", Grid => "grid" }
+        append(b, "{\"layout\":")
+        append(b, encode_string(a, str(mode)))
+        if w.name.len != 0 { append(b, format(a, f",\"name\":{encode_string(a, w.name)}")) }
+        if w.master != 0 { append(b, format(a, f",\"master\":{w.master}")) }
+        if w.wallpaper != 0 { append(b, format(a, f",\"wallpaper\":{w.wallpaper}")) }
+        append(b, "}")
+    }
+    append(b, "],\"apps\":[")
+    for i, e in profile.apps {
+        if i != 0 { append(b, ",") }
+        append(b, "{\"name\":")
+        append(b, encode_string(a, e.name))
+        if e.keywords.len != 0 { append(b, format(a, f",\"keywords\":{encode_string(a, e.keywords)}")) }
+        if e.key.len != 0 { append(b, format(a, f",\"key\":{encode_string(a, e.key)}")) }
+        if e.space != 0 { append(b, format(a, f",\"workspace\":{e.space}")) }
+        if e.autostart { append(b, ",\"autostart\":true") }
+        append(b, ",\"argv\":[")
+        for j, arg in e.argv {
+            if j != 0 { append(b, ",") }
+            append(b, encode_string(a, arg))
+        }
+        append(b, "]}")
+    }
+    append(b, "]")
+    if profile.shell.len > 0 { append(b, format(a, f",\"shell\":{encode_string(a, profile.shell)}")) }
+    if profile.plugin.len > 0 { append(b, format(a, f",\"plugin\":{encode_string(a, profile.plugin)}")) }
+    append(b, "}\n")
+    str(view(b))
+}
+
+pub fn publish(profile: Profile) -> i64 {
+    let a = mem.arena()
+    let data = encode(a, profile)
+    let ok = write_all(1, to_c(a, data), data.len)
+    mem.release(a)
+    if ok { 0 } else { 1 }
+}

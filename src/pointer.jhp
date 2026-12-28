@@ -1,28 +1,27 @@
 fn hover(a: *App, x: i64, y: i64) {
     let b = &a.seat
-    let zone = zone_at(a, x, y)
+    var zone = zone_at(a, x, y)
     var id = 0
     var divider = false
     if zone != 0 {
-        match a.zones.list[zone - 1].action {
-            act.Select(i) => { if a.selection != i { a.selection = i; a.full = true } }
-            _ => {}
-        }
         way.clear_pointer(&a.server)
     } else if a.panel == cli.Desktop || a.panel == cli.Overview {
         let hit = pick(a, x, y)
         if a.panel == cli.Overview {
             let space = desk.at_card(&a.model, x, y)
-            if space >= 0 && space != a.selection { a.selection = space; a.full = true }
+            if space >= 0 && space != b.card {
+                b.card = space
+                enqueue(a, act.Highlight(space))
+            }
             id = hit.id
         } else if hit.part == Body { route(a, hit.hit); }
         else {
             way.clear_pointer(&a.server)
             divider = hit.id == 0 && g.contains(a.shown.divider, x, y)
-            if hit.part == MinButton || hit.part == MaxButton || hit.part == CloseButton { id = hit.id }
+            if hit.part == Control { id = hit.id; zone = hit.control }
         }
     }
-    if id != b.hover || zone != b.over_button || id != 0 || divider != b.over_divider { a.full = true }
+    if id != b.hover || zone != b.over_button || divider != b.over_divider { refresh_shell(a) }
     b.over_divider = divider
     b.hover = id
     b.over_button = zone
@@ -33,7 +32,7 @@ fn motion(a: *App, x: i64, y: i64) {
     b.inside = true
     b.x = x
     b.y = y
-    if b.field { edit(a, g.Motion(x, y)); return }
+    if b.field { enqueue(a, act.Motion(x, y)); return }
     if a.drag.kind != Idle { update_drag(a); return }
     if b.buttons != 0 { route(a, zeroed(scene.Hit)); return }
     hover(a, x, y)
@@ -44,9 +43,7 @@ fn title_press(a: *App, hit: Pick) {
     let n = desk.find(&a.model, id)
     if n == null { return }
     let tiled = desk.tiled(&a.model, n)
-    if hit.part == CloseButton { perform(a, act.Close(id)); return }
-    if hit.part == MaxButton { perform(a, act.Maximize(id)); return }
-    if hit.part == MinButton { minimize(a, id); return }
+    if hit.part == Control { press_area(a, hit.control, 0x110); return }
     if hit.part == Edges { begin_drag(a, Resize, id, hit.edge, 0x110); return }
     let now = time.millis()
     let b = &a.seat
@@ -60,12 +57,18 @@ fn title_press(a: *App, hit: Pick) {
     begin_drag(a, if tiled { Swap } else { Move }, id, 0, 0x110)
 }
 
+fn press_area(a: *App, index: i64, button: i64) {
+    let region = a.areas.list[index - 1]
+    if button == 0x110 && region.capture { a.seat.field = true }
+    enqueue(a, act.Press(a.shell.presented, region.token, button, a.seat.x, a.seat.y, shifted(a)))
+}
+
 fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
     let b = &a.seat
     if !b.inside || b.x != x || b.y != y { motion(a, x, y) }
     let left = code == 0x110
     if b.field {
-        if left && !down { b.field = false; edit(a, g.Release(x, y)) }
+        if left && !down { b.field = false; enqueue(a, act.Release(x, y)) }
         return
     }
     if a.drag.kind != Idle {
@@ -87,11 +90,7 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
             }
         }
         if zone != 0 {
-            let action = a.zones.list[zone - 1].action
-            if left { perform(a, action) }
-            else if code == 0x112 {
-                match action { act.Dock(role) => { launch(a, role) }, _ => {} }
-            }
+            press_area(a, zone, code)
             return
         }
         if a.panel == cli.Overview {
@@ -108,7 +107,7 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
                 gesture(a, Divide, a.shown.divider, code)
                 a.drag.ratio = current(a).ratio
             } else if code == 0x111 { panel(a, cli.Settings) }
-            else if left && y < desk.TOP { perform(a, act.HostMove) }
+            else if left && y < a.model.insets.top { perform(a, act.HostMove) }
             return
         }
         let n = desk.find(&a.model, hit.id)
@@ -116,7 +115,7 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
         if hit.id != current(a).active {
             desk.focus(&a.model, hit.id)
             keyboard(a)
-            a.full = true
+            invalidate(a)
         }
         if hit.part != Body {
             if left { title_press(a, hit) }
@@ -144,12 +143,11 @@ fn scroll(a: *App, dx: i64, dy: i64) {
     if a.drag.kind != Idle || (!b.inside && b.buttons == 0) { return }
     b.dx += dx
     b.dy += dy
-    if a.panel == cli.Launcher || a.panel == cli.WindowMenu || a.panel == cli.Calendar || modifier(a) {
+    if a.panel != cli.Desktop || modifier(a) {
         if b.dy >= 2560 || b.dy <= -2560 {
             let step = if b.dy > 0 { 1 } else { -1 }
             b.dy = 0
-            if a.panel == cli.Launcher || a.panel == cli.WindowMenu { stroke(a, if step > 0 { g.DOWN } else { g.UP }, 0) }
-            else if a.panel == cli.Calendar { perform(a, act.Month(step)) }
+            if a.panel != cli.Desktop { enqueue(a, act.Wheel(step)) }
             else { switch_to(a, (a.model.current + desk.SPACES + step) % desk.SPACES) }
         }
         return
@@ -174,7 +172,19 @@ fn handle(a: *App, e: g.Event) {
         }
         _ => {}
     }
-    if ui.late_input(a.search, e) { return }
+    // A late commit for a retired text focus must not reach an app.
+    match e {
+        g.Commit(_, _) => { if a.retired { a.retired = false; return } }
+        g.Preedit(_, n, _, _) => {
+            let late = a.retired && n == 0
+            a.retired = false
+            if late { return }
+        }
+        g.Stroke(_, _) => { a.retired = false }
+        g.Click(_, _) => { a.retired = false }
+        g.Focus(on) => { if on { a.retired = false } }
+        _ => {}
+    }
     match e {
         g.Redraw => {
             if a.model.width != a.win.width || a.model.height != a.win.height {
@@ -183,7 +193,7 @@ fn handle(a: *App, e: g.Event) {
                 desk.size(&a.model, a.win.width, a.win.height)
                 way.resize_output(&a.server, a.win.width, a.win.height)
             }
-            a.full = true
+            invalidate(a)
         }
         g.Focus(on) => {
             b.focused = on
@@ -194,25 +204,39 @@ fn handle(a: *App, e: g.Event) {
                 b.raw = zeroed([256]bool)
                 b.field = false
                 b.last_id = 0
-                edit(a, e)
+                a.composing = false
             }
-            a.full = true
+            refresh_shell(a)
         }
         g.Scan(code, down) => { raw(a, code, down) }
-        g.Stroke(code, mods) => { if b.focused { stroke(a, code, mods) } }
+        g.Stroke(code, mods) => {
+            if b.focused && a.panel != cli.Desktop { enqueue(a, act.Stroke(code, mods)) }
+        }
         g.Commit(data, n) => {
-            if a.panel == cli.Launcher { edit(a, e) }
+            if a.panel != cli.Desktop && b.focused {
+                a.composing = false
+                enqueue(a, act.Commit(copy_input(a, data, n)))
+            }
             else if a.panel == cli.Desktop && b.focused {
                 way.text(a.server.focused, mem.substring(a.temp, data, n), null, -1, -1)
             }
         }
         g.Preedit(data, n, first, last) => {
-            if a.panel == cli.Launcher { edit(a, e) }
+            if a.panel != cli.Desktop && b.focused {
+                a.composing = n > 0
+                enqueue(a, act.Preedit(copy_input(a, data, n), first, last))
+            }
             else if a.panel == cli.Desktop && b.focused {
                 way.text(a.server.focused, null, mem.substring(a.temp, data, n), first, last)
             }
         }
-        g.Clipboard(_, _) => { if a.panel == cli.Launcher { edit(a, e) } }
+        g.Clipboard(data, n) => {
+            // A reply belongs to the specific panel that requested it.
+            if a.paste_epoch == a.epoch && a.panel != cli.Desktop {
+                enqueue(a, act.Clipboard(if b.focused { copy_input(a, data, n) } else { "" }))
+            }
+            a.paste_epoch = 0
+        }
         g.Motion(x, y) => { motion(a, x, y) }
         g.Click(x, y) => { pointer(a, 0x110, true, x, y) }
         g.Release(x, y) => { pointer(a, 0x110, false, x, y) }
@@ -224,7 +248,7 @@ fn handle(a: *App, e: g.Event) {
             b.hover = 0
             b.over_button = 0
             if b.buttons == 0 { way.clear_pointer(&a.server) }
-            a.full = true
+            refresh_shell(a)
         }
         _ => {}
     }

@@ -1,0 +1,5 @@
+// A desktop is an ordinary Jihoop program. This file is the installed
+// entry point. A custom entry can supply any subset of its own components.
+import "desktop.jhp" as desktop
+
+fn main(argc: i64, argv: **u8) -> i64 { desktop.run(argc, argv, desktop.defaults()) }

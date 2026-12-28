@@ -1,0 +1,3 @@
+import "../src/main.jhp" { run_compositor }
+
+fn main(argc: i64, argv: **u8) -> i64 { run_compositor(argc, argv) }

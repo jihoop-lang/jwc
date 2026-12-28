@@ -1,0 +1,110 @@
+// Window references are stable server IDs. The shell owns translated
+// commands, search aliases and ranking. A client's title stays verbatim.
+import jway as way
+import gui.icons as icons
+import "../protocol.jhp" as shell
+import "../layout.jhp" as desk
+import "../language.jhp" as lang
+import "../protocol/modes.jhp" as cli
+import "icons.jhp" as marks
+import std.arena as mem
+import std.text
+import std.utf8
+
+pub type Action = Ignore | Show(cli.Panel) | Month(i64) |
+    Search | Select(i64) | Run(str) | Command(shell.Request)
+
+pub struct Entry { title: str, hint: str, icon: marks.Mark, action: Action }
+pub struct Result { items: [64]Entry, count: i64, ko: bool, literal: bool }
+
+pub fn caption(w: *shell.Window) -> str {
+    if w == null { return "" }
+    let name = if w.title.len != 0 { w.title } else { w.app_id }
+    var end = 0
+    while end < name.len {
+        let rune = utf8.decode_at(name, end)
+        if !rune.valid || rune.code < 32 || rune.code == 127 || end + rune.width > 144 { break }
+        end += rune.width
+    }
+    if end == 0 { "Untitled" } else { str(name[..end]) }
+}
+
+fn matches(a: *mem.Arena, query: str, value: str) -> bool {
+    query.len == 0 || text.contains(text.casefold_nfc(a, value), query)
+}
+
+fn offer(a: *mem.Arena, r: *Result, query: str, title: str, alias: str, hint: str, glyph: marks.Mark, action: Action) {
+    let owned = match action {
+        Command(req) => match req { shell.Activate(_) => false, shell.Configured(_) => false, _ => true }
+        Run(_) => false
+        _ => true
+    }
+    let translated = if owned { lang.label(true, title) } else { title }
+    if r.count == r.items.len || (!matches(a, query, title) && !matches(a, query, alias) &&
+        (translated == title || !matches(a, query, translated))) { return }
+    let shown = if r.ko { translated } else { title }
+    r.items[r.count] = Entry { title: shown, hint: lang.label(r.ko, hint), icon: glyph, action }
+    r.count += 1
+}
+
+// Rebuild from one snapshot both for painting and for activation.
+pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
+    r.count = 0
+    let m = &s.model
+    let query = text.casefold_nfc(a, text.trim(raw))
+    r.literal = text.starts_with(query, ">")
+    if r.literal {
+        let name = executable(raw)
+        if name.len > 0 { offer(a, r, "", name, "", "Run executable", marks.Shared(icons.Terminal), Run(name)) }
+        return
+    }
+    var order = zeroed([way.MAX_WINDOWS]i64)
+    let count = desk.slots(m, -1, true, true, order[..])
+    // During search put open matches first, including minimized clients.
+    if query.len != 0 {
+        for i in 0..count { window(a, r, s, order[count - 1 - i], query) }
+    }
+    for i in 0..s.count {
+        let entry = &s.apps[i]
+        let hint = if entry.space == 0 { "Open application" }
+        else if r.ko { format(a, f"{entry.space}번 공간에서 열기") }
+        else { format(a, f"Open on workspace {entry.space}") }
+        offer(a, r, query, entry.name, entry.keywords, hint, marks.Shared(icons.Window), Command(shell.Configured(i)))
+    }
+    offer(a, r, query, "New terminal", "shell jterm 터미널", "Super + Enter", marks.Shared(icons.Terminal), Command(shell.Terminal))
+    if query.len == 0 {
+        for i in 0..count { window(a, r, s, order[count - 1 - i], query) }
+    }
+    offer(a, r, query, "Workspaces", "overview desktop 작업 공간", "Super + Tab", marks.Shared(icons.Grid), Show(cli.Overview))
+    offer(a, r, query, "Desktop settings", "wallpaper background motion 배경 설정", "Super + ,", marks.Shared(icons.Settings), Show(cli.Settings))
+    offer(a, r, query, "Keyboard shortcuts", "help guide 단축키", "Super + /", marks.Keyboard, Show(cli.Shortcuts))
+    offer(a, r, query, "Calendar", "clock date 달력", "", marks.Calendar, Show(cli.Calendar))
+    for mode in [desk.Float, desk.Stack, desk.Grid] {
+        let title = format(a, f"{desk.name(mode)} layout")
+        offer(a, r, query, title, "tile arrange 배치", "", marks.Layout(mode), Command(shell.Layout(mode)))
+    }
+    offer(a, r, query, "Show desktop", "hide restore minimize", "Super + D", marks.Shared(icons.Window), Command(shell.ShowDesktop))
+    offer(a, r, query, "End session", "exit quit power 종료", "", marks.Shared(icons.Power), Show(cli.Power))
+}
+
+fn window(a: *mem.Arena, r: *Result, s: *shell.State, index: i64, query: str) {
+    let n = &s.model.windows[index]
+    let w = &s.titles[index]
+    let hint = if r.ko {
+        if n.hidden { format(a, f"복원   ·   {n.space+1}") } else { format(a, f"작업 공간 {n.space+1}") }
+    } else if n.hidden { format(a, f"Restore   ·   {n.space+1}") } else { format(a, f"Workspace {n.space+1}") }
+    offer(a, r, query, caption(w), w.app_id, hint, marks.Shared(icons.Window), Command(shell.Activate(n.id)))
+}
+
+// An explicit '>' is followed by a single literal program name. Arguments
+// belong to the CLI's -- delimiter or the interactive terminal.
+pub fn executable(raw: str) -> str {
+    let clean = text.trim(raw)
+    if !text.starts_with(clean, ">") { return "" }
+    text.trim(str(clean[1..]))
+}
+
+pub fn selected(pos: i64, count: i64, step: i64) -> i64 {
+    if count <= 0 { return 0 }
+    (desk.limit(pos, 0, count - 1) + count + step % count) % count
+}

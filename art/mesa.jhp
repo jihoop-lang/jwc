@@ -1,0 +1,106 @@
+// Late light on a sandstone escarpment.
+import "ink.jhp" { WIDTH, abs, min, max, wash, profile, rough, render, mix }
+
+const PAPER = 0xf6dfb8
+const STONE = 0xdf935a
+const RED = 0xc36043
+const BRICK = 0xa24b36
+const EARTH = 0x70392f
+const RUST = 0x51302e
+const SAND = 0xe1ac6e
+const INK = 0x302629
+
+struct Land {
+    mountains: [WIDTH]i64, bench: [WIDTH]i64
+    butte: [WIDTH]i64, tail: [WIDTH]i64, dune: [WIDTH]i64, front: [WIDTH]i64
+}
+
+fn prepare(s: *Land) {
+    for x in 0..WIDTH {
+        s.mountains[x] = profile([[0, 625], [308, 803], [766, 760], [1100, 869],
+                [1260, 793], [1360, 797], [1469, 725], [1813, 750], [2046, 709],
+                [2289, 755], [2440, 709], [2560, 713]], x) + rough(84, x) / 2
+        s.bench[x] = profile([[0, 574], [104, 569], [112, 690], [203, 752],
+                [215, 825], [497, 950], [980, 893], [1581, 883], [1739, 856],
+                [1852, 820], [1896, 764], [2108, 770], [2126, 686], [2184, 680],
+                [2194, 618], [2371, 621], [2379, 585], [2560, 575]], x) + rough(5, x) / 5
+        s.butte[x] = profile([[0, 906], [321, 847], [364, 802], [424, 773],
+                [437, 630], [495, 630], [518, 565], [544, 548], [556, 443],
+                [612, 430], [626, 373], [837, 357], [862, 390], [893, 391],
+                [914, 503], [956, 543], [971, 684], [1021, 691], [1048, 535],
+                [1090, 538], [1100, 593], [1115, 592], [1138, 741], [1170, 750],
+                [1222, 841], [1416, 917], [1700, 956], [2560, 972]], x) + rough(6, x) / 3
+        s.tail[x] = profile([[0, 915], [636, 941], [1359, 965], [1528, 895],
+                [1550, 837], [1592, 832], [1615, 714], [1641, 638], [1680, 612],
+                [1827, 618], [1839, 673], [1855, 672], [1866, 731], [1902, 770],
+                [1922, 858], [2021, 923], [2360, 939], [2560, 1080]], x) + rough(94, x) / 4
+        s.dune[x] = profile([[0, 979], [114, 975], [394, 1020], [772, 1050],
+                [1248, 1091], [1723, 1050], [2066, 1030], [2439, 948], [2560, 969]], x) + rough(74, x) / 4
+        s.front[x] = profile([[0, 1130], [257, 1147], [508, 1200], [880, 1252], [1100, 1268],
+                [1478, 1376], [1675, 1397], [1848, 1349], [2070, 1284], [2350, 1212],
+                [2560, 1188]], x) + rough(67, x) / 3
+    }
+}
+
+fn stone(x: i64, y: i64, h: i64, f: i64) -> i64 {
+    let u = x + y / 16 + wash(15, x, y, 29, 37) / 92
+    let horizon = y + x / 19 + wash(69, x, y, 132, 17) / 80
+    let layer = wash(12, x / 3, horizon, 288, 27) + wash(75, x / 4, horizon, 178, 8) / 2
+    let split = wash(67, u, y, 33, 132) + wash(74, u, y, 14, 105) / 2 + f / 13
+    let shadow = wash(33, u, y, 67, 408) + split / 2
+    let depth = if h < 650 { 60 } else { 0 }
+    if y > 720 + abs(u - 790) / 5 + layer / 12 {
+        let grit = wash(66, x, y, 156, 47) / 2 + f / 10
+        if (u + y) % 9 < 3 && split > 269 { return RED }
+        return if shadow + grit < -135 { EARTH } else if grit > 78 { RED } else { BRICK }
+    }
+    if shadow < -104 - depth {
+        if split < -310 || (u % 9 < 3 && split < -44) { return RUST }
+        return EARTH
+    }
+    if shadow < 60 { return if (horizon % 9) < 3 { EARTH } else { BRICK } }
+    if split < -190 && layer < 130 { return BRICK }
+    if layer + split / 2 > 215 || y < h + 12 { return STONE }
+    if layer + split / 2 < -258 { return BRICK }
+    if (horizon % 12) < 2 { return STONE }
+    RED
+}
+
+fn sample(s: *Land, x: i64, y: i64, f: i64) -> i64 {
+    let dy = y - 913
+    if y > s.front[x] {
+        let delta = y - s.front[x]
+        let dust = wash(74, x, y, 136, 43) + f / 3
+        if delta < dust / 9 + 18 { return BRICK }
+        if delta < 67 + dust / 8 && (x + y * 2) % 12 <= 3 { return BRICK }
+        let d = (x - 2150)
+        let fold = 1242 + d * d / 13300 + wash(61, x, y, 251, 184) / 17
+        if y < fold { return EARTH }
+        if y > 1425 + x / 9 + dust / 29 { return INK }
+        return RUST
+    }
+    if y > s.dune[x] {
+        let dx = x - 1881
+        let cut = 1180 + dx * dx / 10500 + wash(7, x, y, 360, 91) / 28
+        let shade = wash(14, x, y, 13, 7) + f / 6
+        if y > cut { return if shade > 197 { BRICK } else { EARTH } }
+        if (y * 2 + x) % 13 <= 2 && shade > -192 { return STONE }
+        if y > cut - 50 && shade < 0 { return BRICK }
+        return RED
+    }
+    if y > 913 + rough(36, x) / 5 {
+        let line = wash(57, x, y, 276, 8) + wash(26, x, y, 118, 13) / 3
+        return if line > 236 || dy < 26 + line / 12 { STONE } else { SAND }
+    }
+    let contour = s.butte[x] + wash(5, x, y, 43, 8) / 105
+    if y >= contour { return stone(x, y, contour, f) }
+    let other = s.tail[x]
+    if y >= other { return mix(stone(x + 355, y * 4 / 3 - 256, other, f), STONE, 1, 4) }
+    if y >= s.bench[x] { return 0xd57e4e }
+    if y >= s.mountains[x] { return 0xe5a56c }
+    let cloud = wash(15, x, y, 447, 57) + wash(66, x, y, 161, 17) / 2
+    let streak = if y > 335 && cloud > 383 { 152 } else { 0 }
+    mix(0xd58a56, PAPER, (y + streak + f / 25) / 35, 21)
+}
+
+fn main() -> i64 { render(Land, prepare, sample) }

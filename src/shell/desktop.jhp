@@ -1,0 +1,156 @@
+// All UI state remains here, including launcher editing, transient menus,
+// painting, text, wallpapers and the mapping from hit tokens to operations.
+import jway as way
+import gui as g
+import gui.design as palette
+import gui.icons as icons
+import gui.widgets as ui
+import std.arena as mem
+import std.io { put }
+import std.task as task
+import std.time
+import std.string { to_c }
+import "../protocol.jhp" as proto
+import "../install.jhp" { sibling }
+import libjihoop.linux as os
+import "../protocol/client.jhp" as client
+import "../protocol/modes.jhp" as cli
+import "../paint.jhp" as p
+import "../language.jhp" as lang
+import "../date.jhp" as date
+import "../layout.jhp" as desk
+import "../layout.jhp" { max, min, limit }
+import "actions.jhp" as act
+import "icons.jhp" as marks
+import "gallery.jhp" as art
+
+pub struct Style {
+    insets: fn(i64, i64) -> proto.Insets
+    bar: fn(*App) -> bool, dock: fn(*App) -> bool
+    decoration: fn(*App, *proto.Item, g.Rect) -> bool
+    accent: i64, radius: i64, preview_radius: i64
+}
+
+const BAR = 36
+
+fn margins(width: i64, height: i64) -> proto.Insets {
+    let pad = if width >= 840 && height >= 560 { 20 } else { 10 }
+    proto.Insets { left: pad, top: BAR + pad, right: pad, bottom: pad, title: 32 }
+}
+
+pub fn defaults() -> Style {
+    Style { insets: margins, bar: topbar, dock: null, decoration: frame,
+        accent: palette.ACCENT, radius: 3, preview_radius: 2 }
+}
+
+struct Zone { box: g.Rect, owner: i64, action: act.Action, selected: act.Action }
+struct Zones { arena: *mem.Arena, list: [proto.MAX_AREAS]Zone, count: i64, serial: i64 }
+pub struct App {
+    win: g.Window, paint: p.Paint, state: *proto.State, style: Style
+    private connection: client.Client, private gallery: art.Gallery
+    private search: *ui.Field, private selection: i64, private first_row: i64, private current_month: i64
+    private date: date.Date, private panel: cli.Panel, private epoch: i64
+    private x: i64, private y: i64, private focused: bool
+    private history: [3]Zones, private zones: *Zones
+    private previous: proto.Layer, private shade: proto.Layer, private wallpaper: i64
+    private popup: g.Rect, private bar_height: i64
+    private failed: bool, private behind_panel: bool
+}
+
+fn screen(a: *App) -> g.Rect { g.rect(0, 0, a.win.width, a.win.height) }
+fn current(a: *App) -> *desk.Space { &a.state.model.spaces[a.state.model.current] }
+
+pub fn hovered(a: *App, box: g.Rect) -> bool { hot(a, box) }
+// Logical coordinates are relative to the output or a particular frame.
+// Keep string arguments alive until the matching input serial is retired.
+pub fn button(a: *App, owner: i64, box: g.Rect, request: proto.Request) -> bool {
+    let z = a.zones
+    let stable = match request {
+        proto.Execute(name) => proto.Execute(str(to_c(z.arena, name)))
+        proto.Copy(value) => proto.Copy(str(to_c(z.arena, value)))
+        _ => request
+    }
+    target(a, owner, box, act.Command(stable))
+}
+
+include "input.jhp"
+include "chrome.jhp"
+include "panels.jhp"
+include "render.jhp"
+
+fn setup(a: *App, ctx: *task.Context) -> bool {
+    let s = a.state
+    // A prebuilt shell can live in a separate installation. Source
+    // entries run from a temporary directory and borrow the desktop tree.
+    let local = sibling(ctx.mem, "../wallpapers")
+    let installed = local.len > 0 && os.os_file_info(to_c(ctx.mem, local), true).kind == os.OS_DIRECTORY
+    let root = task.getenv(ctx, "JWC_ROOT")
+    let wallpapers = if installed { local } else { format(ctx.mem, f"{root}/wallpapers") }
+    if !installed && task.getenv(ctx, "JIHOOP_GUI_ASSETS").len == 0 {
+        let assets = format(ctx.mem, f"{root}/assets")
+        if os.os_file_info(to_c(ctx.mem, assets), true).kind == os.OS_DIRECTORY {
+            task.set_env(ctx, "JIHOOP_GUI_ASSETS", assets)
+        }
+    }
+    if !g.offscreen(&a.win, s.model.width, s.model.height) ||
+        !p.load(&a.paint, &a.win, task.environment(ctx)) {
+        put(2, "jwc-shell: cannot open the drawing surface or load fonts\n")
+        return false
+    }
+    a.search = ui.field(ctx.mem, 512)
+    if !art.open(&a.win, &a.gallery, ctx.mem, wallpapers, task.getenv(ctx, "JWC_WALLPAPER")) {
+        put(2, "jwc-shell: cannot load wallpaper\n")
+        return false
+    }
+    true
+}
+
+fn serve(a: *App, ctx: *task.Context) -> i64 {
+    let c = &a.connection
+    if !client.connect(c, ctx.mem, 0) {
+        put(2, "jwc-shell: start with jwc --shell PROGRAM\n")
+        return 2
+    }
+    a.state = &c.state
+    while client.next(c) {
+        if c.state.policy || (c.state.serial == 1 && !setup(a, ctx)) { return 1 }
+        let w = &a.win
+        let m = &c.state.model
+        if w.width != m.width || w.height != m.height || w.scale != c.state.scale {
+            if w.drawing && !g.present(w) { return 1 }
+            if !g.resize_offscreen(w, m.width, m.height, c.state.scale) { return 1 }
+            a.previous = zeroed(proto.Layer)
+            a.shade = zeroed(proto.Layer)
+        }
+        let out = &c.frame
+        out.insets = a.style.insets(w.width, w.height)
+        out.radius = a.style.radius
+        out.preview_radius = a.style.preview_radius
+        for i in 0..a.gallery.count { out.wallpapers[i] = tr(a, art.name(i)) }
+        out.delay = 60000 - (time.unix_ns() / 1000000) % 60000
+        mem.reset_arena(a.paint.temp)
+        a.date = date.local()
+        input(a)
+        if a.failed || !draw(a) || !client.commit(c) {
+            if client.disconnected(c) { return 0 }
+            put(2, "jwc-shell: cannot commit desktop layers\n")
+            return 1
+        }
+    }
+    0
+}
+
+pub fn run(argc: i64, argv: **u8, style: Style) -> i64 {
+    let ctx = task.context(argc, argv)
+    let a = mem.alloc_one(App, ctx.mem)
+    a.style = style
+    for i in 0..a.history.len { a.history[i].arena = mem.arena() }
+    let rc = serve(a, ctx)
+    client.close(&a.connection)
+    for i in 0..a.history.len { mem.release(a.history[i].arena) }
+    art.close(&a.win, &a.gallery)
+    p.release(&a.paint)
+    g.close(&a.win)
+    mem.release(ctx.mem)
+    rc
+}

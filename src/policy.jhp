@@ -1,0 +1,48 @@
+// Each normal toplevel receives one initial placement opportunity. A
+// delayed decision cannot affect a reused slot or a closed window.
+fn policy_state(a: *App, h: *host.Host) -> bool {
+    var s = zeroed(act.State)
+    s.scale = a.win.scale
+    s.model = a.model
+    let m = &s.model
+    m.count = 0
+    for i in 0..desk.SPACES { m.spaces[i].active = 0 }
+    for i in 0..m.windows.len {
+        let n = &m.windows[i]
+        let t = &a.targets[i]
+        if n.id == 0 || n.dialog || t.policy_serial != 0 { n.id = 0; continue }
+        let w = way.window(&a.server, n.id)
+        if w == null { n.id = 0; continue }
+        m.count += 1
+        t.policy_serial = h.serial + 1
+        s.titles[i] = act.Window { title: str(w.title), app_id: str(w.app_id) }
+    }
+    if m.count == 0 && h.serial > 0 { h.dirty = false; return true }
+    host.configure(h, &s)
+}
+
+fn service_policy(a: *App, now: i64) -> bool {
+    let h = &a.plugin
+    if !host.live(h) { return true }
+    let rc = host.dispatch(h, now)
+    if rc < 0 { return false }
+    if rc > 0 {
+        for i in 0..h.frame.actions {
+            match h.frame.requests[i] {
+                act.Place(id, workspace, pinned) => {
+                    let t = target(a, id)
+                    let n = desk.find(&a.model, id)
+                    if t == null || n == null || t.policy_serial != h.serial { continue }
+                    if n.space != workspace { send_window(a, id, workspace, false) }
+                    pin(a, id, pinned)
+                }
+                _ => { return false }
+            }
+        }
+        h.ready = false
+        h.presented = h.serial
+        keyboard(a)
+        configure(a)
+    }
+    !h.dirty || h.waiting || policy_state(a, h)
+}

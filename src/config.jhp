@@ -1,7 +1,11 @@
-// Static, opt-in configuration. Parse every entry before opening a display or
-// starting a child. Argument vectors borrow strings from the decoded document.
+// Parse the entire opt-in profile before opening a display or launching
+// its applications. Static files and Jihoop profiles share one validator.
 import std.arena as mem
 import std.file
+import std.io { write_all }
+import std.task as task
+import std.process as proc
+import jway.input.keys as keys
 import std.json
 import std.option { Some, None }
 import std.result { Ok, Err }
@@ -12,9 +16,10 @@ import "options.jhp" as cli
 
 pub const MAX_APPS = 16
 pub struct Workspace { name: str, mode: desk.Mode, wallpaper: i64, master: i64 }
-pub struct Entry { name: str, keywords: str, argv: []str, space: i64, autostart: bool }
+pub struct Entry { name: str, keywords: str, argv: []str, space: i64, autostart: bool, key: str }
 pub struct Config {
     spaces: [desk.SPACES]Workspace, apps: [MAX_APPS]Entry, count: i64
+    shell: str, plugin: str, shortcuts: [256]i64
 }
 
 fn fields(a: *mem.Arena, v: *json.Value, allowed: []str) -> str {
@@ -29,14 +34,21 @@ fn fields(a: *mem.Arena, v: *json.Value, allowed: []str) -> str {
     ""
 }
 
-fn label(v: *json.Value, limit: i64) -> str {
+// Trim labels for display. Spaces in a program path can identify a
+// different executable, so pass that path to the launcher unchanged.
+fn setting(v: *json.Value, limit: i64, literal: bool) -> str {
     let raw = json.text(v)
     if raw == null { return "" }
-    let value = text.trim(str(raw))
+    let trimmed = text.trim(str(raw))
+    if trimmed.len == 0 { return "" }
+    let value = if literal { str(raw) } else { trimmed }
     if value.len > limit { return "" }
     for b in value { if b < 32 || b == 127 { return "" } }
     value
 }
+
+fn label(v: *json.Value, limit: i64) -> str { setting(v, limit, false) }
+fn program(v: *json.Value) -> str { setting(v, 4096, true) }
 
 fn workspace(a: *mem.Arena, w: *Workspace, v: *json.Value) -> str {
     let err = fields(a, v, ["name", "layout", "wallpaper", "master"])
@@ -64,7 +76,7 @@ fn workspace(a: *mem.Arena, w: *Workspace, v: *json.Value) -> str {
 }
 
 fn application(a: *mem.Arena, e: *Entry, v: *json.Value) -> str {
-    let err = fields(a, v, ["name", "argv", "keywords", "workspace", "autostart"])
+    let err = fields(a, v, ["name", "argv", "keywords", "workspace", "autostart", "key"])
     if err.len != 0 { return err }
     e.name = label(json.field(v, "name"), 96)
     if e.name.len == 0 { return "expected a name of 1 to 96 bytes" }
@@ -75,6 +87,13 @@ fn application(a: *mem.Arena, e: *Entry, v: *json.Value) -> str {
     if json.field(v, "workspace") != null {
         e.space = json.integer(json.field(v, "workspace"))
         if e.space < 1 || e.space > desk.SPACES { return "workspace must be between 1 and 4" }
+    }
+    if json.field(v, "key") != null {
+        e.key = label(json.field(v, "key"), 32)
+        let code = keys.code(e.key)
+        if code <= 1 || code == 29 || code == 42 || code == 56 || code == 125 {
+            return "key must name one non-modifier key other than Escape"
+        }
     }
     let auto = json.field(v, "autostart")
     if auto != null {
@@ -105,8 +124,16 @@ pub fn parse(a: *mem.Arena, config: *Config, raw: str) -> str {
         Ok(v) => { root = v }
         Err(issue) => { return format(a, f"line {issue.line}, column {issue.column}: {issue.message}") }
     }
-    let err = fields(a, root, ["workspaces", "apps"])
+    let err = fields(a, root, ["workspaces", "apps", "shell", "plugin"])
     if err.len != 0 { return err }
+    if json.field(root, "shell") != null {
+        next.shell = program(json.field(root, "shell"))
+        if next.shell.len == 0 { return "expected a shell program" }
+    }
+    if json.field(root, "plugin") != null {
+        next.plugin = program(json.field(root, "plugin"))
+        if next.plugin.len == 0 { return "expected a plugin program" }
+    }
     let spaces = json.field(root, "workspaces")
     if spaces != null && spaces.kind != json.ARRAY { return "workspaces must be an array" }
     for i, v in json.children(spaces) {
@@ -120,6 +147,11 @@ pub fn parse(a: *mem.Arena, config: *Config, raw: str) -> str {
         if i == next.apps.len { return "at most 16 launcher entries are supported" }
         let why = application(a, &next.apps[i], v)
         if why.len != 0 { return format(a, f"app {i+1}: {why}") }
+        let key = keys.code(next.apps[i].key)
+        if key > 0 {
+            if next.shortcuts[key] != 0 { return format(a, f"app {i+1}: duplicate shortcut") }
+            next.shortcuts[key] = i + 1
+        }
         next.count += 1
     }
     *config = next
@@ -130,6 +162,23 @@ pub fn read(a: *mem.Arena, config: *Config, path: str) -> str {
     let bytes = file.read(a, to_c(a, path), 131072)
     if bytes == null { return "cannot read configuration (expected a regular file up to 128 KiB)" }
     parse(a, config, str(view(bytes)))
+}
+
+// Source files are trusted programs, explicitly selected by the caller.
+// Only a bounded data document crosses back into the compositor.
+pub fn load(ctx: *task.Context, config: *Config, path: str) -> str {
+    if !text.ends_with(path, ".jhp") { return read(ctx.mem, config, path) }
+    let source = if path[0] == '-' { format(ctx.mem, f"./{path}") } else { path }
+    var cmd = task.command(ctx, [ctx.compiler, "run", "--offline", "-O3", source])
+    cmd.group = true
+    cmd.timeout_ms = 15000
+    let r = proc.capture(ctx.mem, &cmd, "", 0, 131072)
+    if r.timed_out { return "Jihoop profile timed out" }
+    if !r.started { return "cannot start Jihoop for the profile" }
+    if r.error != 0 { return "cannot capture profile (limit 128 KiB)" }
+    if r.stderr != null && r.stderr.len > 0 { write_all(2, r.stderr.data, r.stderr.len); }
+    if r.code != 0 || r.signal != 0 { return "Jihoop profile failed" }
+    parse(ctx.mem, config, str(view(r.stdout)))
 }
 
 pub fn configure(m: *desk.Model, config: *Config, o: *cli.Options) {

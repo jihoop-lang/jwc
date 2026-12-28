@@ -2,7 +2,24 @@
 
 [Korean](artwork.ko.md)
 
-The four original wallpapers were generated for this project with the built-in ImageGen tool. Each PNG is the original output. The compositor crops the image at display time. The screenshots and recording in the documentation show actual JWC frames.
+The four desktop prints are rendered from Jihoop source at 2560 × 1600. [Ridge](../art/ridge.jhp) uses cut shadows and snow fields. [Beacon](../art/beacon.jhp) varies the spacing of the waves with depth. [Mesa](../art/mesa.jhp) builds sandstone strata and dunes. [Signal](../art/signal.jhp) draws a radio telescope and a crescent moon. They share [paper grain, edge texture and RGB output](../art/ink.jhp).
+
+The shell uses centered cover, keeping proportions and cropping overhanging edges. Use Settings to change the current workspace. Run `./out/jwc --wallpaper FILE` for a custom image. The screenshots and [tour](jwc.mp4) show actual compositor frames.
+
+## Rebuild a print
+
+The PNG files are ready to use. To redraw them, install ImageMagick and run these commands from the checkout. For Mesa or Signal, replace `beacon` in the last two lines with `mesa` or `signal`.
+
+```sh
+jihoop build --offline -O3 art/ridge.jhp -o out/ridge
+./out/ridge | magick ppm:- -strip assets/ridge.png
+jihoop build --offline -O3 art/beacon.jhp -o out/beacon
+./out/beacon | magick ppm:- -strip +dither -colors 240 -define png:compression-level=9 PNG8:assets/beacon.png
+```
+
+## Earlier wallpapers
+
+The previous four wallpapers are preserved as their original ImageGen outputs in `assets/`. For example, launch `./out/jwc --wallpaper assets/afterglow.png` to use Afterglow.
 
 ## Generation prompts
 

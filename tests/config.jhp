@@ -1,4 +1,6 @@
 import "../src/config.jhp" as cfg
+import "../src/profile.jhp" as profile
+import jway.input.keys as keys
 import "../src/layout.jhp" as desk
 import "../src/options.jhp" as cli
 import std.task { Context, read }
@@ -11,21 +13,21 @@ pub fn test_studio(ctx: *Context) {
     let path: str = "examples/studio.json"
     expect_equal(cfg.read(ctx.mem, &config, path), "")
     expect_equal(config.count, 3)
-    expect(config.apps[0].autostart && config.apps[1].autostart && !config.apps[2].autostart)
+    expect(!config.apps[0].autostart && !config.apps[1].autostart && !config.apps[2].autostart)
     expect_equal(config.apps[1].space, 2)
-    expect_equal(config.apps[2].keywords, "집중 시간")
+    expect_equal(config.apps[2].keywords, "web browser")
     var o = zeroed(cli.Options)
-    expect(cli.parse(&o, ["--config", path]) && !o.demo && !o.layout_set)
+    expect(cli.parse(&o, ["--config", path]) && !o.layout_set)
     var m = zeroed(desk.Model)
     desk.size(&m, 1024, 640)
     cfg.configure(&m, &config, &o)
     expect(m.spaces[0].mode == desk.Stack && m.spaces[2].mode == desk.Grid)
     expect(m.spaces[0].ratio == 620 && m.spaces[1].ratio == 580)
-    expect_equal(config.spaces[2].name, "Canvas")
+    expect_equal(config.spaces[2].name, "Research")
     expect_equal(m.spaces[3].wallpaper, 3)
     var override = zeroed(cli.Options)
-    expect(cli.parse(&override, ["--config", path, "--layout", "float", "--demo"]))
-    expect(override.layout_set && override.demo)
+    expect(cli.parse(&override, ["--config", path, "--layout", "float", "--empty"]))
+    expect(override.layout_set && override.empty)
     cfg.configure(&m, &config, &override)
     for space in m.spaces { expect(space.mode == desk.Float) }
 }
@@ -61,4 +63,48 @@ pub fn test_reject(ctx: *Context) {
     let args = text.repeat(ctx.mem, "\"word\",", 64)
     let long = format(ctx.mem, f"[{args}\"last\"]")
     expect(cfg.parse(ctx.mem, &c, text.join(ctx.mem, ["{\"apps\":[{\"name\":\"x\",\"argv\":", long, "}]}"], "")).len > 0)
+}
+
+// Typed profiles preserve exact argument boundaries, explicit program paths and app shortcuts.
+pub fn test_jihoop(ctx: *Context) {
+    var entry = profile.app("A \"quoted\" app", ["path with spaces", "", "$FOO", "*", "line\nbreak"])
+    entry.key = "n"
+    entry.space = 2
+    var space = profile.workspace("Quiet", profile.Stack)
+    space.master = 67
+    var setup = profile.profile([space], [entry])
+    setup.shell = " a shell.jhp"
+    setup.plugin = "placement "
+    var config = zeroed(cfg.Config)
+    expect_equal(cfg.parse(ctx.mem, &config, profile.encode(ctx.mem, setup)), "")
+    expect_equal(config.shell, setup.shell)
+    expect_equal(config.plugin, setup.plugin)
+    expect_equal(config.count, 1)
+    expect_equal(config.spaces[0].master, 67)
+    expect_equal(config.shortcuts[keys.code("n")], 1)
+    expect_equal(config.apps[0].space, 2)
+    expect_equal(config.apps[0].name, entry.name)
+    expect_equal(config.apps[0].argv.len, entry.argv.len)
+    for i, arg in entry.argv { expect_equal(config.apps[0].argv[i], arg) }
+}
+
+// Reject duplicate or unreachable shortcuts and invalid programs without changing an existing profile.
+pub fn test_shortcuts(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    expect_equal(cfg.parse(ctx.mem, &c, "{\"shell\":\"kept\"}"), "")
+    for key in ["Shift", "Super", "Ctrl", "Alt", "Escape", "unknown"] {
+        var bad = profile.app("Test", ["test"])
+        bad.key = str(key)
+        let raw = profile.encode(ctx.mem, profile.profile(zeroed([]profile.Workspace), [bad]))
+        expect(cfg.parse(ctx.mem, &c, raw).len != 0)
+    }
+    var e = profile.app("Test", ["test"])
+    e.key = "F1"
+    let duplicate = profile.encode(ctx.mem, profile.profile(zeroed([]profile.Workspace), [e, e]))
+    expect(cfg.parse(ctx.mem, &c, duplicate).len != 0)
+    expect(cfg.parse(ctx.mem, &c, "{\"plugin\":false}").len != 0)
+    expect(cfg.parse(ctx.mem, &c, "{\"shell\":\"\"}").len != 0)
+    expect(cfg.parse(ctx.mem, &c, "{\"shell\":\"   \"}").len != 0)
+    expect(cfg.parse(ctx.mem, &c, "{\"plugin\":\"program\\n\"}").len != 0)
+    expect_equal(c.shell, "kept")
 }

@@ -4,23 +4,18 @@ import gui as g
 import std.arena as mem
 import std.path
 import std.string { to_c }
-import libjihoop.linux { os_readlink }
 
 pub const CUSTOM = 4
 pub struct Gallery { items: [5]g.Image, count: i64 }
 
 pub fn name(i: i64) -> str {
-    let names = ["Afterglow", "High tide", "Meadow", "Polar night", "Custom"]
+    let names = ["Ridge", "Beacon", "Mesa", "Signal", "Custom"]
     str(names[i])
 }
 
-pub fn open(w: *g.Window, out: *Gallery, a: *mem.Arena, custom: str) -> bool {
-    let exe = mem.alloc(a, 4097)
-    let n = os_readlink("/proc/self/exe", exe, 4096)
-    if n <= 0 || n >= 4096 { return false }
-    exe[n] = 0
-    let dir = path.join(a, path.dir(a, exe), "../wallpapers")
-    let files: [4]*u8 = ["afterglow.png", "tide.png", "meadow.png", "polar.png"]
+pub fn open(w: *g.Window, out: *Gallery, a: *mem.Arena, root: str, custom: str) -> bool {
+    let dir = to_c(a, root)
+    let files: [4]*u8 = ["ridge.png", "beacon.png", "mesa.png", "signal.png"]
     for i, file in files {
         var img = g.load_image(w, path.join(a, dir, file))
         if img.width == 0 { img = g.load_image(w, path.join(a, "assets", file)) }

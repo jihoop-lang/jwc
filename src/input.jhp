@@ -33,23 +33,10 @@ fn item(v: *View, id: i64) -> *Item {
     null
 }
 
-fn zone_at(a: *App, x: i64, y: i64) -> i64 {
-    var i = a.zones.count
-    while i > 0 {
-        if g.contains(a.zones.list[i - 1].box, x, y) { return i }
-        i -= 1
-    }
-    0
-}
+fn zone_at(a: *App, x: i64, y: i64) -> i64 { act.hit(&a.areas, 0, x, y) }
 
-type Part = Void | Body | Title | Edges | MinButton | MaxButton | CloseButton
-struct Pick { id: i64, part: Part, edge: i64, hit: scene.Hit }
-
-fn title_button(b: g.Rect, index: i64) -> g.Rect {
-    g.rect(b.x + b.width - 33 - index * 28, b.y + 5, 26, 26)
-}
-
-fn allowed_button(r: g.Rect, index: i64) -> bool { r.width >= 44 + index * 36 && r.height > desk.BAR }
+type Part = Void | Body | Title | Edges | Control
+struct Pick { id: i64, part: Part, edge: i64, hit: scene.Hit, control: i64 }
 
 fn border(r: g.Rect, x: i64, y: i64) -> i64 {
     let left = x < r.x + 3
@@ -80,7 +67,7 @@ fn pick(a: *App, x: i64, y: i64) -> Pick {
         }
         if n.space != a.model.current || n.hidden || a.panel != cli.Desktop { continue }
         let this_hit = hit.root == it.id
-        if !it.full && !(this_hit && hit.id != it.id) && g.contains(p.expand(r, 5), x, y) {
+        if !it.full && !(this_hit && hit.id != it.id) && g.contains(expand(r, 5), x, y) {
             if !desk.tiled(&a.model, n) && !n.maximized {
                 let edge = border(r, x, y)
                 if edge != 0 { result.edge = edge; result.part = Edges; result.id = n.id; return result }
@@ -88,11 +75,8 @@ fn pick(a: *App, x: i64, y: i64) -> Pick {
             if g.contains(r, x, y) && y < it.content.y {
                 result.id = n.id
                 result.part = Title
-                for i in 0..3 {
-                    if allowed_button(r, i) && g.contains(title_button(r, i), x, y) {
-                        result.part = if i == 0 { CloseButton } else if i == 1 { MaxButton } else { MinButton }
-                    }
-                }
+                result.control = act.hit(&a.areas, it.id, x - r.x, y - r.y)
+                if result.control != 0 { result.part = Control }
                 return result
             }
         }
@@ -132,7 +116,7 @@ fn gesture(a: *App, kind: Drag, origin: g.Rect, button: i64) {
     d.origin = origin
     d.box = origin
     d.dest = -1
-    a.full = true
+    invalidate(a)
 }
 
 fn begin_drag(a: *App, kind: Drag, id: i64, edge: i64, button: i64) {
@@ -142,7 +126,7 @@ fn begin_drag(a: *App, kind: Drag, id: i64, edge: i64, button: i64) {
     var r = it.frame
     if kind == Move && (n.snap != desk.Free || n.maximized) {
         let dx = (a.seat.x - r.x) * n.loose.width / max(1, r.width)
-        r = g.rect(a.seat.x - dx, a.seat.y - 18, n.loose.width, n.loose.height)
+        r = g.rect(a.seat.x - dx, a.seat.y - a.model.insets.title / 2, n.loose.width, n.loose.height)
     }
     gesture(a, kind, r, button)
     a.drag.id = id
@@ -165,6 +149,7 @@ fn update_drag(a: *App) {
     let dx = x - d.x
     let dy = y - d.y
     if !d.started && dx * dx + dy * dy < 16 { return }
+    let before = *d
     d.started = true
     let box = desk.work(m)
     if d.kind == Divide {
@@ -194,9 +179,15 @@ fn update_drag(a: *App) {
     } else {
         let w = way.window(&a.server, d.id)
         if w == null { cancel(a); return }
-        d.box = desk.resized(box, d.origin, d.edge, dx, dy, w.min_w, w.min_h, w.max_w, w.max_h)
+        d.box = desk.resized(box, m.insets.title, d.origin, d.edge, dx, dy, w.min_w, w.min_h, w.max_w, w.max_h)
     }
+    // The compositor can move an existing layer at input speed. Only
+    // changes to its decoration or drop affordance require a new commit.
     a.full = true
+    if !before.started || before.snap != d.snap || before.other != d.other ||
+        before.dest != d.dest || before.ratio != d.ratio || before.box.width != d.box.width {
+        refresh_shell(a)
+    }
 }
 
 fn finish_drag(a: *App) {
@@ -207,14 +198,14 @@ fn finish_drag(a: *App) {
     if d.kind == Divide {
         if d.started { current(a).ratio = d.ratio }
         a.seat.over_divider = false
-        a.full = true
+        invalidate(a)
         return
     }
     let n = desk.find(&a.model, d.id)
     if n == null { return }
     if d.kind == Transfer {
         if !d.started { choose(a, d.id); return }
-        if d.dest >= 0 { send_window(a, d.id, d.dest, false); a.selection = d.dest }
+        if d.dest >= 0 { send_window(a, d.id, d.dest, false); enqueue(a, act.Highlight(d.dest)) }
     } else if d.started {
         if d.kind == Swap { desk.swap(&a.model, d.id, d.other); }
         else if d.snap == desk.Fill { zoom(a, d.id, true, false) }
@@ -226,15 +217,6 @@ fn finish_drag(a: *App) {
     }
     if d.started { a.seat.last_id = 0 }
     animate(a)
-}
-
-fn edit(a: *App, e: g.Event) {
-    let w = if a.session.options.backend == cli.Nested { &a.win } else { null }
-    match ui.edit(a.search, w, e) {
-        ui.Changed => { a.selection = 0; a.full = true }
-        ui.Handled => { a.full = true }
-        _ => {}
-    }
 }
 
 fn snap_key(a: *App, id: i64, side: desk.Snap) {
@@ -250,6 +232,12 @@ fn snap_key(a: *App, id: i64, side: desk.Snap) {
 }
 
 fn shortcut(a: *App, code: i64) {
+    let entry = a.session.config.shortcuts[code]
+    if entry > 0 && !shifted(a) {
+        panel(a, cli.Desktop)
+        perform(a, act.Configured(entry - 1))
+        return
+    }
     let id = desk.active(&a.model)
     if code == keys.code("Space") { perform(a, act.Show(cli.Launcher)) }
     else if code == keys.code("Tab") { perform(a, act.Show(cli.Overview)) }
@@ -257,16 +245,18 @@ fn shortcut(a: *App, code: i64) {
     else if code == keys.code(",") { perform(a, act.Show(cli.Settings)) }
     else if code == keys.code("w") {
         if a.panel == cli.WindowMenu { panel(a, cli.Desktop) }
-        else if id != 0 { open_menu(a, id, (a.win.width - MENU_W) / 2, (a.win.height - MENU_H) / 2) }
+        else if id != 0 { open_menu(a, id, -1, -1) }
     }
-    else if code == keys.code("Return") { launch(a, app.Terminal) }
+    else if code == keys.code("Return") { perform(a, act.Terminal) }
     else if code >= 2 && code < 2 + desk.SPACES {
         if shifted(a) && id != 0 { send_window(a, id, code - 2, true) }
         else { switch_to(a, code - 2) }
     }
     else if code == keys.code("t") { layout(a, desk.next(current(a).mode)) }
     else if code == keys.code("d") { panel(a, cli.Desktop); show_desktop(a) }
-    else if code == keys.code("q") && shifted(a) { perform(a, act.Show(cli.Power)) }
+    else if code == keys.code("q") && shifted(a) {
+        if host.live(&a.shell) { perform(a, act.Show(cli.Power)) } else { ask_close(a) }
+    }
     else if code == keys.code("q") { perform(a, act.Close(id)) }
     else if code == keys.code("m") { perform(a, act.Maximize(id)) }
     else if code == keys.code("p") { perform(a, act.Pin(id)) }
@@ -291,8 +281,14 @@ fn raw(a: *App, code: i64, down: bool) {
     if !a.seat.focused { return }
     if code == 1 {
         if a.drag.kind != Idle { cancel(a); return }
-        if a.panel != cli.Desktop { panel(a, cli.Desktop); return }
-        if a.closing { a.closing = false; a.full = true; return }
+        if a.panel != cli.Desktop {
+            // Finish actions from earlier keys before retiring their epoch.
+            // No pending input means Escape can return focus immediately.
+            if a.events.count != 0 || (a.shell.waiting && a.shell.input) { a.dismiss_after_input = true }
+            else { panel(a, cli.Desktop) }
+            return
+        }
+        if a.closing { a.closing = false; invalidate(a); return }
         if a.server.popup_grab != 0 { dismiss(a); return }
     }
     if modifier(a) { shortcut(a, code); return }
@@ -301,44 +297,6 @@ fn raw(a: *App, code: i64, down: bool) {
         return
     }
     if a.panel == cli.Desktop { way.key(&a.server, code, true) }
-}
-
-fn stroke(a: *App, code: i64, mods: i64) {
-    let back = code == g.UP || code == g.LEFT || code == g.BACK_TAB || (code == 9 && (mods & g.SHIFT) != 0)
-    let step = if back { -1 } else { 1 }
-    if a.panel == cli.Overview {
-        if code == 13 { switch_to(a, a.selection); return }
-        if code >= 49 && code < 49 + desk.SPACES { switch_to(a, code - 49); return }
-        if code == g.UP || code == g.DOWN { a.selection = (a.selection + 2) % desk.SPACES }
-        else if code == 9 || code == g.LEFT || code == g.RIGHT || code == g.BACK_TAB {
-            a.selection = (a.selection + desk.SPACES + step) % desk.SPACES
-        } else if code >= 32 && code < 0x110000 {
-            panel(a, cli.Launcher)
-            edit(a, g.Stroke(code, mods))
-        }
-        a.full = true
-    } else if a.panel == cli.Launcher {
-        if code == 13 { select_entry(a, a.selection); return }
-        if code == 9 || code == g.UP || code == g.DOWN || code == g.BACK_TAB {
-            var r = zeroed(act.Result)
-            results(a, &r)
-            a.selection = act.selected(a.selection, r.count, step)
-            a.full = true
-        } else { edit(a, g.Stroke(code, mods)) }
-    } else if a.panel == cli.WindowMenu {
-        if code == 13 || code == 32 { menu_choice(a, a.selection); return }
-        if code >= 49 && code < 49 + desk.SPACES { menu_choice(a, MENU_ROWS + code - 49); return }
-        if code == 9 || code == g.BACK_TAB || code == g.UP || code == g.DOWN || code == g.LEFT || code == g.RIGHT {
-            a.selection = act.selected(a.selection, MENU_ROWS + desk.SPACES, step)
-            a.full = true
-        }
-    } else if a.panel == cli.Calendar {
-        if code == g.LEFT || code == g.RIGHT { perform(a, act.Month(step)) }
-        if code == g.HOME { perform(a, act.Month(0)) }
-    } else if a.panel == cli.Settings {
-        if code >= 49 && code < 49 + a.gallery.count { perform(a, act.Wallpaper(code - 49)) }
-        if code == 9 { layout(a, desk.next(current(a).mode)) }
-    } else if a.panel == cli.Power && code == 13 { ask_close(a) }
 }
 
 include "pointer.jhp"

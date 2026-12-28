@@ -1,0 +1,81 @@
+import std.arena as mem
+import std.io { put, write_all }
+
+pub const WIDTH = 2560
+pub const HEIGHT = 1600
+
+pub fn abs(x: i64) -> i64 { if x < 0 { -x } else { x } }
+pub fn min(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+pub fn max(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+pub fn clamp(x: i64, lo: i64, hi: i64) -> i64 { min(hi, max(lo, x)) }
+pub fn lerp(a: i64, b: i64, t: i64, n: i64) -> i64 { a + (b - a) * t / n }
+
+// Repeatable fibers, grain and shifts in the cut edge of a contour.
+pub fn fleck(seed: i64, x: i64, y: i64) -> i64 {
+    var n = (x + 113 * y + seed * 7057) & 0x3fffffff
+    n = ((n ^ (n >> 15)) * 0x45d9f3b) & 0x3fffffff
+    n = ((n ^ (n >> 12)) * 0x45d9f3b) & 0x3fffffff
+    ((n ^ (n >> 14)) & 1023) - 512
+}
+
+pub fn wash(seed: i64, x: i64, y: i64, sx: i64, sy: i64) -> i64 {
+    let i = x / sx
+    let j = y / sy
+    let tx = x % sx
+    let ty = y % sy
+    let a = lerp(fleck(seed, i, j), fleck(seed, i + 1, j), tx, sx)
+    let b = lerp(fleck(seed, i, j + 1), fleck(seed, i + 1, j + 1), tx, sx)
+    lerp(a, b, ty, sy)
+}
+
+pub fn profile(points: [][2]i64, x: i64) -> i64 {
+    for i in 1..points.len {
+        let a = points[i - 1]
+        let b = points[i]
+        if b[0] >= x { return lerp(a[1], b[1], x - a[0], b[0] - a[0]) }
+    }
+    HEIGHT
+}
+
+pub fn rough(seed: i64, x: i64) -> i64 {
+    let a = wash(seed, x, 0, 100, 1)
+    let b = wash(seed + 1, x, 0, 43, 1)
+    let c = wash(seed + 2, x, 0, 17, 1)
+    let d = wash(seed + 3, x, 0, 7, 1)
+    let e = wash(seed + 4, x, 0, 2, 1)
+    (a * 28 + b * 18 + c * 10 + d * 5 + e * 3) / 512
+}
+
+pub fn render(comptime Scene: type, comptime prepare: fn(*Scene),
+    comptime sample: fn(*Scene, i64, i64, i64) -> i64) -> i64 {
+    let a = mem.arena()
+    let landscape = mem.alloc_one(Scene, a)
+    prepare(landscape)
+    let row = mem.alloc(a, WIDTH * 3)
+    put(1, "P6\n2560 1600\n255\n")
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let f = fleck(71, x, y)
+            let color = sample(landscape, x, y, f)
+            let pigment = (f / 150 + wash(50, x, y, 3, 3) / 210 + wash(44, x, y, 64, 76) / 180) * 2
+            for c in 0..3 {
+                let ink = (color >> (16 - c * 8)) & 255
+                row[x * 3 + c] = clamp(ink + pigment, 0, 255) as u8
+            }
+        }
+        if !write_all(1, row, WIDTH * 3) { mem.release(a); return 1 }
+    }
+    mem.release(a)
+    0
+}
+
+// A thin wash of the second ink over the first.
+pub fn mix(a: i64, b: i64, fraction: i64, extent: i64) -> i64 {
+    let amount = clamp(fraction, 0, extent)
+    var color = 0
+    for channel in [0, 8, 16] {
+        let c = lerp((a >> channel) & 255, (b >> channel) & 255, amount, extent)
+        color = color | (c << channel)
+    }
+    color
+}

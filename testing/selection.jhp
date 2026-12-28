@@ -1,0 +1,42 @@
+// Single-field Wayland client used to check IME and selection forwarding.
+import gui as g
+import gui.widgets as ui
+import std.task as task
+import std.arena as mem
+
+fn run(ctx: *task.Context, w: *g.Window) -> i64 {
+    if ctx.args.len != 2 { return 2 }
+    let env = task.environment(ctx)
+    if !g.open(w, "Selection", 480, 184, env) { return 3 }
+    let face = g.interface_font(w, env, false)
+    let field = ui.field(ctx.mem, 1024)
+    let color = if ctx.args[0] == "first" { 0x212326 } else { 0x395061 }
+    g.enable_keyboard(w)
+    g.enable_text_input(w, g.PlainText)
+    while true {
+        if !g.clear(w, color) ||
+            !ui.draw_field(w, field, g.rect(8, 3, w.width - 16, 38), face, 16, "", true, ui.dark()) ||
+            !g.present(w) { return 4 }
+        let event = g.wait(w)
+        match event {
+            g.Quit => { return 0 }
+            g.Failed => { return 5 }
+            g.Key(_) => { continue }
+            g.Stroke(code, _) => {
+                if code == 13 { task.write(ctx, ctx.args[1], ui.value(field)); return 0 }
+            }
+            _ => {}
+        }
+        ui.edit(field, w, event)
+    }
+    0
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let ctx = task.context(argc, argv)
+    var w = zeroed(g.Window)
+    let rc = run(ctx, &w)
+    g.close(&w)
+    mem.release(ctx.mem)
+    rc
+}

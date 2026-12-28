@@ -19,3 +19,17 @@ A listener that stops accepting connections with its queue full can delay `jwc c
 ## Shutdown and device ownership
 
 [direct.jhp](../src/direct.jhp) uses Linux syscall numbers from `libjihoop.numbers` to save and restore the signal mask, receive termination through a pollable signal fd and manage close-on-exec flags on a borrowed DRM fd. A process starting with stdin closed must keep those descriptors out of the child's standard streams. A future `libjihoop.linux` binding for signal masks, signalfd and descriptor flags could replace the raw calls. Check `direct/signals`, `direct/stdio` and `virtual/monitor` in the appropriate environments.
+
+## Offscreen layers and snapshots
+
+With Canvas v0.1.0, call `clear(w, 0)` on an offscreen window and inspect the alpha channel returned by `read_pixels`. It is opaque. [The shell client](../src/protocol/client.jhp) sets the public `frame.clear` color after clearing to get transparent layer backgrounds. A Canvas clear operation accepting an RGBA value could replace that assignment. Test it over a contrasting surface and exercise `shell/panel`.
+
+GUI v1.1.0 provides the BMP writer in `gui/src/capture.jhp`. A program with only Canvas and jway can read BGRA pixels but cannot call that writer. [The compositor](../src/capture.jhp) currently streams the top-down rows to a private file and renames it. Moving the common writer to Canvas and re-exporting it from GUI would let both consumers use the same API. Keep `clients/snapshot` and the standalone capture check.
+
+## Clipboard access from an offscreen field
+
+With a GUI field and no parent window, `edit(field, null, Stroke(...))` returns `PasteUnavailable` for copy, cut and paste. [The desktop client](../src/shell/input.jhp) uses the field's public selection and pending-paste state to route these operations to the parent seat. A clipboard callback in `gui/widgets/field.jhp` could keep selection changes and delayed replies entirely in the widget. Check `shell/edit` and `shell/terminal`.
+
+## Staging several executables
+
+Jihoop 0.21.0 stages the package entry and its declared resources. Plain `jihoop stage` omits the companion shell. [The desktop target](../build.jhp) builds the shell in the staged tree. A package declaration for additional executable entries would let the standard stage and installation commands include it directly.

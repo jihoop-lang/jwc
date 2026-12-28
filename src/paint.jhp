@@ -1,33 +1,32 @@
 // Shell colours and text. Labels are retained by value, independent of
 // window stacking order or the arrival of a new notification.
 import gui as g
+import gui.design as d
 import "language.jhp" as lang
 import std.arena as mem
 import std.string { to_c }
 
-pub const BASE = 0x171b26
-pub const SURFACE = 0x222837
-pub const RULE = 0x374052
-pub const INK = 0xf6f7fc
-pub const MUTED = 0xa3afc5
-pub const MINT = 0x84e5d0
-pub const LILAC = 0xbab0ff
-pub const PEACH = 0xffb68b
-pub const BLUE = 0x89bcff
-pub const CORAL = 0xff8d83
+pub const BASE = d.CANVAS
+pub const SURFACE = d.PANEL
+pub const RULE = d.RULE
+pub const INK = d.TEXT
+pub const MUTED = d.SECONDARY
 
 pub struct Paint {
     w: *g.Window, body: *g.Face, bold: *g.Face, temp: *mem.Arena
+    fixed: *g.Face, fixed_bold: *g.Face
     labels: [192]g.Label, next: i64, count: i64, ko: bool
 }
 
 pub fn load(p: *Paint, w: *g.Window, env: **u8) -> bool {
     p.w = w
     p.ko = lang.korean(env)
-    p.body = g.bundled_font(w, env, false)
-    p.bold = g.bundled_font(w, env, true)
+    p.body = g.interface_font(w, env, false)
+    p.bold = g.interface_font(w, env, true)
+    p.fixed = g.mono_font(w, env, false, false)
+    p.fixed_bold = g.mono_font(w, env, true, false)
     p.temp = mem.arena()
-    p.body != null && p.bold != null
+    p.body != null && p.bold != null && p.fixed != null && p.fixed_bold != null
 }
 
 pub fn release(p: *Paint) {
@@ -41,8 +40,7 @@ pub fn begin(p: *Paint, color: i64) -> bool {
     g.clear(p.w, color)
 }
 
-fn label(p: *Paint, value: str, size: i64, strong: bool) -> *g.Label {
-    let face = if strong { p.bold } else { p.body }
+fn label(p: *Paint, value: str, size: i64, face: *g.Face) -> *g.Label {
     for i in 0..p.count {
         let item = &p.labels[i]
         if item.face == face && item.size == size && str(item.source) == value {
@@ -59,10 +57,16 @@ fn label(p: *Paint, value: str, size: i64, strong: bool) -> *g.Label {
 
 pub type Align = Left | Center | Right
 
-pub fn text(p: *Paint, value: str, r: g.Rect, size: i64, strong: bool, rgb: i64, align: Align) -> bool {
+fn line(p: *Paint, value: str, r: g.Rect, size: i64, face: *g.Face, rgb: i64, align: Align) -> bool {
     if r.width < 1 || r.height < 1 || value.len == 0 { return true }
-    let item = label(p, value, size, strong)
+    var item = label(p, value, size, face)
     if item == null { return g.atlas_full(p.w) }
+    if item.width > r.width {
+        let shown = g.ellipsize(p.temp, item, r.width)
+        if shown.len == 0 { return true }
+        item = label(p, shown, size, face)
+        if item == null { return g.atlas_full(p.w) }
+    }
     let space = if r.width > item.width { r.width - item.width } else { 0 }
     let x = r.x + match align { Left => 0, Center => space / 2, Right => space }
     let clipped = r.width < item.width || r.height < item.height
@@ -71,8 +75,16 @@ pub fn text(p: *Paint, value: str, r: g.Rect, size: i64, strong: bool, rgb: i64,
     (!clipped || g.unclip(p.w)) && drawn
 }
 
+pub fn text(p: *Paint, value: str, r: g.Rect, size: i64, strong: bool, rgb: i64, align: Align) -> bool {
+    line(p, value, r, size, if strong { p.bold } else { p.body }, rgb, align)
+}
+
+pub fn mono(p: *Paint, value: str, r: g.Rect, size: i64, strong: bool, rgb: i64, align: Align) -> bool {
+    line(p, value, r, size, if strong { p.fixed_bold } else { p.fixed }, rgb, align)
+}
+
 pub fn width(p: *Paint, value: str, size: i64, strong: bool) -> i64 {
-    let item = label(p, value, size, strong)
+    let item = label(p, value, size, if strong { p.bold } else { p.body })
     if item == null { 0 } else { item.width }
 }
 

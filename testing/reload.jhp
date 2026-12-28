@@ -1,0 +1,12 @@
+// A reloadable source with no dependencies outside the standard library.
+// It borrows the default shell from the test build.
+import std.task as task
+import libjihoop.linux { os_execve }
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let ctx = task.context(argc, argv)
+    let root = task.getenv(ctx, "JWC_ROOT")
+    let cmd = task.command(ctx, [format(ctx.mem, f"{root}/bin/jwc-shell")])
+    os_execve(cmd.argv[0], cmd.argv, cmd.env)
+    1
+}

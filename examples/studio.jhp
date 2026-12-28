@@ -1,0 +1,31 @@
+// Run from the checkout with ./out/jwc --config examples/studio.jhp.
+// Replace these PATH names with your own programs and argument lists.
+import "../src/profile.jhp" as jwc
+
+fn main() -> i64 {
+    var studio = jwc.workspace("Studio", jwc.Stack)
+    studio.master = 62
+
+    var editor = jwc.app("Jem", ["jem"])
+    editor.key = "e"
+    editor.keywords = "edit code"
+    editor.space = 1
+
+    var terminal = jwc.app("Terminal", ["jterm"])
+    terminal.key = "n"
+    terminal.keywords = "shell"
+    terminal.space = 2
+
+    var browser = jwc.app("Firefox", ["firefox"])
+    browser.key = "F8"
+    browser.keywords = "web browser"
+    browser.space = 3
+
+    var config = jwc.profile([
+            studio, jwc.workspace("Files", jwc.Float),
+            jwc.workspace("Research", jwc.Grid), jwc.workspace("Other", jwc.Float)
+        ], [editor, terminal, browser])
+    config.plugin = "examples/rules.jhp"
+    config.shell = "examples/ribbon.jhp"
+    jwc.publish(config)
+}

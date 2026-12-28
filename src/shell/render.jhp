@@ -1,0 +1,176 @@
+// The shell draws with GUI, then publishes only its own premultiplied
+// layers. Clients continue to be sampled directly by the compositor.
+fn shadow(w: *g.Window, bounds: g.Rect, radius: i64, large: bool) -> bool {
+    var b = bounds
+    b.y += if large { 8 } else { 3 }
+    var brush = p.tone(0, if large { 0.29f32 } else { 0.21f32 })
+    brush.softness = if large { 34.0f32 } else { 18.0f32 }
+    if !g.paint(w, b, radius as f32, brush) { return false }
+    b.y = bounds.y + 2
+    brush.softness = 6.0
+    g.paint(w, b, radius as f32, brush)
+}
+
+fn backdrop(a: *App, v: *proto.View) -> bool {
+    let w = &a.win
+    let m = &a.state.model
+    let overview = a.panel == cli.Overview
+    for i in 0..desk.SPACES {
+        let box = v.cards[i]
+        if box.x >= w.width || box.x + box.width <= 0 { continue }
+        let image = a.gallery.items[m.spaces[i].wallpaper]
+        if !art.picture(w, image, box, if overview { 2 } else { 0 }) { return false }
+        if overview && !card_label(a, i, box) { return false }
+    }
+    true
+}
+
+fn background(a: *App) -> bool {
+    let c = &a.connection
+    let wallpaper = current(a).wallpaper
+    let reuse = a.panel != cli.Overview
+    if reuse && a.previous.key != 0 && a.wallpaper == wallpaper {
+        return client.keep(c, a.previous)
+    }
+    if !g.clear(&a.win, palette.CANVAS) || !backdrop(a, &a.state.view) || !g.present(&a.win) { return false }
+    var l = client.layer(1, proto.Background, proto.TopLeft, screen(a))
+    if !client.attach(c, &l, &a.win, screen(a)) { return false }
+    a.previous = if reuse { l } else { zeroed(proto.Layer) }
+    a.wallpaper = wallpaper
+    true
+}
+
+// This is a scratch surface. Only marked rectangles will be sampled.
+// Present before reading so Canvas can render and transfer those regions
+// instead of taking a full mid-frame snapshot for every small layer.
+fn capture(a: *App, layer: *proto.Layer, crop: g.Rect) -> bool {
+    g.damage(&a.win, crop) && g.present(&a.win) && client.attach(&a.connection, layer, &a.win, crop)
+}
+
+// Pack small frames into a single offscreen pass. The middle scanline is
+// repeated at the destination. No client pixels enter the shell process.
+struct Strip { layer: proto.Layer, crop: g.Rect }
+fn flush(a: *App, strips: *[way.MAX_WINDOWS]Strip, count: i64) -> bool {
+    if count == 0 { return true }
+    for i in 0..count {
+        if !g.damage(&a.win, (*strips)[i].crop) { return false }
+    }
+    if !g.present(&a.win) { return false }
+    for i in 0..count {
+        let part = &(*strips)[i]
+        if !client.attach(&a.connection, &part.layer, &a.win, part.crop) { return false }
+    }
+    true
+}
+
+fn decorations(a: *App) -> bool {
+    let w = &a.win
+    let v = &a.state.view
+    var strips = zeroed([way.MAX_WINDOWS]Strip)
+    var count = 0
+    var x = 0
+    var y = 0
+    var row = 0
+    for i in 0..v.count {
+        var it = v.items[i]
+        if it.full || it.content.y == it.frame.y { continue }
+        let origin = it.frame
+        let bar = it.content.y - origin.y
+        let d = min(if it.preview { 14 } else { 28 }, max(0, (w.width - origin.width) / 2))
+        let height = min(origin.height, bar + 97)
+        let sw = origin.width + d * 2
+        let sh = height + d * 2
+        if x + sw > w.width { x = 0; y += row; row = 0 }
+        if y + sh > w.height {
+            if !flush(a, &strips, count) { return false }
+            count = 0
+            x = 0
+            y = 0
+            row = 0
+        }
+        if count == 0 && !client.transparent(w) { return false }
+        let crop = g.rect(x, y, sw, sh)
+        it.frame = g.rect(x + d, y + d, origin.width, height)
+        it.content = g.rect(x + d, y + d + bar, origin.width, height - bar)
+        it.radius = if it.preview { a.style.preview_radius } else { a.style.radius }
+        if !g.clip(w, crop) || !a.style.decoration(a, &it, origin) || !g.unclip(w) { return false }
+        var l = client.layer(100 + it.id, proto.Decoration, proto.TopLeft, g.rect(0, 0, sw, sh))
+        l.owner = it.id
+        l.margin = d
+        if origin.height > height { l.stretch = d + bar + 48 }
+        strips[count] = Strip { layer: l, crop }
+        count += 1
+        x += sw
+        row = max(row, sh)
+    }
+    flush(a, &strips, count)
+}
+
+fn lower(a: *App) -> bool {
+    let divider = a.state.view.divider
+    let drop = a.state.drag.drop
+    let w = &a.win
+    if divider.width > 0 {
+        var layer = client.layer(2, proto.Below, proto.TopLeft, divider)
+        if !client.transparent(w) || !grip(a, divider) || !capture(a, &layer, divider) { return false }
+    }
+    if drop.width > 0 {
+        var layer = client.layer(3, proto.DropTarget, proto.TopLeft, drop)
+        if !client.transparent(w) || !p.glass(w, drop, a.style.radius, a.style.accent, 0.19) ||
+            !g.stroke(w, drop, a.style.radius, 2.0, a.style.accent) ||
+            !capture(a, &layer, drop) { return false }
+    }
+    true
+}
+
+fn edges(a: *App) -> bool {
+    let w = &a.win
+    let c = &a.connection
+    let s = a.state
+    let n = desk.find(&s.model, desk.active(&s.model))
+    if a.panel == cli.Overview || (n != null && n.fullscreen) { return true }
+    let r = c.frame.insets
+    a.bar_height = r.top + 24
+    if !client.transparent(w) || !a.style.bar(a) || (a.style.dock != null && !a.style.dock(a)) { return false }
+    let top = g.rect(0, 0, w.width, min(w.height, a.bar_height))
+    var bar = client.layer(4, proto.Above, proto.TopLeft, top)
+    // Only styles that install a dock publish a bottom strip.
+    if a.style.dock == null || w.height == top.height { return capture(a, &bar, top) }
+    let h = min(w.height - top.height, r.bottom + 58)
+    let crop = g.rect(0, w.height - h, w.width, h)
+    var dock = client.layer(5, proto.Above, proto.BottomLeft, g.rect(0, 0, w.width, h))
+    g.damage(w, top) && g.damage(w, crop) && g.present(w) &&
+        client.attach(c, &bar, w, top) && client.attach(c, &dock, w, crop)
+}
+
+fn foreground(a: *App) -> bool {
+    let s = a.state
+    let w = &a.win
+    let modal = a.panel == cli.Launcher || a.panel == cli.Settings ||
+        a.panel == cli.Shortcuts || a.panel == cli.Power
+    if !modal { a.shade = zeroed(proto.Layer) }
+    if a.panel == cli.Desktop && !s.closing && s.toast.len == 0 && s.drag.ratio == 0 { return true }
+    // A constant tint scales to the full output. Publish it once, then
+    // send only the panel bounds and shadow while the query changes.
+    if modal {
+        if a.shade.key == 0 {
+            a.shade = client.layer(7, proto.Overlay, proto.TopLeft, screen(a))
+            if !client.transparent(w) || !p.glass(w, screen(a), 0, 0, 0.43) ||
+                !capture(a, &a.shade, g.rect(1, 1, 2, 2)) { return false }
+        } else if !client.keep(&a.connection, a.shade) { return false }
+    }
+    a.popup = zeroed(g.Rect)
+    if !client.transparent(w) || !split_label(a, s.view.divider) || !panels(a) { return false }
+    if a.popup.width == 0 { return true }
+    var layer = client.layer(6, proto.Overlay, proto.TopLeft, a.popup)
+    capture(a, &layer, a.popup)
+}
+
+fn draw(a: *App) -> bool {
+    // A press outside a menu dismisses it. Keep the desktop visible
+    // underneath but omit all of its control and title bar hit areas.
+    a.behind_panel = a.panel != cli.Desktop
+    if !background(a) || !lower(a) || !decorations(a) || !edges(a) { return false }
+    a.behind_panel = false
+    foreground(a)
+}

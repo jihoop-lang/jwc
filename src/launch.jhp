@@ -1,8 +1,9 @@
-// Every built-in is a separate Wayland client. A child inherits the
-// caller's arguments and working directory, with fresh desktop endpoints.
+// Clients inherit the caller's working directory and literal arguments,
+// with private display endpoints for this compositor.
 import std.task as task
 import std.arena as mem
 import std.process as proc
+pub import "install.jhp" { sibling }
 import std.string { to_c }
 import std.io { put }
 import std.time
@@ -11,16 +12,8 @@ import libjihoop.linux { os_mkdir, os_rmdir, os_id }
 import "options.jhp" as cli
 import "config.jhp" as config
 
-pub type Kind = External | Terminal | Focus | Notes | Sketch
-pub fn name(kind: Kind) -> str {
-    match kind {
-        External => "Window", Terminal => "Terminal", Focus => "Focus",
-        Notes => "Notes", Sketch => "Sketch"
-    }
-}
-
 pub struct Program {
-    child: proc.Child, kind: Kind, initial: bool, primary: bool
+    child: proc.Child, primary: bool
     space: i64, awaiting: bool
 }
 pub struct Session {
@@ -44,7 +37,7 @@ pub fn program(s: *Session, pid: i64) -> *Program {
     null
 }
 
-fn start(s: *Session, ctx: *task.Context, kind: Kind, args: []str, initial: bool, space: i64) -> bool {
+fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64) -> bool {
     var slot = 0
     while slot < s.clients.len && s.clients[slot].child.pid != 0 { slot += 1 }
     if slot == s.clients.len { put(2, "jwc: no free client slots\n"); return false }
@@ -57,9 +50,7 @@ fn start(s: *Session, ctx: *task.Context, kind: Kind, args: []str, initial: bool
     cmd.group = true
     cmd.env = environment(child.mem, cmd.env, str(s.dir), str(s.path))
     let p = &s.clients[slot]
-    p.kind = kind
-    p.initial = initial
-    p.primary = initial && kind == External && s.options.command.len > 0
+    p.primary = initial && s.options.command.len > 0
     p.space = space
     // A single command may wrap its graphical child. In that mode the
     // first mapped window is enough. Multi-app startup waits for each PID.
@@ -74,31 +65,15 @@ fn start(s: *Session, ctx: *task.Context, kind: Kind, args: []str, initial: bool
     ok
 }
 
-pub fn open_app(s: *Session, ctx: *task.Context, kind: Kind, initial: bool) -> bool {
-    let exe = "/proc/self/exe"
-    match kind {
-        Terminal => if initial { start(s, ctx, kind, [exe, "--app", "terminal", "--welcome"], true, 0) }
-        else { start(s, ctx, kind, [exe, "--app", "terminal"], false, 0) }
-        Focus => start(s, ctx, kind, [exe, "--app", "focus"], initial, 0)
-        Notes => start(s, ctx, kind, [exe, "--app", "notes"], initial, 0)
-        Sketch => start(s, ctx, kind, [exe, "--app", "sketch"], initial, 0)
-        External => false
-    }
-}
-
 pub fn configured(s: *Session, ctx: *task.Context, index: i64, initial: bool) -> bool {
     if index < 0 || index >= s.config.count { return false }
     let entry = &s.config.apps[index]
-    start(s, ctx, External, entry.argv, initial, entry.space)
+    start(s, ctx, entry.argv, initial, entry.space)
 }
 
 pub fn startup(s: *Session, ctx: *task.Context) -> bool {
-    if s.options.command.len > 0 { return start(s, ctx, External, s.options.command, true, 0) }
-    if s.options.demo {
-        for kind in [Terminal, Focus, Notes, Sketch] {
-            if !open_app(s, ctx, kind, true) { return false }
-        }
-    } else if !s.options.empty {
+    if s.options.command.len > 0 { return start(s, ctx, s.options.command, true, 0) }
+    if !s.options.empty {
         for i in 0..s.config.count {
             if s.config.apps[i].autostart && !configured(s, ctx, i, true) { return false }
         }
@@ -161,5 +136,5 @@ pub fn stop(s: *Session) {
 }
 
 pub fn executable(s: *Session, ctx: *task.Context, name: str) -> bool {
-    name.len > 0 && start(s, ctx, External, [name], false, 0)
+    name.len > 0 && start(s, ctx, [name], false, 0)
 }

@@ -1,6 +1,6 @@
 // Keep display and input devices opt-in. The compositor owns the scene and
 // the window. Restore the connector before releasing its Vulkan buffers.
-import gui as g
+import canvas as g
 import jway as way
 import jway.input.evdev as ev
 import jway.output.kms as kms

@@ -10,9 +10,9 @@ import std.testing { expect, expect_equal }
 import std.text
 
 // A new client connects directly to jwc. The outer test server only owns its process.
-fn terminal(d: *desk.Desktop, path: str) -> *way.App {
+fn launch_field(d: *desk.Desktop, exe: str, role: str, path: str) -> *way.App {
     let endpoint = format(d.ctx.mem, f"WAYLAND_DISPLAY={d.socket}")
-    way.launch(d.display, ["/usr/bin/env", endpoint, d.exe, "--app", "terminal", "/usr/bin/tee", path])
+    way.launch(d.display, ["/usr/bin/env", endpoint, exe, role, path])
 }
 
 fn current(d: *desk.Desktop, client: *way.App) -> *json.Value {
@@ -36,16 +36,19 @@ fn change(d: *desk.Desktop, frame: i64, before: str) {
     way.wait_pixels_after(d.w, frame, 4000, fn image => image != before)
 }
 
-// Two real terminals exchange Hangul through the inner selection, independent of the host.
+// Two clients exchange committed text without changing the host clipboard.
 pub fn test_clipboard(ctx: *Context) {
+    let exe = format(ctx.mem, f"{ctx.tmp}/selection client")
+    task.jihoop(ctx, ["build", "--offline", "testing/selection.jhp", "-o", exe])
+    task.set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{ctx.root}/out/assets"))
     let d = desk.open(ctx, ["--no-motion", "--empty"])
     let src = format(ctx.mem, f"{ctx.tmp}/source")
     let dst = format(ctx.mem, f"{ctx.tmp}/destination")
     way.clipboard_set(d.display, "host selection")
-    let first = terminal(d, src)
+    let first = launch_field(d, exe, "first", src)
     let n = current(d, first)
     let x = coord(n, "frame", 0)
-    let y = coord(n, "frame", 1) + 36
+    let y = coord(n, "frame", 1) + 32
     let blank = way.wait_pixels(d.w, fn image => image[((y + 100) * 1280 + x + 90) * 4 + 2] < 42)
     let frame = way.info(d.w).frame
     way.text(d.w, "", "하", 3, 3)
@@ -58,26 +61,24 @@ pub fn test_clipboard(ctx: *Context) {
     let drawn = way.info(d.w).frame
     way.drag(d.w, x + 15, y + 20, x + 150, y + 20, 4)
     change(d, drawn, committed)
-    key(d, "Ctrl+Shift+c")
-    let second = terminal(d, dst)
+    key(d, "Ctrl+c")
+    let second = launch_field(d, exe, "second", dst)
     let top = current(d, second)
     let px = coord(top, "frame", 0)
     let py = coord(top, "frame", 1)
-    let empty = way.wait_pixels(d.w, fn image => image[((py + 30) * 1280 + px + 350) * 4 + 2] == 38)
+    let empty = way.wait_pixels(d.w, fn image => image[((py + 100) * 1280 + px + 350) * 4 + 2] == 57)
     let prior = way.info(d.w).frame
-    key(d, "Ctrl+Shift+v")
+    key(d, "Ctrl+v")
     change(d, prior, empty)
     key(d, "Return")
-    key(d, "Ctrl+d")
     expect_equal(way.wait(second), 0)
     current(d, first)
     key(d, "Return")
-    key(d, "Ctrl+d")
     expect_equal(way.wait(first), 0)
     expect_equal(way.clipboard_get(d.display), "host selection")
     desk.close(d)
-    expect_equal(task.read(ctx, src), "한글\n")
-    expect_equal(task.read(ctx, dst), "한글\n")
+    expect_equal(task.read(ctx, src), "한글")
+    expect_equal(task.read(ctx, dst), "한글")
 }
 
 // The primary command receives individual arguments and supplies the exit status.
@@ -96,7 +97,7 @@ pub fn test_snapshot(ctx: *Context) {
     let exe = desk.binary(ctx)
     let path = format(ctx.mem, f"{ctx.tmp}/one frame.bmp")
     let result = task.output(ctx, [exe, "--size", "640", "400", "--snapshot", path,
-            "--", exe, "--app", "focus"])
+            "--", desk.fixture(ctx), "Beta"])
     expect_equal(result.code, 0)
     let pixels = task.read(ctx, path)
     expect(text.starts_with(pixels, "BM") && pixels.len >= 640 * 400 * 3 + 54)
@@ -114,7 +115,7 @@ pub fn test_wrapper(ctx: *Context) {
     let exe = desk.binary(ctx)
     let path = format(ctx.mem, f"{ctx.tmp}/wrapped.bmp")
     let result = task.output(ctx, [exe, "--size", "640", "400", "--snapshot", path,
-            "--", "/usr/bin/timeout", "5", exe, "--app", "focus"])
+            "--", "/usr/bin/timeout", "5", desk.fixture(ctx), "Beta"])
     expect_equal(result.code, 0)
     let image = task.read(ctx, path)
     expect(text.starts_with(image, "BM") && image.len >= 640 * 400 * 3 + 54)

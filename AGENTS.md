@@ -114,8 +114,8 @@ Follow the shared guide at [../.github/AGENTS.md](../.github/AGENTS.md).
   `src/main.jhp` uses jway's public server, scene and output modules. Keep
   stable IDs across dispatch. Pick the last presented scene, including during
   drag previews. Commit geometry once the user releases the button.
-- The four apps in `src/apps/` are standalone Wayland clients. Use argument
-  vectors with `std.task` and jway's launch environment for child programs.
+- Launch external Wayland clients with argument vectors, using `std.task`
+  and jway's launch environment. Leave the default session empty.
   Keep translated shell labels separate from client titles and user data.
 - The development tree under `out/` mirrors the staged layout. Keep resource
   declarations in `project.jhp` and generated files out of `.jihoop/deps`.
@@ -128,8 +128,8 @@ Run `jihoop fetch --locked` once, then `jihoop build --offline -O3`. Inspect
 - For layout, run `jihoop test --offline layout/restore layout/divider`.
 - For the nested shell, run
   `jihoop ci display --offline -O3 -- desktop/drag desktop/divider`.
-  This builds the locked parent when `JWAY` is unset. Pick `clients/clipboard`,
-  `terminal/input` or `desktop/korean` for focused integration checks.
+  This builds the locked parent when `JWAY` is unset. Pick `shell/edit`,
+  `shell/terminal` or `desktop/launcher` for focused integration checks.
 - For the offscreen backend, run
   `./out/jwc --lang ko --overview --snapshot out/overview.bmp`.
 - For direct output logic, run

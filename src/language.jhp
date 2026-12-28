@@ -18,17 +18,13 @@ pub fn korean(entries: **u8) -> bool {
 // and workspace names supplied by users are always rendered verbatim.
 pub fn label(ko: bool, value: str) -> str {
     if !ko { return value }
-    if value == "Terminal" { return "터미널" }
-    if value == "Notes" { return "메모" }
-    if value == "Sketch" { return "스케치" }
-    if value == "Focus" { return "집중" }
     if value == "Floating" { return "자유 배치" }
     if value == "Master" { return "주 창" }
     if value == "Grid" { return "격자" }
-    if value == "Afterglow" { return "저녁놀" }
-    if value == "High tide" { return "푸른 바다" }
-    if value == "Meadow" { return "초원" }
-    if value == "Polar night" { return "오로라" }
+    if value == "Ridge" { return "능선" }
+    if value == "Beacon" { return "등대" }
+    if value == "Mesa" { return "대지" }
+    if value == "Signal" { return "전파" }
     if value == "Custom" { return "내 사진" }
     if value == "Launcher" { return "앱 실행기" }
     if value == "Workspaces" { return "작업 공간" }
@@ -44,9 +40,6 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "No matches" { return "검색 결과가 없습니다" }
     if value == "Open application" { return "앱 열기" }
     if value == "Run executable" { return "프로그램 실행" }
-    if value == "New checklist" { return "새 할 일 목록" }
-    if value == "New canvas" { return "새 그림" }
-    if value == "New timer" { return "새 타이머" }
     if value == "Floating layout" { return "자유 배치" }
     if value == "Master layout" { return "주 창 배치" }
     if value == "Grid layout" { return "격자 배치" }
@@ -75,24 +68,9 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Disconnect" { return "연결 끊기" }
     if value == "A client exited with an error" { return "오류로 앱이 종료됐습니다" }
     if value == "Executable not found" { return "실행 파일을 찾을 수 없습니다" }
+    if value == "Shell reload failed" { return "셸을 다시 불러올 수 없습니다" }
     if value == "Could not start application" { return "앱을 실행할 수 없습니다" }
+    if value == "Could not start jterm" { return "jterm을 실행할 수 없습니다" }
     if value == "Desktop" { return "데스크톱" }
-    if value == "System" { return "시스템" }
-    if value == "Shell" { return "셸" }
-    if value == "Start shell" { return "셸 시작" }
-    if value == "Start" { return "시작" }
-    if value == "Pause" { return "일시 정지" }
-    if value == "Next" { return "다음" }
-    if value == "Resume" { return "계속" }
-    if value == "Brew coffee" { return "커피 내리기" }
-    if value == "Sketch a new layout" { return "새 레이아웃 그려 보기" }
-    if value == "Choose a color palette" { return "어울리는 색 고르기" }
-    if value == "Take a walk" { return "산책하기" }
-    if value == "Add a task" { return "할 일 추가" }
-    if value == "Untitled" { return "제목 없음" }
-    if value == "512-byte limit" { return "최대 512바이트" }
-    if value == "Invalid text" { return "잘못된 텍스트" }
-    if value == "Cannot paste" { return "붙여넣기 실패" }
-    if value == "List full" { return "목록이 찼습니다" }
     value
 }

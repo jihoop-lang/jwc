@@ -6,27 +6,166 @@ import std.task { Context }
 import std.testing { expect, expect_equal }
 import std.text
 
+fn panel(d: *desk.Desktop, name: str) {
+    desk.until(d, "status", fn raw => {
+            let state = json.decode(d.ctx.mem, raw)
+            str(json.get(state, "panel")) == name && !json.enabled(state, "shell_pending")
+        })
+}
+
+fn click(d: *desk.Desktop, x: i64, y: i64) {
+    way.motion(d.w, x, y)
+    way.click(d.w)
+    way.sync(d.w)
+}
+
+// A compact desktop starts empty. The first click outside settings only dismisses it.
+pub fn test_bar(ctx: *Context) {
+    let d = desk.open(ctx, ["--size", "640", "400", "--no-motion"])
+    panel(d, "desktop")
+    let initial = desk.status(d)
+    expect_equal(num(initial, "windows"), 0)
+    expect_equal(coord(initial, "size", 0), 640)
+    expect_equal(coord(initial, "insets", 1), 46)
+    click(d, 163, 16)
+    space(d, 4)
+    panel(d, "desktop")
+    click(d, 494, 16)
+    panel(d, "settings")
+    key(d, "Shift+Tab")
+    key(d, "]")
+    key(d, "Space")
+    panel(d, "settings")
+    expect_equal(str(json.get(space(d, 4), "layout")), "grid")
+    expect_equal(num(space(d, 4), "master"), 63)
+    expect(json.enabled(desk.status(d), "motion"))
+    key(d, "Space")
+    panel(d, "settings")
+    click(d, 67, 16)
+    panel(d, "desktop")
+    expect_equal(num(desk.status(d), "space"), 4)
+    click(d, 67, 16)
+    expect_equal(num(space(d, 1), "master"), 58)
+    desk.close(d)
+}
+
+// Running tasks stay in insertion order through minimize, restore and focus changes.
+pub fn test_tasks(ctx: *Context) {
+    let d = desk.pair(ctx)
+    panel(d, "desktop")
+    click(d, 278, 16)
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    active(d, "Beta")
+    panel(d, "desktop")
+    click(d, 278, 16)
+    active(d, "Alpha")
+    panel(d, "desktop")
+    click(d, 366, 16)
+    let beta = active(d, "Beta")
+    let right = coord(beta, "frame", 0) + coord(beta, "frame", 2)
+    let y = coord(beta, "frame", 1) + 16
+    panel(d, "desktop")
+    click(d, right - 47, y)
+    let full = window(d, "Beta", fn n => json.enabled(n, "maximized"))
+    panel(d, "desktop")
+    click(d, coord(full, "frame", 0) + coord(full, "frame", 2) - 47, coord(full, "frame", 1) + 16)
+    window(d, "Beta", fn n => !json.enabled(n, "maximized"))
+    panel(d, "desktop")
+    click(d, right - 76, y)
+    window(d, "Beta", fn n => json.enabled(n, "hidden"))
+    panel(d, "desktop")
+    click(d, 366, 16)
+    active(d, "Beta")
+    panel(d, "desktop")
+    click(d, right - 18, y)
+    desk.until(d, "list", fn raw => !text.contains(raw, "Beta"))
+    active(d, "Alpha")
+    desk.close(d)
+}
+
+// Hovering a scrolled result leaves it under the pointer. Filtering resets the viewport.
+pub fn test_launcher(ctx: *Context) {
+    let d = desk.open(ctx, ["--size", "640", "400", "--no-motion"])
+    panel(d, "desktop")
+    click(d, 24, 16)
+    panel(d, "launcher")
+    key(d, "Up")
+    panel(d, "launcher")
+    // Seven of ten commands fit. The second visible command is Calendar.
+    way.motion(d.w, 188, 146)
+    way.sync(d.w)
+    panel(d, "launcher")
+    way.click(d.w)
+    panel(d, "calendar")
+    key(d, "Escape")
+    panel(d, "desktop")
+    key(d, "Super+Space")
+    key(d, "Up")
+    way.type_text(d.w, "grid")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect_equal(str(json.get(space(d, 1), "layout")), "grid")
+    desk.close(d)
+}
+
+// Overflow remains reachable after a narrow resize, including from the last task.
+pub fn test_overflow(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+F8")
+    desk.until(d, "status", fn raw => num(json.decode(ctx.mem, raw), "windows") == 3)
+    way.resize(d.w, 640, 400)
+    desk.until(d, "status", fn raw => coord(json.decode(ctx.mem, raw), "size", 0) == 640)
+    panel(d, "desktop")
+    click(d, 297, 16)
+    panel(d, "overview")
+    key(d, "Escape")
+    panel(d, "desktop")
+    key(d, "Alt+Tab")
+    active(d, "Alpha")
+    panel(d, "desktop")
+    click(d, 234, 16)
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    desk.close(d)
+}
+
+// The launcher preserves a literal executable path with spaces after a failed attempt.
+pub fn test_program(ctx: *Context) {
+    let exe = desk.fixture(ctx)
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    panel(d, "launcher")
+    way.text(d.w, "> /no/such/jwc-client", "", -1, -1)
+    key(d, "Return")
+    panel(d, "launcher")
+    expect_equal(num(desk.status(d), "windows"), 0)
+    key(d, "Ctrl+a")
+    way.text(d.w, format(ctx.mem, f"> {exe}"), "", -1, -1)
+    key(d, "Return")
+    active(d, "External client")
+    panel(d, "desktop")
+    desk.close(d)
+}
+
 // Each shortcut is handled once, even with dual keyboard events from the parent.
 pub fn test_shortcuts(ctx: *Context) {
-    let d = desk.demo(ctx)
-    let term = active(d, "Terminal")
-    let id = num(term, "id")
+    let d = desk.pair(ctx)
+    let alpha = active(d, "Alpha")
+    let id = num(alpha, "id")
     key(d, "Alt+Tab")
-    active(d, "Focus")
+    active(d, "Beta")
     key(d, "Alt+Shift+Tab")
-    active(d, "Terminal")
+    active(d, "Alpha")
     key(d, "Super+Shift+4")
     expect_equal(num(space(d, 4), "active"), id)
-    expect_equal(num(active(d, "Terminal"), "space"), 4)
+    expect_equal(num(active(d, "Alpha"), "space"), 4)
     key(d, "Super+-")
-    window(d, "Terminal", fn n => json.enabled(n, "hidden"))
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
     expect_equal(num(space(d, 4), "active"), 0)
     key(d, "Ctrl+Alt+1")
-    active(d, "Focus")
+    active(d, "Beta")
     key(d, "Super+d")
-    window(d, "Focus", fn n => json.enabled(n, "hidden"))
+    window(d, "Beta", fn n => json.enabled(n, "hidden"))
     key(d, "Super+d")
-    active(d, "Focus")
+    active(d, "Beta")
     key(d, "Super+t")
     expect_equal(str(json.get(space(d, 1), "layout")), "master")
     key(d, "Super+t")
@@ -36,137 +175,142 @@ pub fn test_shortcuts(ctx: *Context) {
 
 // Resizing the host changes fullscreen buffers. Leaving fullscreen restores the frame.
 pub fn test_configure(ctx: *Context) {
-    let d = desk.demo(ctx)
-    let term = active(d, "Terminal")
-    expect_equal(str(json.get(term, "buffer")), "shm")
-    expect(!json.enabled(term, "direct"))
+    let d = desk.pair(ctx)
+    let alpha = active(d, "Alpha")
+    expect_equal(str(json.get(alpha, "buffer")), "shm")
+    expect(!json.enabled(alpha, "direct"))
     key(d, "Super+f")
-    window(d, "Terminal", fn n => json.enabled(n, "fullscreen") && coord(n, "size", 0) == 1280)
+    window(d, "Alpha", fn n => json.enabled(n, "fullscreen") && coord(n, "size", 0) == 1280)
     way.resize(d.w, 1024, 640)
-    window(d, "Terminal", fn n => coord(n, "size", 0) == 1024 && coord(n, "size", 1) == 640)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == 1024 && coord(n, "size", 1) == 640)
     key(d, "Super+f")
-    window(d, "Terminal", fn n => !json.enabled(n, "fullscreen") &&
-        coord(n, "size", 0) == coord(term, "size", 0))
+    window(d, "Alpha", fn n => !json.enabled(n, "fullscreen") &&
+        coord(n, "size", 0) == coord(alpha, "size", 0))
     key(d, "Super+Up")
-    window(d, "Terminal", fn n => json.enabled(n, "maximized") &&
-        coord(n, "size", 1) == coord(n, "frame", 3) - 36)
+    window(d, "Alpha", fn n => json.enabled(n, "maximized") &&
+        coord(n, "size", 1) == coord(n, "frame", 3) - 32)
     key(d, "Super+Down")
-    window(d, "Terminal", fn n => !json.enabled(n, "maximized") &&
-        coord(n, "size", 0) == coord(term, "size", 0))
+    window(d, "Alpha", fn n => !json.enabled(n, "maximized") &&
+        coord(n, "size", 0) == coord(alpha, "size", 0))
     desk.close(d)
 }
 
 // Restoring a zoomed tile keeps its workspace layout and its old floating snap.
 pub fn test_restore(ctx: *Context) {
-    let d = desk.demo(ctx)
+    let d = desk.pair(ctx)
     key(d, "Super+Left")
-    window(d, "Terminal", fn n => coord(n, "frame", 0) == 20)
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == 20)
     key(d, "Super+t")
     expect_equal(str(json.get(space(d, 1), "layout")), "master")
     key(d, "Super+w")
     key(d, "Return")
-    window(d, "Terminal", fn n => json.enabled(n, "maximized"))
+    window(d, "Alpha", fn n => json.enabled(n, "maximized"))
     key(d, "Super+w")
     key(d, "Return")
-    window(d, "Terminal", fn n => !json.enabled(n, "maximized"))
+    window(d, "Alpha", fn n => !json.enabled(n, "maximized"))
     expect_equal(str(json.get(space(d, 1), "layout")), "master")
     key(d, "Super+t")
     key(d, "Super+f")
-    window(d, "Terminal", fn n => json.enabled(n, "fullscreen"))
+    window(d, "Alpha", fn n => json.enabled(n, "fullscreen"))
     key(d, "Super+Down")
-    window(d, "Terminal", fn n => !json.enabled(n, "fullscreen"))
+    window(d, "Alpha", fn n => !json.enabled(n, "fullscreen"))
     expect_equal(str(json.get(space(d, 1), "layout")), "grid")
     key(d, "Super+t")
-    window(d, "Terminal", fn n => coord(n, "frame", 0) == 20 && coord(n, "frame", 2) == 614)
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == 20 && coord(n, "frame", 2) == 614)
     desk.close(d)
 }
 
 // A live split preview leaves both buffers alone until release. Escape discards the preview.
 pub fn test_divider(ctx: *Context) {
-    let d = desk.demo(ctx)
+    let d = desk.pair(ctx)
     let w = d.w
     key(d, "Super+t")
-    let term = window(d, "Terminal", fn n => coord(n, "size", 0) == 712)
-    let x = coord(term, "frame", 0) + coord(term, "frame", 2) + 6
-    window(d, "Focus", fn n => coord(n, "size", 0) == 516)
+    let alpha = window(d, "Alpha", fn n => coord(n, "size", 0) == 712)
+    let x = coord(alpha, "frame", 0) + coord(alpha, "frame", 2) + 6
+    window(d, "Beta", fn n => coord(n, "size", 0) == 516)
     way.wait_pixels(w, fn img => img[(1280 * 218 + 40) * 4 + 2] < 50)
     way.motion(w, x, 385)
     way.button(w, "left", true)
     let before = way.info(w).frame
     way.motion(w, 640, 385)
     let pixel = (1280 * 220 + 640) * 4
-    way.wait_pixels_after(w, before, 4000, fn img => img[pixel + 1] > img[pixel + 2] + 25)
+    // Shadows from both frames fall across the split line.
+    way.wait_pixels_after(w, before, 4000, fn img => img[pixel + 2] > 170 &&
+        img[pixel + 1] < 140 && img[pixel] < 110)
     expect_equal(num(space(d, 1), "master"), 58)
-    expect_equal(coord(active(d, "Terminal"), "size", 0), 712)
+    expect_equal(coord(active(d, "Alpha"), "size", 0), 712)
     key(d, "Escape")
     way.button(w, "left", false)
     way.wait_pixels(w, fn img => img[pixel + 1] < 80)
     expect_equal(num(space(d, 1), "master"), 58)
     way.drag(w, x, 385, 640, 385, 5)
-    window(d, "Focus", fn n => coord(n, "size", 0) == 614)
-    window(d, "Terminal", fn n => coord(n, "size", 0) == 614)
+    window(d, "Beta", fn n => coord(n, "size", 0) == 614)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == 614)
     expect_equal(num(space(d, 1), "master"), 50)
-    expect_equal(num(space(d, 1), "active"), num(term, "id"))
+    expect_equal(num(space(d, 1), "active"), num(alpha, "id"))
     key(d, "Super+2")
     expect_equal(num(space(d, 2), "master"), 58)
     desk.close(d)
 }
 
-// A pinned timer stays above a focused tile, yields to fullscreen, then returns to its original slot.
+// A pinned client stays above a focused tile, yields to fullscreen, then returns to its original slot.
 pub fn test_pin(ctx: *Context) {
-    let d = desk.demo(ctx)
+    let d = desk.pair(ctx)
     let w = d.w
     key(d, "Super+t")
     key(d, "Alt+Tab")
-    let timer = active(d, "Focus")
-    let id = num(timer, "id")
+    let client = active(d, "Beta")
+    let id = num(client, "id")
     let name = format(ctx.mem, f"{id}")
     key(d, "Super+p")
-    window(d, "Focus", fn n => json.enabled(n, "pinned") && coord(n, "size", 0) == 324)
-    window(d, "Terminal", fn n => coord(n, "size", 0) == 1240)
+    window(d, "Beta", fn n => json.enabled(n, "pinned") && coord(n, "size", 0) == 324)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == 1240)
     key(d, "Alt+Tab")
-    active(d, "Terminal")
-    let start = (602 * 1280 + 1000) * 4
+    active(d, "Alpha")
+    let pinned = window(d, "Beta", fn n => json.enabled(n, "pinned"))
+    let cx = coord(pinned, "frame", 0) + 90
+    let cy = coord(pinned, "frame", 1) + 16
+    let start = ((cy + 84) * 1280 + cx) * 4
     way.wait_pixels(w, fn img => img[start + 2] > 220 && img[start + 1] > 140)
     key(d, "Super+f")
-    window(d, "Terminal", fn n => json.enabled(n, "fullscreen") && coord(n, "size", 0) == 1280)
+    window(d, "Alpha", fn n => json.enabled(n, "fullscreen") && coord(n, "size", 0) == 1280)
     way.wait_pixels(w, fn img => img[start + 2] < 64)
     key(d, "Super+f")
     way.wait_pixels(w, fn img => img[start + 2] > 220)
-    // Visibility changes before the next presented frame. Wait for both
-    // the bare wallpaper and the restored title before clicking it.
-    let title = (280 * 1280 + 1000) * 4
+    // The wallpaper is user-selectable. Observe disappearance and return
+    // through the client color and the actual visibility flag.
     key(d, "Super+d")
-    way.wait_pixels(w, fn img => img[title + 2] > 180 && img[start + 1] < 140)
+    window(d, "Beta", fn n => json.enabled(n, "hidden"))
+    way.wait_pixels(w, fn img => img[start + 2] != 223 || img[start + 1] != 181)
     key(d, "Super+d")
-    active(d, "Terminal")
-    way.wait_pixels(w, fn img => img[title + 2] < 70 && img[start + 1] > 140)
-    way.motion(w, 1000, 280)
+    active(d, "Alpha")
+    way.wait_pixels(w, fn img => img[start + 2] == 223 && img[start + 1] == 181)
+    way.motion(w, cx, cy)
     way.click(w)
-    active(d, "Focus")
+    active(d, "Beta")
     key(d, "Super+w")
     for i in 0..5 { key(d, "Down") }
     key(d, "Return")
-    window(d, "Focus", fn n => !json.enabled(n, "pinned") && coord(n, "size", 0) == 516)
+    window(d, "Beta", fn n => !json.enabled(n, "pinned") && coord(n, "size", 0) == 516)
     desk.ctl(d, ["pin", name])
     desk.ctl(d, ["pin", name])
-    window(d, "Focus", fn n => json.enabled(n, "pinned"))
+    window(d, "Beta", fn n => json.enabled(n, "pinned"))
     desk.ctl(d, ["unpin", name])
-    window(d, "Focus", fn n => !json.enabled(n, "pinned"))
+    window(d, "Beta", fn n => !json.enabled(n, "pinned"))
     desk.close(d)
 }
 
 // The command socket acts on window IDs, survives bad requests, and exits cleanly.
 pub fn test_control(ctx: *Context) {
-    let d = desk.demo(ctx)
-    let term = active(d, "Terminal")
-    let id = format(ctx.mem, f"{num(term, "id")}")
+    let d = desk.pair(ctx)
+    let alpha = active(d, "Alpha")
+    let id = format(ctx.mem, f"{num(alpha, "id")}")
     expect(desk.send(d, ["focus", "99999"]).code != 0)
     expect(desk.send(d, ["wallpaper", "5"]).code != 0)
     expect_equal(desk.ctl(d, ["send", id, "4"]), "ok\n")
-    active(d, "Focus")
+    active(d, "Beta")
     desk.ctl(d, ["focus", id])
-    let w = active(d, "Terminal")
+    let w = active(d, "Alpha")
     expect_equal(num(w, "space"), 4)
     desk.ctl(d, ["layout", "grid"])
     desk.ctl(d, ["wallpaper", "2"])
@@ -174,32 +318,33 @@ pub fn test_control(ctx: *Context) {
     expect_equal(num(current, "wallpaper"), 2)
     expect_equal(str(json.get(current, "layout")), "grid")
     desk.ctl(d, ["hide", id])
-    window(d, "Terminal", fn n => json.enabled(n, "hidden"))
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
     desk.ctl(d, ["close", id])
-    desk.until(d, "list", fn raw => !text.contains(raw, "Terminal"))
+    desk.until(d, "list", fn raw => !text.contains(raw, "Alpha"))
     desk.ctl(d, ["quit"])
     desk.finish(d)
 }
 
 // A title drag commits only on release, Escape cancels, and edge drops snap.
 pub fn test_drag(ctx: *Context) {
-    let d = desk.demo(ctx)
+    let d = desk.pair(ctx)
     let w = d.w
-    let term = active(d, "Terminal")
-    let x = coord(term, "frame", 0)
-    let y = coord(term, "frame", 1)
-    let width = coord(term, "frame", 2)
-    let height = coord(term, "frame", 3)
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    let width = coord(alpha, "frame", 2)
+    let height = coord(alpha, "frame", 3)
     way.wait_pixels(w, fn img => img[(1280 * (y + 30) + x + 150) * 4 + 2] < 64)
     let before = way.info(w).frame
     way.drag(w, x + 130, y + 18, x + 190, y + 38, 5)
-    window(d, "Terminal", fn n => coord(n, "frame", 0) == x + 60 && coord(n, "frame", 1) == y + 20)
-    way.wait_pixels_after(w, before, 4000, fn img => img[(1280 * (y + 10) + x + 150) * 4 + 2] > 80)
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == x + 60 && coord(n, "frame", 1) == y + 20)
+    // Wait for the focus marker at its translated position, independently of the wallpaper.
+    way.wait_pixels_after(w, before, 4000, fn img => img[(1280 * (y + 36) + x + 61) * 4 + 2] > 230)
     let right = x + 60 + width - 1
     let bottom = y + 20 + height - 1
     let moved = way.info(w).frame
     way.drag(w, right, bottom, right + 60, bottom + 40, 5)
-    window(d, "Terminal", fn n => coord(n, "size", 0) == width + 60 && coord(n, "size", 1) == height + 4)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == width + 60 && coord(n, "size", 1) == height + 8)
     way.after(w, moved)
     way.motion(w, x + 160, y + 38)
     way.button(w, "left", true)
@@ -207,56 +352,83 @@ pub fn test_drag(ctx: *Context) {
     key(d, "Escape")
     way.button(w, "left", false)
     way.sync(w)
-    expect_equal(coord(active(d, "Terminal"), "frame", 0), x + 60)
+    expect_equal(coord(active(d, "Alpha"), "frame", 0), x + 60)
     way.key_down(w, "Super")
     way.drag(w, x + 200, y + 150, 1, 350, 4)
     way.key_up(w, "Super")
-    let snapped = window(d, "Terminal", fn n => coord(n, "frame", 0) == 20 &&
+    let snapped = window(d, "Alpha", fn n => coord(n, "frame", 0) == 20 &&
         coord(n, "frame", 1) == 56 && coord(n, "size", 0) == 614)
-    expect_equal(coord(snapped, "frame", 3), 658)
+    expect_equal(coord(snapped, "frame", 3), 724)
     desk.close(d)
 }
 
 // A live thumbnail can be dropped onto an empty workspace without losing focus.
 pub fn test_overview(ctx: *Context) {
-    let d = desk.demo(ctx)
+    let d = desk.pair(ctx)
     let w = d.w
     let prior = way.info(w).frame
     key(d, "Super+Tab")
-    way.wait_pixels_after(w, prior, 4000, fn img => img[(1280 * 180 + 125) * 4 + 2] < 55 &&
-        img[(1280 * 570 + 320) * 4 + 2] > 225)
+    way.wait_pixels_after(w, prior, 4000, fn img => img[(1280 * 250 + 168) * 4 + 2] == 33 &&
+        img[(1280 * 250 + 480) * 4 + 2] == 223)
     way.drag(w, 230, 260, 895, 595, 5)
-    window(d, "Terminal", fn n => num(n, "space") == 4)
+    window(d, "Alpha", fn n => num(n, "space") == 4)
     expect_equal(num(space(d, 1), "windows"), 1)
     key(d, "Return")
-    active(d, "Terminal")
+    active(d, "Alpha")
     expect_equal(num(space(d, 4), "windows"), 1)
     key(d, "Super+Tab")
     key(d, "Left")
     key(d, "Return")
-    active(d, "Sketch")
+    expect_equal(num(space(d, 3), "windows"), 0)
+    desk.close(d)
+}
+
+// Typing from the overview keeps queued keys and Hangul composition as the launcher opens.
+pub fn test_typeahead(ctx: *Context) {
+    let d = desk.open(ctx, ["--empty", "--no-motion", "--overview"])
+    panel(d, "overview")
+    way.type_text(d.w, "grid")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect_equal(str(json.get(space(d, 1), "layout")), "grid")
+    key(d, "Super+Tab")
+    panel(d, "overview")
+    way.text(d.w, "", "달", 3, 3)
+    panel(d, "launcher")
+    way.text(d.w, "달력", "", -1, -1)
+    key(d, "Return")
+    panel(d, "calendar")
+    key(d, "Escape")
+    key(d, "Super+Tab")
+    panel(d, "overview")
+    way.text(d.w, "주 창 배치", "", -1, -1)
+    key(d, "Return")
+    panel(d, "desktop")
+    expect_equal(str(json.get(space(d, 1), "layout")), "master")
     desk.close(d)
 }
 
 // The launcher accepts translated keys and IME commits, then finds minimized clients.
 pub fn test_search(ctx: *Context) {
-    let d = desk.open(ctx, ["--empty", "--no-motion"])
+    let d = desk.open(ctx, ["--config", desk.profile(ctx), "--no-motion"])
+    active(d, "Alpha")
+    window(d, "Beta", fn n => num(n, "space") == 2)
     key(d, "Ctrl+Alt+Space")
-    way.text(d.w, "", "메", 3, 3)
-    way.text(d.w, "메모", "", -1, -1)
+    way.text(d.w, "", "관", 3, 3)
+    way.text(d.w, "관측소", "", -1, -1)
     key(d, "Return")
-    let note = active(d, "Notes")
+    let found = active(d, "Gamma")
     key(d, "Super+-")
-    window(d, "Notes", fn n => json.enabled(n, "hidden"))
-    key(d, "Super+4")
+    window(d, "Gamma", fn n => json.enabled(n, "hidden"))
+    key(d, "Super+1")
     key(d, "Super+Space")
-    way.type_text(d.w, "NOTEZ")
+    way.type_text(d.w, "GAMMAZ")
     key(d, "BackSpace")
     key(d, "Return")
-    expect_equal(num(active(d, "Notes"), "id"), num(note, "id"))
-    expect_equal(num(space(d, 1), "windows"), 1)
+    expect_equal(num(active(d, "Gamma"), "id"), num(found, "id"))
+    expect_equal(num(space(d, 4), "windows"), 1)
     key(d, "Super+q")
-    desk.until(d, "list", fn raw => raw.len == 0)
+    desk.until(d, "list", fn raw => !text.contains(raw, "Gamma"))
     desk.close(d)
 }
 
@@ -269,6 +441,8 @@ pub fn test_panels(ctx: *Context) {
     key(d, "4")
     key(d, "Tab")
     key(d, "Escape")
+    // Escape must respect both preceding inputs even in the same batch.
+    desk.until(d, "status", fn raw => str(json.get(json.decode(ctx.mem, raw), "panel")) == "desktop")
     let p = space(d, 3)
     expect_equal(num(p, "wallpaper"), 4)
     expect_equal(str(json.get(p, "layout")), "master")
@@ -285,41 +459,39 @@ pub fn test_panels(ctx: *Context) {
 
 // Only explicit configuration starts custom programs. Keyword launches follow their assigned space.
 pub fn test_profile(ctx: *Context) {
-    let d = desk.open(ctx, ["--config", "examples/studio.json", "--no-motion"])
-    active(d, "Sketch")
-    window(d, "Notes", fn n => num(n, "space") == 2)
+    let d = desk.open(ctx, ["--config", desk.profile(ctx), "--no-motion"])
+    active(d, "Alpha")
+    window(d, "Beta", fn n => num(n, "space") == 2)
     let first = space(d, 1)
     expect_equal(str(json.get(first, "name")), "Studio")
     expect_equal(num(first, "master"), 62)
     expect_equal(str(json.get(first, "layout")), "master")
-    expect(!text.contains(desk.ctl(d, ["list"]), "Focus"))
+    expect(!text.contains(desk.ctl(d, ["list"]), "Gamma"))
     key(d, "Super+Space")
-    way.text(d.w, "집중 시간", "", -1, -1)
+    way.text(d.w, "관측소", "", -1, -1)
     key(d, "Return")
-    let focused = active(d, "Focus")
+    let focused = active(d, "Gamma")
     expect_equal(num(focused, "space"), 4)
     expect_equal(num(space(d, 4), "windows"), 1)
     desk.close(d)
 }
 
-// Korean titles accept English search terms without creating duplicates.
+// An external title stays verbatim when it matches a translated shell command.
 pub fn test_korean(ctx: *Context) {
-    let d = desk.open(ctx, ["--demo", "--lang", "ko", "--no-motion"])
-    desk.until(d, "list", fn reply => desk.find(d, reply, "집중") != null &&
-        desk.find(d, reply, "메모") != null && desk.find(d, reply, "스케치") != null)
-    active(d, "터미널")
-    let first = space(d, 1)
-    expect_equal(str(json.get(first, "name")), "저녁놀")
+    let d = desk.open(ctx, ["--lang", "ko", "--no-motion", "--", desk.fixture(ctx), "Calendar"])
+    let client = active(d, "Calendar")
+    key(d, "Super+-")
+    window(d, "Calendar", fn n => json.enabled(n, "hidden"))
     key(d, "Super+Space")
-    way.type_text(d.w, "notes")
+    way.type_text(d.w, "calendar")
     key(d, "Return")
-    active(d, "메모")
-    expect_equal(num(space(d, 2), "windows"), 1)
+    expect_equal(num(active(d, "Calendar"), "id"), num(client, "id"))
     key(d, "Super+Space")
-    way.text(d.w, "스케치", "", -1, -1)
+    way.text(d.w, "달력", "", -1, -1)
     key(d, "Return")
-    active(d, "스케치")
-    expect_equal(num(space(d, 3), "windows"), 1)
+    desk.until(d, "status", fn raw => str(json.get(json.decode(ctx.mem, raw), "panel")) == "calendar")
+    key(d, "Escape")
+    expect_equal(num(space(d, 1), "windows"), 1)
     desk.close(d)
 }
 
@@ -353,11 +525,14 @@ pub fn test_metrics(ctx: *Context) {
     desk.close(d)
 }
 
-// Focus animates once a second. A tick damages the timer, not the whole output.
+// A content change in the front client damages only its own buffer.
 pub fn test_damage(ctx: *Context) {
-    let d = desk.demo(ctx)
+    let d = desk.pair(ctx)
     key(d, "Alt+Tab")
-    active(d, "Focus")
+    let front = active(d, "Beta")
+    panel(d, "desktop")
+    let pixel = ((coord(front, "frame", 1) + 48) * 1280 + coord(front, "frame", 0) + 16) * 4
+    way.wait_pixels(d.w, fn img => img[pixel + 2] == 223 && img[pixel + 1] == 181)
     let previous = num(desk.status(d), "frames")
     key(d, "Space")
     let frame = desk.until(d, "status", fn data => {
@@ -371,32 +546,30 @@ pub fn test_damage(ctx: *Context) {
 
 // The title menu tiles the chosen window, sends it without following and retires stale IDs.
 pub fn test_menu(ctx: *Context) {
-    let d = desk.demo(ctx)
+    let d = desk.pair(ctx)
     let w = d.w
-    let term = active(d, "Terminal")
-    let x = coord(term, "frame", 0) + 100
-    let y = coord(term, "frame", 1) + 18
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0) + 100
+    let y = coord(alpha, "frame", 1) + 18
     way.wait_pixels(w, fn img => img[(1280 * (y + 12) + x) * 4 + 2] < 64)
-    let before = way.info(w).frame
     way.motion(w, x, y)
     way.click_button(w, "right")
-    way.wait_pixels_after(w, before, 4000, fn img => img[(1280 * (y + 160) + x + 260) * 4 + 2] < 45)
-    expect_equal(str(json.get(desk.status(d), "panel")), "window")
-    way.motion(w, x + 72, y + 161)
+    panel(d, "window")
+    way.motion(w, x + 72, y + 150)
     way.click(w)
-    window(d, "Terminal", fn n => coord(n, "frame", 0) == 20 && coord(n, "size", 0) == 614)
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == 20 && coord(n, "size", 0) == 614)
     key(d, "Super+w")
     key(d, "4")
-    active(d, "Focus")
-    window(d, "Terminal", fn n => num(n, "space") == 4)
+    active(d, "Beta")
+    window(d, "Alpha", fn n => num(n, "space") == 4)
     key(d, "Super+w")
-    let id = num(active(d, "Focus"), "id")
+    let id = num(active(d, "Beta"), "id")
     desk.ctl(d, ["close", format(ctx.mem, f"{id}")])
-    desk.until(d, "list", fn line => !text.contains(line, "Focus"))
+    desk.until(d, "list", fn line => !text.contains(line, "Beta"))
     expect_equal(str(json.get(desk.status(d), "panel")), "desktop")
     key(d, "Super+4")
     key(d, "Super+w")
     key(d, "Return")
-    window(d, "Terminal", fn n => coord(n, "size", 0) == coord(term, "size", 0))
+    window(d, "Alpha", fn n => coord(n, "size", 0) == coord(alpha, "size", 0))
     desk.close(d)
 }

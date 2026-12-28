@@ -1,7 +1,7 @@
 // jwc is both a Wayland display server and, in nested mode, a single
 // client of the parent display. All borrowed surfaces stay on this thread.
-import gui as g
-import gui.widgets as ui
+import canvas as g
+import libjihoop.linux as os
 import jway as way
 import jway.scene as scene
 import jway.output.vulkan as gpu
@@ -11,74 +11,58 @@ import std.json
 import std.string { to_c, append, view }
 import std.task as task
 import std.time
-import "../project.jhp" { project }
-import "apps/focus.jhp" as focus
-import "apps/notes.jhp" as notes
-import "apps/terminal.jhp" as terminal
-import "apps/sketch.jhp" as sketch
-import "actions.jhp" as act
+import "../core/project.jhp" { project }
+import "protocol.jhp" as act
+import "protocol.jhp" { Item, View, Menu }
+import "protocol/host.jhp" as host
+import "capture.jhp" { capture }
 import "config.jhp" as cfg
 import "control.jhp" as ctl
-import "date.jhp" as date
 import "direct.jhp" as direct
 import "endpoint.jhp" as endpoint
-import "gallery.jhp" as art
-import "icons.jhp" as icons
 import "launch.jhp" as app
-import "language.jhp" as lang
 import "layout.jhp" as desk
 import "layout.jhp" { max, min, limit }
 import "options.jhp" as cli
-import "paint.jhp" as p
 
 module vk = gpu.Vulkan(g)
 module partial = gpu.Partial(g)
 module dma = gpu.Direct(g)
 
 struct Target {
-    id: i64, width: i64, height: i64, active: bool, kind: app.Kind
-    demo: bool, tucked: bool
-}
-struct Item {
-    id: i64, frame: g.Rect, content: g.Rect, clip: g.Rect, radius: i64
-    full: bool, preview: bool
-}
-struct View {
-    items: [way.MAX_WINDOWS]Item, count: i64
-    cards: [desk.SPACES]g.Rect, divider: g.Rect
+    id: i64, width: i64, height: i64, active: bool
+    tucked: bool, policy_serial: i64, source_w: i64, source_h: i64
 }
 struct Seat {
     focused: bool, inside: bool, x: i64, y: i64, dx: i64, dy: i64
     raw: [256]bool, buttons: i64, grab: scene.Hit, field: bool
-    last_press: i64, last_id: i64, hover: i64, over_button: i64, over_divider: bool
+    last_press: i64, last_id: i64, hover: i64, over_button: i64, over_divider: bool, card: i64
 }
 type Drag = Idle | Move | Resize | Swap | Transfer | Divide
 struct Gesture {
     kind: Drag, id: i64, origin: g.Rect, box: g.Rect, x: i64, y: i64
     button: i64, edge: i64, started: bool, snap: desk.Snap, other: i64, dest: i64, ratio: i64
 }
-struct Zone { box: g.Rect, action: act.Action }
-struct Zones { list: [96]Zone, count: i64 }
-struct Menu { id: i64, x: i64, y: i64 }
 struct App {
-    ctx: *task.Context, temp: *mem.Arena, win: g.Window, paint: p.Paint, gallery: art.Gallery
+    ctx: *task.Context, temp: *mem.Arena, win: g.Window
+    shell: host.Host, replacement: host.Host, plugin: host.Host
     server: way.Server, cache: gpu.Cache(g.Window, g.Image), session: app.Session
     monitor: *direct.Monitor, signals: direct.Signals, control: ctl.Control, listener: endpoint.Listener
     model: desk.Model, targets: [way.MAX_WINDOWS]Target, pending: i64
-    seat: Seat, drag: Gesture, panel: cli.Panel, zones: Zones, menu: Menu
-    search: *ui.Field, selection: i64, current_month: i64
-    date: date.Date, minute: i64, toast: str, until: i64
+    seat: Seat, drag: Gesture, panel: cli.Panel, menu: Menu
+    areas: act.Areas, epoch: i64, paste_epoch: i64, events: act.Events, queue: *mem.Arena, queued: i64
+    toast: str, until: i64, started: bool, dismiss_after_input: bool, composing: bool, retired: bool
     previous: scene.Frame, clock: scene.Clock, shown: View, from: View
-    tween: ui.Tween, moving: bool, repaint: bool, full: bool, motion: bool
-    arranged: bool, closing: bool, quitting: bool, frames: i64
+    transition: i64, moving: bool, repaint: bool, full: bool, motion: bool
+    closing: bool, quitting: bool, frames: i64
 }
 
 include "session.jhp"
 include "commands.jhp"
 include "input.jhp"
 include "render.jhp"
-include "chrome.jhp"
-include "panels.jhp"
+include "bridge.jhp"
+include "policy.jhp"
 
 fn fail(message: *u8) -> i64 {
     put(2, "jwc: ")
@@ -88,32 +72,30 @@ fn fail(message: *u8) -> i64 {
 }
 
 fn timeout(a: *App, now: i64) -> i64 {
-    // Wake on the next wall-clock minute or on a pending child exit. An
-    // idle desktop with no children does not render at the monitor rate.
-    var delay = 60000 - (time.unix_ns() / 1000000) % 60000
+    var delay = 60000
     if a.session.count > 0 { delay = min(delay, 150) }
     if a.until != 0 { delay = min(delay, max(0, a.until - now)) }
-    if a.repaint || a.full || a.moving || (a.monitor != null && a.monitor.dirty) {
+    if a.started && (a.repaint || a.full || a.moving || (a.monitor != null && a.monitor.dirty)) {
         delay = min(delay, scene.wait(&a.clock, &a.server, 1, now))
     }
     if a.session.options.snapshot.len != 0 { delay = min(delay, 35) }
-    ctl.wait(&a.control, delay)
+    delay = host.wait(&a.replacement, now, delay)
+    ctl.wait(&a.control, host.wait(&a.plugin, now, host.wait(&a.shell, now, delay)))
 }
 
 fn tick(a: *App, now: i64) {
-    let minute = time.unix_ns() / 60000000000
-    if minute != a.minute {
-        a.minute = minute
-        a.date = date.local()
-        a.full = true
+    if a.until != 0 && now >= a.until { a.until = 0; refresh_shell(a) }
+    if a.shell.wake != 0 && now >= a.shell.wake {
+        a.shell.wake = 0
+        a.shell.dirty = true
     }
-    if a.until != 0 && now >= a.until { a.until = 0; a.full = true }
 }
 
 fn snapshot_ready(a: *App, now: i64, start: i64) -> bool {
     if a.frames == 0 || a.full || a.repaint || a.moving || a.session.done { return false }
+    if a.plugin.dirty || a.plugin.waiting { return false }
+    if !a.started || a.shell.dirty || a.shell.waiting || a.shell.ready { return false }
     let o = &a.session.options
-    if o.demo && !a.arranged { return false }
     if o.command.len > 0 && a.model.count == 0 { return false }
     for p in a.session.clients { if p.awaiting { return false } }
     a.pending == 0 || now - start >= 2500
@@ -148,30 +130,47 @@ fn loop(a: *App) -> i64 {
     while true {
         let now = time.millis()
         tick(a, now)
+        if !service_policy(a, now) {
+            put(2, "jwc: plugin disconnected\n")
+            host.close(&a.plugin, &a.win)
+            if snapshot { return 1 }
+        }
+        if !service_shell(a, now) { return fail("shell failed to provide the requested desktop or wallpaper") }
+        if a.quitting || (a.closing && a.model.count == 0) { return 0 }
+        if !a.started && (!host.live(&a.shell) || a.shell.ready) {
+            if !app.startup(&a.session, a.ctx) { return fail("client launch failed") }
+            a.started = true
+        }
         if !app.reap(&a.session) { return fail("cannot reap a client") }
         if a.session.failed {
             a.session.failed = false
             notify(a, "A client exited with an error")
         }
         if a.session.done && !snapshot { return a.session.status }
-        if a.full || a.repaint || a.moving || (a.monitor != null && a.monitor.dirty) {
+        if a.started && (a.full || a.repaint || a.moving || (a.monitor != null && a.monitor.dirty)) {
             let left = scene.wait(&a.clock, s, 1, now)
             if left < 0 { return fail("invalid output clock") }
-            if left == 0 && !render(a, now) { return fail("cannot compose the desktop") }
+            if left == 0 {
+                if !render(a, now) { return fail("cannot compose the desktop") }
+                if !publish(a) { detach_shell(a) }
+            }
         }
         if snapshot {
             if snapshot_ready(a, now, start) {
-                if !g.capture(&a.win, to_c(a.ctx.mem, o.snapshot)) { return fail("cannot save screenshot") }
+                if !capture(a.ctx, &a.win, o.snapshot) { return fail("cannot save screenshot") }
                 return 0
             }
-            if now - start > 10000 || a.session.done || (o.demo && a.session.count < 4) {
+            if now - start > 10000 || a.session.done {
                 return fail("clients did not present a frame for the screenshot")
             }
         }
         mem.reset_arena(a.temp)
         var batch = zeroed(way.Watches)
-        if !way.watches(s, &batch) || !endpoint.watch(&a.listener, &batch) ||
-            !ctl.watches(&a.control, &batch) { return fail("cannot track clients") }
+        if !way.watches(s, &batch) || !endpoint.watch(&a.listener, &batch) { return fail("cannot track clients") }
+        host.watch(&a.shell, &batch)
+        host.watch(&a.replacement, &batch)
+        host.watch(&a.plugin, &batch)
+        if !ctl.watches(&a.control, &batch) { return fail("cannot track controls") }
         let event = direct.poll(a.monitor, &a.signals, parent, &batch, timeout(a, time.millis()))
         match event {
             g.Failed => { return fail("output closed or input failed") }
@@ -217,7 +216,7 @@ fn start(a: *App, ctx: *task.Context) -> i64 {
     let w = &a.win
     a.ctx = ctx
     a.temp = mem.arena()
-    a.search = ui.field(ctx.mem, 512)
+    a.queue = mem.arena()
     if !direct.watch(&a.signals) { return fail("cannot monitor termination signals") }
     if !app.prepare(&a.session, ctx.mem) { return fail("cannot create a private runtime directory") }
     let env = task.environment(ctx)
@@ -238,23 +237,26 @@ fn start(a: *App, ctx: *task.Context) -> i64 {
     }
     partial.enable(&a.cache)
     if o.zero_copy && !dma.install(s, w, &a.cache) { return fail("linear DMA-BUF import unavailable") }
-    if !p.load(&a.paint, w, env) { return fail("cannot load bundled GUI fonts") }
-    if !art.open(w, &a.gallery, ctx.mem, o.wallpaper) { return fail("cannot load wallpaper") }
     if o.control.len > 0 && !ctl.open(&a.control, to_c(ctx.mem, o.control)) {
         return fail("control socket needs an unused path in a private directory")
     }
     desk.size(&a.model, w.width, w.height)
     cfg.configure(&a.model, &a.session.config, o)
     a.model.current = o.space
-    if o.wallpaper.len != 0 { current(a).wallpaper = art.CUSTOM }
+    if o.wallpaper.len != 0 { current(a).wallpaper = 4 }
     a.motion = !o.no_motion
     a.panel = o.panel
-    if o.panel == cli.Overview { a.selection = o.space }
+    a.epoch = 1
     a.seat.focused = true
     a.seat.x = -1
     a.seat.y = -1
     a.full = true
-    if !app.startup(&a.session, ctx) { return fail("client launch failed") }
+    if o.plugin.len != 0 && !host.open(&a.plugin, ctx, &a.session, true) {
+        return fail("cannot launch policy plugin")
+    }
+    if !o.bare && !host.open(&a.shell, ctx, &a.session, false) {
+        return fail("cannot launch shell (use --no-shell to run the compositor alone)")
+    }
     if o.snapshot.len == 0 {
         put(2, "jwc: WAYLAND_DISPLAY=")
         put(2, a.session.path)
@@ -273,50 +275,53 @@ fn run(ctx: *task.Context) -> i64 {
     if args.len == 1 && (args[0] == "--help" || args[0] == "-h") { cli.usage(1); return 0 }
     if args.len == 2 && args[0] == "--check-config" {
         var config = zeroed(cfg.Config)
-        let error = cfg.read(ctx.mem, &config, args[1])
+        let error = cfg.load(ctx, &config, args[1])
         if error.len > 0 { return fail(to_c(ctx.mem, error)) }
         println("ok")
         return 0
     }
     if args.len > 0 && args[0] == "ctl" { return ctl.client(ctx, args[1..]) }
-    if args.len >= 2 && args[0] == "--app" {
-        if args[1] == "terminal" { return terminal.run(ctx, args[2..]) }
-        if args.len == 2 {
-            if args[1] == "focus" { return focus.run(ctx) }
-            if args[1] == "notes" { return notes.run(ctx) }
-            if args[1] == "sketch" { return sketch.run(ctx) }
-        }
-        cli.usage(2)
-        return 2
-    }
     let a = mem.alloc_one(App, ctx.mem)
     let o = &a.session.options
     if !cli.parse(o, args) { cli.usage(2); return 2 }
     if o.backend == cli.Probe { return direct.outputs(&o.kms, ctx.mem) }
     if o.language.len != 0 { task.set_env(ctx, "JWC_LANG", o.language) }
     if o.config.len != 0 {
-        let error = cfg.read(ctx.mem, &a.session.config, o.config)
+        let config = &a.session.config
+        let error = cfg.load(ctx, config, o.config)
         if error.len > 0 { return fail(to_c(ctx.mem, error)) }
+        if !o.bare && o.shell.len == 0 { o.shell = config.shell }
+        if o.plugin.len == 0 { o.plugin = config.plugin }
+    }
+    // A standalone installation needs no desktop files. Explicitly
+    // requested components must still exist.
+    if !o.bare && o.shell.len == 0 && !os.os_executable_file(to_c(ctx.mem, app.sibling(ctx.mem, "jwc-shell"))) {
+        if o.panel != cli.Desktop || o.wallpaper.len > 0 { return fail("this option needs a shell") }
+        o.bare = true
     }
     var rc = start(a, ctx)
+    host.close(&a.shell, &a.win)
+    host.close(&a.replacement, &a.win)
+    host.close(&a.plugin, &a.win)
     ctl.close(&a.control)
     endpoint.close(&a.listener)
     finish_clients(a)
     way.close(&a.server)
     if !direct.close(a.monitor) { rc = 1 }
     vk.release(&a.win, &a.cache)
-    art.close(&a.win, &a.gallery)
-    p.release(&a.paint)
     g.close(&a.win)
     app.stop(&a.session)
+    mem.release(a.queue)
     mem.release(a.temp)
     if !direct.unwatch(&a.signals) { rc = 1 }
     rc
 }
 
-fn main(argc: i64, argv: **u8) -> i64 {
+pub fn run_compositor(argc: i64, argv: **u8) -> i64 {
     let ctx = task.context(argc, argv)
     let rc = run(ctx)
     mem.release(ctx.mem)
     rc
 }
+
+fn main(argc: i64, argv: **u8) -> i64 { run_compositor(argc, argv) }

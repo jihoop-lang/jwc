@@ -1,0 +1,320 @@
+// Native Linux targets supported by Jihoop are little endian. Every number
+// occupies eight bytes. Strings have a byte count and zero padding to eight.
+// Keep the same ordered field list for encoding and decoding.
+import "../protocol.jhp" as p
+import "../layout.jhp" as desk
+import canvas as g
+import std.socket_stream as stream
+
+pub const CAPACITY = 1048576
+pub const HEADER = 32
+const MAGIC = 0x3143574a
+const CONFIGURE = 1
+const COMMIT = 2
+
+struct Codec { data: *u8, capacity: i64, pos: i64, writing: bool, bad: bool }
+
+fn number(c: *Codec, value: i64) -> i64 {
+    if c.bad || c.pos > c.capacity - 8 { c.bad = true; return 0 }
+    let word = (c.data + c.pos) as *i64
+    c.pos += 8
+    if c.writing { *word = value }
+    *word
+}
+
+fn range(c: *Codec, value: i64, lo: i64, hi: i64) -> i64 {
+    let n = number(c, value)
+    if n < lo || n > hi { c.bad = true; return lo }
+    n
+}
+
+fn flag(c: *Codec, value: bool) -> bool { range(c, value as i64, 0, 1) == 1 }
+
+fn string(c: *Codec, value: str, limit: i64) -> str {
+    let len = range(c, value.len, 0, limit)
+    let size = (len + 7) & -8
+    if c.bad || c.pos > c.capacity - size { c.bad = true; return "" }
+    let start = c.data + c.pos
+    c.pos += size
+    if c.writing {
+        for i in 0..len { start[i] = value[i] }
+        for i in len..size { start[i] = 0 }
+        return value
+    }
+    for i in 0..len { if start[i] == 0 { c.bad = true; return "" } }
+    str(slice_from(start, len))
+}
+
+fn choice(comptime T: type, c: *Codec, value: T, values: []T) -> T {
+    var tag = 0
+    if c.writing {
+        while tag < values.len && values[tag] != value { tag += 1 }
+    }
+    values[range(c, tag, 0, values.len - 1)]
+}
+
+fn panel(c: *Codec, v: p.Panel) -> p.Panel {
+    choice(p.Panel, c, v, [p.Desktop, p.Overview, p.Launcher, p.Settings, p.Shortcuts, p.Calendar, p.Power, p.WindowMenu, p.Custom])
+}
+fn mode(c: *Codec, v: desk.Mode) -> desk.Mode {
+    choice(desk.Mode, c, v, [desk.Float, desk.Stack, desk.Grid])
+}
+fn snap(c: *Codec, v: desk.Snap) -> desk.Snap {
+    choice(desk.Snap, c, v, [desk.Free, desk.West, desk.East, desk.NW, desk.NE, desk.SW, desk.SE, desk.Fill])
+}
+fn rectangle(c: *Codec, r: *g.Rect) {
+    r.x = number(c, r.x)
+    r.y = number(c, r.y)
+    r.width = number(c, r.width)
+    r.height = number(c, r.height)
+    if !g.bounded(*r) { c.bad = true }
+}
+fn reserve(c: *Codec, r: *p.Insets) {
+    r.left = number(c, r.left)
+    r.top = number(c, r.top)
+    r.right = number(c, r.right)
+    r.bottom = number(c, r.bottom)
+    r.title = number(c, r.title)
+}
+
+fn input(c: *Codec, e: *p.Input) {
+    if c.writing {
+        match *e {
+            p.Stroke(code, mods) => { number(c, 1); number(c, code); number(c, mods); }
+            p.Commit(text) => { number(c, 2); string(c, text, 65536); }
+            p.Preedit(text, a, b) => { number(c, 3); string(c, text, 65536); number(c, a); number(c, b); }
+            p.Clipboard(text) => { number(c, 4); string(c, text, 262144); }
+            p.Press(serial, token, button, x, y, shift) => {
+                number(c, 5); number(c, serial); number(c, token); number(c, button)
+                number(c, x); number(c, y); flag(c, shift);
+            }
+            p.Motion(x, y) => { number(c, 6); number(c, x); number(c, y); }
+            p.Release(x, y) => { number(c, 7); number(c, x); number(c, y); }
+            p.Wheel(step) => { number(c, 8); number(c, step); }
+            p.Highlight(i) => { number(c, 9); number(c, i); }
+        }
+        return
+    }
+    let tag = number(c, 0)
+    if tag == 1 { *e = p.Stroke(number(c, 0), number(c, 0)) }
+    else if tag == 2 { *e = p.Commit(string(c, "", 65536)) }
+    else if tag == 3 { *e = p.Preedit(string(c, "", 65536), number(c, 0), number(c, 0)) }
+    else if tag == 4 { *e = p.Clipboard(string(c, "", 262144)) }
+    else if tag == 5 { *e = p.Press(number(c, 0), number(c, 0), number(c, 0), number(c, 0), number(c, 0), flag(c, false)) }
+    else if tag == 6 { *e = p.Motion(number(c, 0), number(c, 0)) }
+    else if tag == 7 { *e = p.Release(number(c, 0), number(c, 0)) }
+    else if tag == 8 { *e = p.Wheel(range(c, 0, -1, 1)) }
+    else if tag == 9 { *e = p.Highlight(range(c, 0, 0, desk.SPACES - 1)) }
+    else { c.bad = true }
+}
+
+fn state(c: *Codec, s: *p.State) {
+    s.epoch = number(c, s.epoch)
+    s.policy = flag(c, s.policy)
+    s.scale = range(c, s.scale, 60, 960)
+    s.panel = panel(c, s.panel)
+    s.menu.id = number(c, s.menu.id)
+    s.menu.x = number(c, s.menu.x)
+    s.menu.y = number(c, s.menu.y)
+    let m = &s.model
+    m.width = range(c, m.width, 1, 8192)
+    m.height = range(c, m.height, 1, 8192)
+    m.current = range(c, m.current, 0, desk.SPACES - 1)
+    m.serial = number(c, m.serial)
+    reserve(c, &m.insets)
+    for i in 0..desk.SPACES {
+        let d = &m.spaces[i]
+        d.mode = mode(c, d.mode)
+        d.ratio = range(c, d.ratio, 300, 750)
+        d.active = number(c, d.active)
+        d.wallpaper = range(c, d.wallpaper, 0, 4)
+        s.names[i] = string(c, s.names[i], 96)
+        rectangle(c, &s.view.cards[i])
+    }
+    m.count = 0
+    for i in 0..m.windows.len {
+        let n = &m.windows[i]
+        n.id = number(c, n.id)
+        if n.id == 0 { continue }
+        m.count += 1
+        n.space = range(c, n.space, 0, desk.SPACES - 1)
+        n.order = number(c, n.order)
+        n.depth = number(c, n.depth)
+        n.hidden = flag(c, n.hidden)
+        n.dialog = flag(c, n.dialog)
+        n.pinned = flag(c, n.pinned)
+        n.maximized = flag(c, n.maximized)
+        n.fullscreen = flag(c, n.fullscreen)
+        n.snap = snap(c, n.snap)
+        rectangle(c, &n.loose)
+        let w = &s.titles[i]
+        range(c, 0, 0, 0) // Reserved in the v1 title record.
+        w.title = string(c, w.title, 4096)
+        w.app_id = string(c, w.app_id, 4096)
+    }
+    s.view.count = range(c, s.view.count, 0, s.view.items.len)
+    for i in 0..s.view.count {
+        let it = &s.view.items[i]
+        it.id = number(c, it.id)
+        if desk.find(m, it.id) == null { c.bad = true; return }
+        rectangle(c, &it.frame)
+        rectangle(c, &it.content)
+        rectangle(c, &it.clip)
+        it.radius = range(c, it.radius, 0, 96)
+        it.full = flag(c, it.full)
+        it.preview = flag(c, it.preview)
+    }
+    rectangle(c, &s.view.divider)
+    s.count = range(c, s.count, 0, s.apps.len)
+    for i in 0..s.count {
+        let entry = &s.apps[i]
+        entry.name = string(c, entry.name, 96)
+        entry.keywords = string(c, entry.keywords, 256)
+        entry.space = range(c, entry.space, 0, desk.SPACES)
+    }
+    let b = &s.seat
+    b.x = number(c, b.x)
+    b.y = number(c, b.y)
+    b.inside = flag(c, b.inside)
+    b.focused = flag(c, b.focused)
+    b.hover = number(c, b.hover)
+    b.over_divider = flag(c, b.over_divider)
+    s.drag.busy = flag(c, s.drag.busy)
+    s.drag.started = flag(c, s.drag.started)
+    s.drag.dest = number(c, s.drag.dest)
+    s.drag.ratio = number(c, s.drag.ratio)
+    rectangle(c, &s.drag.drop)
+    s.motion = flag(c, s.motion)
+    s.closing = flag(c, s.closing)
+    s.toast = string(c, s.toast, 1024)
+    s.events.count = range(c, s.events.count, 0, s.events.list.len)
+    for i in 0..s.events.count { input(c, &s.events.list[i]) }
+}
+
+fn action(c: *Codec, r: *p.Request) {
+    if c.writing {
+        match *r {
+            p.Ignore => { number(c, 0); }
+            p.Show(v) => { number(c, 1); panel(c, v); }
+            p.Space(v) => { number(c, 2); number(c, v); }
+            p.Activate(v) => { number(c, 3); number(c, v); }
+            p.Terminal => { number(c, 4); number(c, 1); }
+            p.Close(v) => { number(c, 6); number(c, v); }
+            p.Hide(v) => { number(c, 7); number(c, v); }
+            p.Maximize(v) => { number(c, 8); number(c, v); }
+            p.Fullscreen(v) => { number(c, 9); number(c, v); }
+            p.Pin(v) => { number(c, 10); number(c, v); }
+            p.Layout(v) => { number(c, 11); mode(c, v); }
+            p.Ratio(v) => { number(c, 12); number(c, v); }
+            p.Wallpaper(v) => { number(c, 13); number(c, v); }
+            p.ToggleMotion => { number(c, 14); }
+            p.EndSession => { number(c, 15); }
+            p.HostMove => { number(c, 16); }
+            p.ShowDesktop => { number(c, 17); }
+            p.Configured(v) => { number(c, 18); number(c, v); }
+            p.SnapWindow(id, v) => { number(c, 19); number(c, id); snap(c, v); }
+            p.Send(id, v) => { number(c, 20); number(c, id); number(c, v); }
+            p.Execute(v) => { number(c, 21); string(c, v, 4096); }
+            p.Copy(v) => { number(c, 22); string(c, v, 4096); }
+            p.Paste => { number(c, 23); }
+            p.Place(id, space, pin) => { number(c, 24); number(c, id); number(c, space); flag(c, pin); }
+        }
+        return
+    }
+    let tag = number(c, 0)
+    if tag == 0 { *r = p.Ignore }
+    else if tag == 1 { *r = p.Show(panel(c, p.Desktop)) }
+    else if tag == 2 { *r = p.Space(range(c, 0, 0, desk.SPACES - 1)) }
+    else if tag == 3 { *r = p.Activate(number(c, 0)) }
+    else if tag == 4 { range(c, 1, 1, 1); *r = p.Terminal }
+    else if tag == 6 { *r = p.Close(number(c, 0)) }
+    else if tag == 7 { *r = p.Hide(number(c, 0)) }
+    else if tag == 8 { *r = p.Maximize(number(c, 0)) }
+    else if tag == 9 { *r = p.Fullscreen(number(c, 0)) }
+    else if tag == 10 { *r = p.Pin(number(c, 0)) }
+    else if tag == 11 { *r = p.Layout(mode(c, desk.Float)) }
+    else if tag == 12 { *r = p.Ratio(range(c, 0, -450, 450)) }
+    else if tag == 13 { *r = p.Wallpaper(range(c, 0, 0, 4)) }
+    else if tag == 14 { *r = p.ToggleMotion }
+    else if tag == 15 { *r = p.EndSession }
+    else if tag == 16 { *r = p.HostMove }
+    else if tag == 17 { *r = p.ShowDesktop }
+    else if tag == 18 { *r = p.Configured(range(c, 0, 0, 15)) }
+    else if tag == 19 { *r = p.SnapWindow(number(c, 0), snap(c, desk.Free)) }
+    else if tag == 20 { *r = p.Send(number(c, 0), range(c, 0, 0, desk.SPACES - 1)) }
+    else if tag == 21 { *r = p.Execute(string(c, "", 4096)) }
+    else if tag == 22 { *r = p.Copy(string(c, "", 4096)) }
+    else if tag == 23 { *r = p.Paste }
+    else if tag == 24 { *r = p.Place(number(c, 0), range(c, 0, 0, desk.SPACES - 1), flag(c, false)) }
+    else { c.bad = true }
+}
+
+fn frame(c: *Codec, f: *p.Frame) {
+    for i in 0..f.wallpapers.len { f.wallpapers[i] = string(c, f.wallpapers[i], 96) }
+    reserve(c, &f.insets)
+    f.radius = number(c, f.radius)
+    f.preview_radius = number(c, f.preview_radius)
+    f.delay = number(c, f.delay)
+    f.count = range(c, f.count, 0, f.layers.len)
+    for i in 0..f.count {
+        let l = &f.layers[i]
+        l.key = number(c, l.key)
+        l.level = choice(p.Level, c, l.level, [p.Background, p.Below, p.Decoration, p.DropTarget, p.Above, p.Overlay])
+        l.anchor = choice(p.Anchor, c, l.anchor, [p.TopLeft, p.TopRight, p.BottomLeft, p.BottomRight, p.Center])
+        rectangle(c, &l.box)
+        l.owner = number(c, l.owner)
+        l.margin = number(c, l.margin)
+        l.stretch = number(c, l.stretch)
+        l.width = number(c, l.width)
+        l.height = number(c, l.height)
+        l.fresh = flag(c, l.fresh)
+    }
+    f.areas.count = range(c, f.areas.count, 0, f.areas.list.len)
+    for i in 0..f.areas.count {
+        let a = &f.areas.list[i]
+        rectangle(c, &a.box)
+        a.owner = number(c, a.owner)
+        a.token = number(c, a.token)
+        a.capture = flag(c, a.capture)
+    }
+    f.actions = range(c, f.actions, 0, f.requests.len)
+    for i in 0..f.actions { action(c, &f.requests[i]) }
+}
+
+fn packet(comptime T: type, data: *u8, size: i64, v: *T, writing: bool, tag: i64,
+    comptime visit: fn(*Codec, *T)) -> i64 {
+    if data == null || size < HEADER || size > CAPACITY || v == null { return 0 }
+    var c = Codec { data, capacity: size, pos: 0, writing, bad: false }
+    if number(&c, MAGIC) != MAGIC { return 0 }
+    if number(&c, tag) != tag { return 0 }
+    if number(&c, size) != size { return 0 }
+    v.serial = number(&c, v.serial)
+    if v.serial <= 0 { return 0 }
+    visit(&c, v)
+    if c.bad || (!writing && c.pos != size) { return 0 }
+    if writing { (data as *i64)[2] = c.pos }
+    c.pos
+}
+
+pub fn encode_state(data: *u8, s: *p.State) -> i64 { packet(p.State, data, CAPACITY, s, true, CONFIGURE, state) }
+pub fn encode_frame(data: *u8, f: *p.Frame) -> i64 { packet(p.Frame, data, CAPACITY, f, true, COMMIT, frame) }
+pub fn decode_state(data: *u8, size: i64, s: *p.State) -> bool {
+    *s = zeroed(p.State)
+    packet(p.State, data, size, s, false, CONFIGURE, state) != 0
+}
+pub fn decode_frame(data: *u8, size: i64, f: *p.Frame) -> bool {
+    *f = zeroed(p.Frame)
+    packet(p.Frame, data, size, f, false, COMMIT, frame) != 0
+}
+
+// Return a complete packet length, zero for would-block or -1 on error.
+// The caller consumes the bytes after using the borrowed strings.
+pub fn receive(s: *stream.Stream, deadline: i64) -> i64 {
+    let ready = stream.need(s, HEADER, deadline)
+    if ready != 1 { return ready }
+    let header = stream.data(s) as *i64
+    let len = header[2]
+    if header[0] != MAGIC || len < HEADER || len > CAPACITY || len % 8 != 0 { return -1 }
+    let result = stream.need(s, len, deadline)
+    if result == 1 { len } else { result }
+}

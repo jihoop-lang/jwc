@@ -1,0 +1,124 @@
+// Modals own one hit rectangle. Content uses the same margins and row
+// rhythm in the launcher, window menu and settings.
+const PAD = 18
+const HEADER = 48
+const ROW = 34
+
+fn popover(a: *App, box: g.Rect) -> bool {
+    a.popup = g.intersect(screen(a), p.expand(box, 28))
+    shadow(&a.win, box, 4, true) && g.rounded(&a.win, box, 4, palette.PANEL) &&
+        g.stroke(&a.win, box, 4, 1.0, palette.SELECTION) && zone(a, box, act.Ignore)
+}
+
+fn rule(a: *App, box: g.Rect, dy: i64) -> bool {
+    g.fill(&a.win, g.rect(box.x + 1, box.y + dy, box.width - 2, 1), palette.RULE)
+}
+
+fn heading(a: *App, b: g.Rect, label: str) -> bool {
+    popover(a, b) && rule(a, b, HEADER) &&
+        p.text(&a.paint, tr(a, label), g.rect(b.x + PAD, b.y, b.width - 72, HEADER), 16, true, palette.TEXT, p.Left) &&
+        chrome_button(a, g.rect(b.x + b.width - 40, b.y + 9, 30, 30), icons.Close, act.Show(cli.Desktop))
+}
+
+fn option(a: *App, r: g.Rect, primary: bool, label: str, action: act.Action) -> bool {
+    let hover = hot(a, r)
+    let ink = if primary { palette.ON_ACCENT } else { palette.TEXT }
+    let fill = if primary { a.style.accent } else if hover { palette.HOVER } else { palette.CONTROL }
+    g.rounded(&a.win, r, 2, fill) && (!hover || g.stroke(&a.win, r, 2, 1.0, palette.SECONDARY)) &&
+        p.text(&a.paint, tr(a, label), r, 14, true, ink, p.Center) && zone(a, r, action)
+}
+
+fn select_row(a: *App, box: g.Rect, index: i64) -> bool {
+    if a.selection == index {
+        if !g.fill(&a.win, box, palette.HOVER) ||
+            !g.fill(&a.win, g.rect(box.x, box.y, 3, box.height), a.style.accent) { return false }
+    }
+    zone(a, box, act.Select(index))
+}
+
+include "popovers.jhp"
+include "menu.jhp"
+
+fn overlay(a: *App) -> bool {
+    match a.panel {
+        cli.Launcher => launcher(a)
+        cli.Calendar => calendar(a)
+        cli.Settings => settings(a)
+        cli.Shortcuts => shortcuts(a)
+        cli.Power => power(a)
+        cli.WindowMenu => window_menu(a)
+        _ => true
+    }
+}
+
+fn launcher(a: *App) -> bool {
+    let w = &a.win
+    let draw = &a.paint
+    var r = zeroed(act.Result)
+    results(a, &r)
+    let capacity = limit((w.height - BAR - 120) / ROW, 3, 10)
+    let rows = limit(r.count, 1, capacity)
+    let width = min(536, w.width - 32)
+    // Keep the field stationary as filtering shortens the result list.
+    let y = max(BAR + 8, (w.height - capacity * ROW - 96) * 2 / 5)
+    let b = g.rect((w.width - width) / 2, y, width, rows * ROW + 96)
+    let input = g.rect(b.x + 44, b.y + 4, b.width - 96, HEADER - 8)
+    var theme = ui.dark()
+    theme.transparent = true
+    theme.accent = a.style.accent
+    if !popover(a, b) || !rule(a, b, HEADER) ||
+        !icons.draw(w, icons.Search, g.rect(b.x + 10, b.y, 30, HEADER), a.style.accent) ||
+        !ui.draw_field(w, a.search, input, draw.body, 16, tr(a, "Find a window or app"), a.state.seat.focused, theme) ||
+        !zone(a, input, act.Search) ||
+        !chrome_button(a, g.rect(b.x + width - 40, b.y + 9, 30, 30), icons.Close, act.Show(cli.Desktop)) { return false }
+    // Hovering a visible result must never scroll it away from the pointer.
+    // Move the viewport only when keyboard selection crosses its edge.
+    let last = max(0, r.count - rows)
+    a.first_row = limit(a.first_row, max(0, a.selection - rows + 1), min(a.selection, last))
+    let first = a.first_row
+    let top = b.y + HEADER + 6
+    let empty = if !r.literal { tr(a, "No matches") } else if draw.ko { "프로그램 이름을 입력하세요" }
+    else { "Type a program name" }
+    if r.count == 0 && !p.text(draw, empty, g.rect(b.x + PAD, top, b.width - 2 * PAD, ROW),
+        14, false, palette.SECONDARY, p.Left) { return false }
+    for j in 0..min(rows, r.count) {
+        let index = first + j
+        let entry = &r.items[index]
+        let box = g.rect(b.x + 1, top + j * ROW, width - 2, ROW)
+        let checked = match entry.icon {
+            marks.Layout(mode) => current(a).mode == mode
+            _ => false
+        }
+        let hint_width = if checked { 16 } else { min(185, p.width(draw, entry.hint, 13, false)) }
+        let title = g.rect(box.x + 44, box.y, box.width - 78 - hint_width, ROW)
+        let hint = g.rect(box.x + box.width - PAD - hint_width, box.y, hint_width, ROW)
+        let ink = if index == a.selection { palette.TEXT } else { palette.SECONDARY }
+        if !select_row(a, box, index) ||
+            !marks.draw(w, entry.icon, g.rect(box.x + 10, box.y, 30, ROW), ink) ||
+            !p.text(draw, entry.title, title, 14, false, palette.TEXT, p.Left) ||
+            (checked && !icons.draw(w, icons.Check, hint, a.style.accent)) ||
+            (!checked && !p.text(draw, entry.hint, hint, 13, false, palette.SECONDARY, p.Right)) { return false }
+        // A click refers to the result actually drawn for this serial.
+        a.zones.list[a.zones.count - 1].selected = match entry.action {
+            act.Run(name) => act.Run(str(to_c(a.zones.arena, name)))
+            _ => entry.action
+        }
+    }
+    if rows < r.count {
+        let h = rows * ROW
+        let thumb = g.rect(b.x + width - 5, top + first * h / r.count, 2, rows * h / r.count)
+        if !g.fill(w, thumb, palette.QUIET) { return false }
+    }
+    let foot = b.y + b.height - 36
+    // Keep the error alongside the query, even on a short display.
+    let alert = a.state.toast.len > 0
+    let help = if alert { tr(a, a.state.toast) }
+    else if r.literal { if draw.ko { "Enter   실행      Esc   취소" } else { "Enter   Run      Esc   Cancel" } }
+    else if draw.ko { "↑ ↓   이동      Enter   열기      >   프로그램 실행" }
+    else { "↑ ↓   Navigate      Enter   Open      >   Run a program" }
+    let count = format(draw.temp, f"{min(a.selection+1,r.count)} / {r.count}")
+    rule(a, b, b.height - 36) &&
+        p.text(draw, help, g.rect(b.x + PAD, foot, width - 110, 36), 12, false,
+        if alert { palette.RED } else { palette.SECONDARY }, p.Left) &&
+        p.mono(draw, count, g.rect(b.x + width - PAD - 72, foot, 72, 36), 12, false, palette.QUIET, p.Right)
+}

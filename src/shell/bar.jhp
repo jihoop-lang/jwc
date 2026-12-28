@@ -1,0 +1,116 @@
+// The bar reserves one strip. Workspaces and system controls keep their
+// positions when windows open. Only the intervening task list can overflow.
+fn separator(w: *g.Window, x: i64) -> bool {
+    g.fill(w, g.rect(x, 10, 1, BAR - 20), palette.RULE)
+}
+
+fn tip(a: *App, box: g.Rect, title: str) -> bool {
+    let width = min(360, p.width(&a.paint, title, 13, false) + 20)
+    let x = limit(box.x + (box.width - width) / 2, 6, a.win.width - width - 6)
+    let y = BAR + 5
+    a.bar_height = y + 28 + 14
+    surface(&a.win, g.rect(x, y, width, 28)) &&
+        p.text(&a.paint, title, g.rect(x + 10, y, width - 20, 28), 13, false, palette.TEXT, p.Left)
+}
+
+fn spaces(a: *App, left: i64, step: i64) -> bool {
+    let w = &a.win
+    let launcher = g.rect(0, 0, left - 6, BAR)
+    if (hot(a, launcher) && !g.fill(w, launcher, palette.HOVER)) ||
+        !icons.draw(w, icons.Search, g.rect(9, 0, 28, BAR), a.style.accent) ||
+        (left >= 72 && !p.mono(&a.paint, "jwc", g.rect(39, 0, 34, BAR), 14, true, palette.TEXT, p.Left)) ||
+        !zone(a, launcher, act.Show(cli.Launcher)) || !separator(w, launcher.width) { return false }
+    for i in 0..desk.SPACES {
+        let box = g.rect(left + i * step, 0, step, BAR)
+        let current = a.state.model.current == i
+        let occupied = desk.members(&a.state.model, i) > 0
+        let hover = hot(a, box)
+        let ink = if current { a.style.accent } else if occupied || hover { palette.TEXT } else { palette.QUIET }
+        if (hover && !g.fill(w, box, palette.HOVER)) ||
+            (current && !g.fill(w, g.rect(box.x + 6, BAR - 2, step - 12, 2), a.style.accent)) ||
+            !p.mono(&a.paint, format(a.paint.temp, f"0{i+1}"), box, 13, current || occupied, ink, p.Center) ||
+            !zone(a, box, act.Command(proto.Space(i))) ||
+            (hover && !tip(a, box, space_title(a, i))) { return false }
+    }
+    true
+}
+
+// Preserve insertion order through focus changes and minimization. A new
+// page is only needed when keyboard focus leaves the visible set.
+fn tasks(a: *App, x: i64, width: i64) -> bool {
+    let model = &a.state.model
+    var order = zeroed([way.MAX_WINDOWS]i64)
+    let count = desk.slots(model, model.current, false, true, order[..])
+    if count == 0 || width <= 0 { return true }
+    if !separator(&a.win, x - 8) { return false }
+    let overflow = count * 80 > width
+    let room = width - (if overflow { 44 } else { 0 })
+    let capacity = max(1, room / 80)
+    var first = 0
+    for i in 0..count {
+        if model.windows[order[i]].id == desk.active(model) { first = i / capacity * capacity }
+    }
+    let visible = min(count - first, capacity)
+    let max_width = min(202, room / min(capacity, count))
+    var left = x
+    for i in 0..visible {
+        let slot = order[first + i]
+        let n = &model.windows[slot]
+        let title = act.caption(&a.state.titles[slot])
+        // Reserve enough for a status mark and the bold face even when
+        // inactive. Focus must not move the target under the pointer.
+        let width = min(max_width, max(80, p.width(&a.paint, title, 13, true) + 36))
+        let box = g.rect(left, 0, width, BAR)
+        left += width
+        let active = n.id == desk.active(model)
+        let hover = hot(a, box)
+        let ink = if active || hover { palette.TEXT } else if n.hidden { palette.QUIET } else { palette.SECONDARY }
+        let action = if active { proto.Hide(n.id) } else { proto.Activate(n.id) }
+        let mark = n.hidden || n.pinned
+        let label = g.rect(box.x + 11, box.y, box.width - (if mark { 36 } else { 22 }), BAR)
+        if ((active || hover) && !g.fill(&a.win, box, if hover { palette.HOVER } else { palette.CONTROL })) ||
+            !p.text(&a.paint, title, label, 13, active, ink, p.Left) ||
+            (mark && !icons.draw(&a.win, if n.hidden { icons.Minimize } else { icons.Pin },
+                g.rect(box.x + box.width - 24, 0, 20, BAR), ink)) ||
+            !zone(a, box, act.Command(action)) ||
+            (hover && p.width(&a.paint, title, 13, active) > label.width && !tip(a, box, title)) { return false }
+    }
+    if !overflow { return true }
+    let box = g.rect(left, 0, 44, BAR)
+    (!hot(a, box) || g.fill(&a.win, box, palette.HOVER)) &&
+        p.mono(&a.paint, format(a.paint.temp, f"+{count-visible}"), box, 13, false, palette.SECONDARY, p.Center) &&
+        zone(a, box, act.Show(cli.Overview))
+}
+
+fn topbar(a: *App) -> bool {
+    let w = &a.win
+    a.bar_height = BAR
+    let compact = w.width < 900
+    let left = if compact { 51 } else { 83 }
+    let step = if compact { 32 } else { 38 }
+    let clock_width = if compact { 72 } else { 180 }
+    let mode_width = if compact { 36 } else { 94 }
+    let clock = g.rect(w.width - 46 - clock_width, 0, clock_width, BAR)
+    let mode = g.rect(clock.x - 82 - mode_width, 0, mode_width, BAR)
+    let start = left + step * desk.SPACES + 16
+    let bar = g.rect(0, 0, w.width, BAR)
+    if !g.fill(w, bar, palette.CANVAS) || !zone(a, bar, act.Command(proto.HostMove)) ||
+        !spaces(a, left, step) || !tasks(a, start, mode.x - start - 16) { return false }
+    let layout = current(a).mode
+    let ink = if hot(a, mode) { palette.TEXT } else { palette.SECONDARY }
+    if (hot(a, mode) && !g.fill(w, mode, palette.HOVER)) ||
+        !marks.draw(w, marks.Layout(layout), g.rect(mode.x, 0, 36, BAR), ink) ||
+        (!compact && !p.text(&a.paint, tr(a, desk.name(layout)), g.rect(mode.x + 34, 0, mode.width - 34, BAR),
+            13, false, ink, p.Left)) ||
+        !zone(a, mode, act.Command(proto.Layout(desk.next(layout)))) ||
+        (compact && hot(a, mode) && !tip(a, mode, tr(a, desk.name(layout)))) { return false }
+    let x = mode.x + mode.width
+    let label = date.label(a.paint.temp, a.date, compact, a.paint.ko)
+    return chrome_button(a, g.rect(x, 0, 36, BAR), icons.Grid, act.Show(cli.Overview)) &&
+        chrome_button(a, g.rect(x + 36, 0, 36, BAR), icons.Settings, act.Show(cli.Settings)) &&
+        separator(w, clock.x - 5) &&
+        (!hot(a, clock) || g.fill(w, clock, palette.HOVER)) &&
+        p.mono(&a.paint, label, clock, 13, false, if a.panel == cli.Calendar { a.style.accent } else { palette.TEXT }, p.Center) &&
+        zone(a, clock, act.Show(cli.Calendar)) &&
+        chrome_button(a, g.rect(w.width - 46, 0, 40, BAR), icons.Power, act.Show(cli.Power))
+}

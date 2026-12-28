@@ -11,17 +11,12 @@ fn target(a: *App, id: i64) -> *Target {
     null
 }
 
-fn kind(a: *App, id: i64) -> app.Kind {
-    let t = target(a, id)
-    if t == null { app.External } else { t.kind }
-}
-
 fn animate(a: *App) {
-    a.full = true
+    invalidate(a)
     a.moving = a.motion && a.frames > 0 && a.drag.kind == Idle
     if a.moving {
         a.from = a.shown
-        ui.start(&a.tween, 0, 1000, time.millis(), 215, ui.EaseOut)
+        a.transition = time.millis()
     }
 }
 
@@ -49,7 +44,7 @@ fn configure(a: *App) {
         let w = way.window(s, n.id)
         if !way.mapped(w) { continue }
         let t = &a.targets[i]
-        let r = desk.content(desk.area(&a.model, n), n.fullscreen)
+        let r = desk.content(&a.model, desk.area(&a.model, n), n.fullscreen)
         let width = limit(r.width, max(1, w.min_w), if w.max_w > 0 { w.max_w } else { 8192 })
         let height = limit(r.height, max(1, w.min_h), if w.max_h > 0 { w.max_h } else { 8192 })
         let active = way.toplevel(s.focused) == w
@@ -103,16 +98,12 @@ fn add_window(a: *App, id: i64) {
     let w = way.window(&a.server, id)
     let parent = desk.find(m, w.transient_for)
     let program = app.program(&a.session, w.pid)
-    let demo = program != null && program.initial && a.session.options.demo && !a.arranged
     var space = m.current
     if program != null {
         program.awaiting = false
         if program.space > 0 { space = program.space - 1 }
     }
     if parent != null { space = parent.space }
-    else if demo {
-        space = match program.kind { app.Notes => 1, app.Sketch => 2, _ => 0 }
-    }
     if !desk.add(m, id, space, w.width, w.height) { return }
     let n = desk.find(m, id)
     n.fullscreen = w.fullscreen
@@ -129,45 +120,9 @@ fn add_window(a: *App, id: i64) {
             let t = &a.targets[i]
             *t = zeroed(Target)
             t.id = id
-            t.demo = demo
-            if program != null { t.kind = program.kind }
             break
         }
     }
-}
-
-// Child scheduling cannot determine the initial composition or focus.
-// Demo windows have no special behavior once this arrangement is made.
-fn arrange_demo(a: *App) {
-    let m = &a.model
-    if a.arranged || !a.session.options.demo { return }
-    var count = 0
-    var terminal_id = 0
-    var timer_id = 0
-    for t in a.targets {
-        if !t.demo { continue }
-        if t.kind == app.Terminal { terminal_id = t.id }
-        if t.kind == app.Focus { timer_id = t.id }
-        count += 1
-    }
-    if count != 4 || terminal_id == 0 || timer_id == 0 { return }
-    a.arranged = true
-    let area = desk.work(m)
-    let term = desk.find(m, terminal_id)
-    let timer = desk.find(m, timer_id)
-    let wide = area.width >= 840
-    let fw = limit(area.width * 33 / 100, 260, 324)
-    let tw = if wide { limit(area.width * 48 / 100, 444, 710) } else { area.width - fw - desk.GAP }
-    let th = limit(tw * 51 / 100 + desk.BAR, 232, 410)
-    let x = area.x + (if wide { area.width * 7 / 100 } else { 0 })
-    let y = area.y + (area.height - th) * 34 / 100
-    term.loose = desk.fit(area, g.rect(x, y, tw, th))
-    let fh = 340 + desk.BAR
-    let fx = area.x + area.width - fw - (if wide { min(area.width * 44 / 1000, max(0, area.width * 29 / 100 - fw)) } else { 0 })
-    let fy = area.y + (area.height - fh) * 73 / 100
-    timer.loose = desk.fit(area, g.rect(fx, fy, fw, fh))
-    if term.order > timer.order { desk.swap(m, terminal_id, timer_id) }
-    desk.focus(m, if wide { terminal_id } else { timer_id })
 }
 
 fn reconcile(a: *App) -> bool {
@@ -187,9 +142,8 @@ fn reconcile(a: *App) -> bool {
         if desk.find(m, id) == null { add_window(a, id); changed = true }
     }
     if changed {
-        arrange_demo(a)
+        if host.live(&a.plugin) { a.plugin.dirty = true }
         if a.panel == cli.WindowMenu && desk.find(m, a.menu.id) == null { panel(a, cli.Desktop) }
-        if a.panel == cli.Launcher { a.selection = 0 }
         if a.closing && current(a).active == 0 && m.count != 0 {
             for i in 0..way.MAX_WINDOWS {
                 if m.windows[i].id != 0 { choose(a, m.windows[i].id); break }
@@ -206,9 +160,18 @@ fn sync(a: *App, revised: bool) {
     while true {
         match way.next_event(s) {
             way.NoEvent => { break }
-            way.Metadata(_) => { a.full = true }
-            way.Rescan => { cancel(a); a.full = true }
-            way.Committed(_, _, _) => { a.repaint = true }
+            way.Metadata(_) => { refresh_shell(a) }
+            way.Rescan => { cancel(a); invalidate(a) }
+            way.Committed(id, _, _) => {
+                a.repaint = true
+                if a.panel == cli.Overview {
+                    let t = target(a, id)
+                    let w = way.window(s, id)
+                    if t != null && w != null && (t.source_w != w.width || t.source_h != w.height) {
+                        refresh_shell(a)
+                    }
+                }
+            }
             way.MoveRequested(id, serial) => { client_grab(a, id, serial, 0) }
             way.ResizeRequested(id, serial, edge) => { client_grab(a, id, serial, edge) }
             way.FullscreenRequested(id, on) => { zoom(a, id, on, true) }

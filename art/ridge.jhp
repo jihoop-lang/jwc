@@ -1,0 +1,94 @@
+// Alpine print for the shell. Output is RGB PPM on stdout.
+// Regenerate at the native 2560 × 1600 resolution with
+//   jihoop build --offline -O3 art/ridge.jhp -o out/ridge
+//   ./out/ridge | magick ppm:- -strip assets/ridge.png
+import "ink.jhp" { WIDTH, abs, min, max, wash, fleck, profile, rough, render }
+
+const PAPER = 0xe5dac0
+const SUN = 0xe5522d
+const MIST = 0xc0b8a5
+const SHALE = 0x898c82
+const HILL = 0x5b615b
+const INK = 0x373c3b
+const PINE = 0x202627
+
+struct Landscape {
+    far: [WIDTH]i64, middle: [WIDTH]i64, peak: [WIDTH]i64
+    valley: [WIDTH]i64, trees: [WIDTH]i64, front: [WIDTH]i64
+}
+
+fn prepare(s: *Landscape) {
+    for x in 0..WIDTH {
+        s.far[x] = profile([[0, 686], [420, 658], [956, 840], [1360, 740], [1480, 712],
+                [1756, 785], [1940, 684], [2048, 751], [2230, 670], [2444, 806], [2560, 715]], x) + rough(9, x)
+        s.middle[x] = profile([[0, 620], [284, 453], [393, 541], [481, 503], [760, 836],
+                [1200, 911], [1715, 863], [1827, 795], [1927, 818], [2111, 723], [2245, 607],
+                [2368, 649], [2450, 559], [2560, 490]], x) + rough(21, x)
+        s.peak[x] = profile([[0, 760], [175, 721], [263, 682], [310, 705], [436, 638],
+                [500, 652], [565, 610], [705, 443], [788, 412], [852, 337], [894, 358],
+                [932, 392], [975, 408], [1052, 519], [1186, 559], [1270, 668],
+                [1342, 706], [1402, 786], [1680, 943], [2172, 1123], [2560, 1294]], x) + rough(2, x)
+        s.valley[x] = profile([[0, 904], [307, 923], [455, 885], [661, 942], [825, 938],
+                [1027, 1026], [1490, 1078], [1777, 957], [2109, 896], [2338, 792], [2560, 812]], x) + rough(50, x)
+        s.trees[x] = profile([[0, 924], [204, 1032], [491, 1050], [705, 1130],
+                [951, 1148], [1160, 1203], [1557, 1140], [1881, 1015], [2230, 975], [2560, 891]], x) + rough(66, x) * 2 / 3
+        s.front[x] = profile([[0, 1039], [280, 1120], [528, 1210], [947, 1313], [1302, 1350],
+                [1554, 1259], [1790, 1191], [2015, 1151], [2150, 1088], [2344, 1068], [2560, 988]], x) + rough(81, x) / 2
+    }
+}
+
+// Steep light facets and broken lines of unprinted snow follow the slope.
+fn granite(x: i64, y: i64, edge: i64, fiber: i64) -> i64 {
+    let dy = max(0, y - 334)
+    let drift = wash(83, x, y, 85, 86) / 38 + wash(9, x, y, 28, 30) / 65
+    let dx = x - 855
+    let u = 1500 + dx - dx * dy / 1240 + drift
+    let v = 1536 + dy
+    let grain = wash(32, u, v, 11, 52) / 4 + wash(45, u, v, 5, 22) / 6 + fiber / 8
+    let plane = wash(56, u, v, 51, 168) + wash(40, u, v, 161, 203) / 2 + grain + dx / 3
+    let shade = wash(66, x + 1000 - y / 2, v, 11, 26) / 5
+    let snow = 770 - dy * 2 + dx / 3 - abs(dx) * 2 / 5 + shade + grain
+    let line = (x + y + drift / 2) % 7
+    if plane + snow > 486 || (plane + snow > 218 && line < 3) { return PAPER }
+    if plane > 230 && y > edge + 14 { return SHALE }
+    if plane > 22 || (plane > -91 && line < 3) { return HILL }
+    if plane > -252 || (plane > -378 && line < 4) { return INK }
+    PINE
+}
+
+fn fir(seed: i64, x: i64, up: i64, pitch: i64) -> bool {
+    if up <= 0 { return true }
+    if up > pitch * 7 { return false }
+    let base = x / pitch
+    for i in base - 1..base + 2 {
+        let center = i * pitch + fleck(seed, i, 0) * pitch / 1160
+        let grove = wash(seed + 2, i + 32, 1, 9, 1) + wash(seed + 3, i + 32, 1, 28, 1) + 630
+        let h = max(0, grove * pitch / 345 + fleck(seed, i, 1) * pitch / 265)
+        let dy = h - up
+        if dy < 0 { continue }
+        let d = abs(x - center)
+        if d == 0 { return true }
+        if d * 4 > dy { continue }
+        let needles = fleck(seed, i, dy / 2)
+        if d * 6 < dy + needles * pitch / 430 { return true }
+    }
+    false
+}
+
+fn print_color(s: *Landscape, x: i64, y: i64, f: i64) -> i64 {
+    if fir(103, x, s.front[x] + f / 154 - y, 9) { return PINE }
+    if fir(119, x, s.trees[x] + f / 218 - y, 5) { return INK }
+    if y >= s.valley[x] {
+        if (x + y) % 5 < 2 && y < s.valley[x] + 12 + rough(66, x) { return SHALE }
+        return HILL
+    }
+    if y >= s.peak[x] { return granite(x, y, s.peak[x], f) }
+    if y >= s.middle[x] { return SHALE }
+    if y >= s.far[x] { return MIST }
+    let a = x - 1744
+    let b = y - 542
+    if a * a + b * b <= 297 * 297 + f * 2 { return SUN }
+    PAPER
+}
+
+fn main() -> i64 { render(Landscape, prepare, print_color) }

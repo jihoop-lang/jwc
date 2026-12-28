@@ -14,22 +14,22 @@ fn check_direct(window: *json.Value) {
     expect_equal(desk.num(window, "copied_bytes"), 0)
 }
 
-// A linear DMA-BUF remains directly sampled across resize, drawing and undo.
+// A linear DMA-BUF remains directly sampled across resize and two content changes.
 pub fn test_dma(ctx: *task.Context) {
-    let d = desk.open(ctx, ["--zero-copy", "--no-motion", "--", desk.binary(ctx), "--app", "sketch"])
-    check_direct(desk.active(d, "Sketch"))
+    let d = desk.open(ctx, ["--zero-copy", "--no-motion", "--", desk.fixture(ctx), "Beta"])
+    check_direct(desk.active(d, "Beta"))
     desk.key(d, "Super+f")
-    check_direct(desk.window(d, "Sketch", fn n => desk.coord(n, "size", 0) == 1280 &&
+    check_direct(desk.window(d, "Beta", fn n => desk.coord(n, "size", 0) == 1280 &&
             desk.coord(n, "size", 1) == 800))
     let offset = (212 * 1280 + 177) * 4
-    way.wait_pixels(d.w, fn img => img[offset + 2] > 220 && img[offset + 1] > 220)
+    way.wait_pixels(d.w, fn img => img[offset + 2] == 223 && img[offset + 1] == 181)
     let before = way.info(d.w).frame
-    way.drag(d.w, 80, 212, 280, 212, 8)
+    desk.key(d, "Space")
     way.wait_pixels_after(d.w, before, 4000, fn img => img[offset + 2] < 90 && img[offset + 1] < 90)
-    check_direct(desk.active(d, "Sketch"))
-    desk.key(d, "Ctrl+z")
-    way.wait_pixels(d.w, fn img => img[offset + 2] > 220 && img[offset + 1] > 220)
-    check_direct(desk.active(d, "Sketch"))
+    check_direct(desk.active(d, "Beta"))
+    desk.key(d, "Space")
+    way.wait_pixels(d.w, fn img => img[offset + 2] == 223 && img[offset + 1] == 181)
+    check_direct(desk.active(d, "Beta"))
     desk.close(d)
 }
 
@@ -70,6 +70,21 @@ pub fn test_edit(ctx: *task.Context) {
     desk.until(d, "list", fn reply => reply.len == 0)
     desk.close(d)
     expect_equal(task.read(ctx, path), "Wayland 한글")
+}
+
+// Super+Enter runs jterm from PATH and Ctrl+D reaches its child through the nested seat.
+pub fn test_terminal(ctx: *task.Context) {
+    // An echoing process gives us a real PTY and a predictable exit on EOF.
+    let d = desk.with_terminal_child(ctx, ["--no-motion"], "/usr/bin/cat")
+    expect_equal(desk.num(desk.status(d), "windows"), 0)
+    desk.key(d, "Super+Return")
+    let terminal = desk.active(d, "jterm")
+    expect(desk.coord(terminal, "size", 0) > 0 && desk.coord(terminal, "size", 1) > 0)
+    way.type_text(d.w, "jwc")
+    desk.key(d, "Return")
+    desk.key(d, "Ctrl+d")
+    desk.until(d, "list", fn reply => reply.len == 0)
+    desk.close(d)
 }
 
 // A GTK client with client-side decorations maps and paints into a headless output.

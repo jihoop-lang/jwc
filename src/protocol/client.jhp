@@ -1,0 +1,116 @@
+// Client-side transport. A shell inherits exactly one connected Unix
+// socket on stdin. A successful next() borrows strings through commit().
+import "../protocol.jhp" as p
+import "wire.jhp" as wire
+import canvas as g
+import libjihoop.socket
+import libjihoop.linux as os
+import std.arena as mem
+import std.io { write_all }
+import std.socket_stream as stream
+
+pub struct Client {
+    state: p.State, frame: p.Frame
+    private link: stream.Stream, private packet: *u8, private size: i64
+    private pool: i64, private bytes: i64, private serial: i64
+}
+
+pub fn connect(c: *Client, arena: *mem.Arena, fd: i64) -> bool {
+    if socket.peer_pid(fd) <= 0 || !stream.attach(arena, &c.link, fd, wire.CAPACITY) { return false }
+    c.packet = mem.alloc(arena, wire.CAPACITY)
+    c.pool = -1
+    true
+}
+
+fn discard(c: *Client) {
+    if c.pool >= 0 { os.os_close(c.pool); c.pool = -1 }
+    c.bytes = 0
+}
+
+pub fn disconnected(c: *Client) -> bool { c.link.failed || !c.link.open }
+
+pub fn close(c: *Client) {
+    if c.link.open { discard(c); stream.close(&c.link) }
+}
+
+pub fn next(c: *Client) -> bool {
+    if c.size != 0 { return false }
+    let len = wire.receive(&c.link, -1)
+    if len <= 0 || !wire.decode_state(stream.data(&c.link), len, &c.state) ||
+        c.state.serial != c.serial + 1 { return false }
+    c.serial = c.state.serial
+    c.size = len
+    c.frame = zeroed(p.Frame)
+    c.frame.serial = c.serial
+    true
+}
+
+// Canvas exposes the premultiplied clear colour in its public Frame.
+// A transparent pass must clear all four components, including alpha.
+pub fn transparent(w: *g.Window) -> bool {
+    if !g.clear(w, 0) { return false }
+    w.frame.clear = g.rgba(0, 0.0)
+    true
+}
+
+pub fn layer(key: i64, level: p.Level, anchor: p.Anchor, box: g.Rect) -> p.Layer {
+    var l = zeroed(p.Layer)
+    l.key = key
+    l.level = level
+    l.anchor = anchor
+    l.box = box
+    l
+}
+
+// Reuse an already uploaded texture without copying its pixels. The old
+// key must occur in the immediately preceding commit on this connection.
+pub fn keep(c: *Client, l: p.Layer) -> bool {
+    let f = &c.frame
+    if c.size == 0 || f.count == f.layers.len { return false }
+    f.layers[f.count] = l
+    f.layers[f.count].fresh = false
+    f.count += 1
+    true
+}
+
+// Append tightly packed, premultiplied BGRA to a single, frame-owned file.
+// A crop only transfers the requested rows, including on scaled outputs.
+pub fn attach(c: *Client, l: *p.Layer, w: *g.Window, crop: g.Rect) -> bool {
+    let f = &c.frame
+    if c.size == 0 || f.count == f.layers.len || !g.bounded(crop) ||
+        crop.x < 0 || crop.y < 0 || crop.x + crop.width > w.width || crop.y + crop.height > w.height { return false }
+    let src = g.physical(crop, w.scale)
+    if src.width < 1 || src.height < 1 { return false }
+    let bytes = src.width * src.height * 4
+    if bytes > p.MAX_BYTES - c.bytes { return false }
+    let data = g.read_pixels(w)
+    if data == null { return false }
+    if c.pool < 0 { c.pool = os.os_memfd("jwc-shell-v1") }
+    if c.pool < 0 { return false }
+    let start = data + (src.y * w.pixels_w + src.x) * 4
+    if src.width == w.pixels_w {
+        if !write_all(c.pool, start, bytes) { return false }
+    } else {
+        for y in 0..src.height {
+            if !write_all(c.pool, start + y * w.pixels_w * 4, src.width * 4) { return false }
+        }
+    }
+    l.width = src.width
+    l.height = src.height
+    l.fresh = true
+    c.bytes += bytes
+    f.layers[f.count] = *l
+    f.count += 1
+    true
+}
+
+pub fn commit(c: *Client) -> bool {
+    if c.size == 0 || !p.permitted(&c.frame, c.state.policy) || !p.valid(&c.frame, c.state.model.width, c.state.model.height) ||
+        c.frame.serial != c.serial { return false }
+    let len = wire.encode_frame(c.packet, &c.frame)
+    let ok = len > 0 && stream.send(&c.link, c.packet, len, c.pool)
+    discard(c)
+    stream.consume(&c.link, c.size)
+    c.size = 0
+    ok
+}

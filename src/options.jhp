@@ -8,12 +8,13 @@ import std.result { Ok, Err }
 import std.io { put }
 
 pub type Backend = Nested | Headless | Monitor | Probe
-pub type Panel = Desktop | Overview | Launcher | Settings | Shortcuts | Calendar | Power | WindowMenu
+pub import "protocol/modes.jhp" *
 pub struct Options {
     backend: Backend, panel: Panel, kms: direct.Options
     width: i64, height: i64, space: i64, mode: desk.Mode
     socket: str, control: str, wallpaper: str, snapshot: str, config: str, command: []str
-    demo: bool, empty: bool, no_motion: bool, zero_copy: bool, layout_set: bool, language: str
+    shell: str, plugin: str, bare: bool
+    empty: bool, no_motion: bool, zero_copy: bool, layout_set: bool, language: str
 }
 
 pub fn integer(arg: str) -> i64 {
@@ -50,8 +51,8 @@ pub fn parse(o: *Options, args: []str) -> bool {
     while i < args.len {
         let name = args[i]
         i += 1
-        if name == "--demo" && !o.demo { o.demo = true }
-        else if name == "--empty" && !o.empty { o.empty = true }
+        if name == "--empty" && !o.empty { o.empty = true }
+        else if name == "--no-shell" && !o.bare && o.shell.len == 0 { o.bare = true }
         else if name == "--no-motion" && !o.no_motion { o.no_motion = true }
         else if name == "--zero-copy" && !o.zero_copy { o.zero_copy = true }
         else if name == "--headless" && o.backend == Nested { o.backend = Headless }
@@ -75,6 +76,8 @@ pub fn parse(o: *Options, args: []str) -> bool {
                 o.control = value
             } else if name == "--snapshot" && o.snapshot.len == 0 { o.snapshot = value }
             else if name == "--wallpaper" && o.wallpaper.len == 0 { o.wallpaper = value }
+            else if name == "--shell" && !o.bare && o.shell.len == 0 { o.shell = value }
+            else if name == "--plugin" && o.plugin.len == 0 { o.plugin = value }
             else if name == "--config" && o.config.len == 0 { o.config = value }
             else if name == "--lang" && o.language.len == 0 && (value == "ko" || value == "en") {
                 o.language = value
@@ -111,19 +114,23 @@ pub fn parse(o: *Options, args: []str) -> bool {
         o.backend = Headless
         o.no_motion = true
     }
-    if o.demo && o.empty || (o.command.len > 0 && (o.demo || o.empty)) { return false }
-    if !o.empty && o.socket.len == 0 && o.command.len == 0 && o.config.len == 0 { o.demo = true }
+    if o.command.len > 0 && o.empty { return false }
+    if o.bare && (o.panel != Desktop || o.wallpaper.len > 0) { return false }
     if o.width == 0 { o.width = 1280; o.height = 800 }
     true
 }
 
 pub fn usage(fd: i64) {
-    put(fd, "jwc [options] [--demo | --empty | -- COMMAND [ARG...]]\n")
+    put(fd, "jwc [options] [--empty | -- COMMAND [ARG...]]\n")
+    put(fd, "  --empty                    Skip the profile's autostart entries\n")
     put(fd, "  --size WIDTH HEIGHT        Logical size, default 1280 800 (minimum 640 400)\n")
     put(fd, "  --socket /PATH             Listen for Wayland clients at an unused path\n")
     put(fd, "  --control /PATH            Optional control socket in a private directory\n")
-    put(fd, "  --config FILE              Load workspace settings and launcher apps\n")
-    put(fd, "  --check-config FILE        Validate a config without launching anything\n")
+    put(fd, "  --no-shell                 Run the compositor without a desktop or decorations\n")
+    put(fd, "  --shell PROGRAM            Use a shell executable or Jihoop source (.jhp)\n")
+    put(fd, "  --plugin PROGRAM           Use a window policy executable or Jihoop source (.jhp)\n")
+    put(fd, "  --config FILE              Load JSON or run a trusted Jihoop profile (.jhp)\n")
+    put(fd, "  --check-config FILE        Evaluate and validate a profile without starting its apps\n")
     put(fd, "  --lang ko|en               Override the desktop UI language\n")
     put(fd, "  --layout float|master|grid Choose the initial window arrangement\n")
     put(fd, "  --workspace 1..4           Select the initial workspace\n")
@@ -136,10 +143,9 @@ pub fn usage(fd: i64) {
     put(fd, "  --outputs CARD | --outputs-fd FD     List cached DRM connectors\n")
     put(fd, "  (--kms CARD | --kms-fd FD) CONNECTOR [--input PATH]...\n")
     put(fd, "                             Drive a dedicated display or lease\n\n")
-    put(fd, "jwc --app terminal [PROGRAM [ARG...]] | --app focus|notes|sketch\n")
     put(fd, "jwc ctl /PATH status|list|spaces|focus ID|hide ID|close ID|send ID N|space N\n")
-    put(fd, "              pin ID|unpin ID|layout float|master|grid|overview|wallpaper N|quit\n\n")
+    put(fd, "              pin ID|unpin ID|layout float|master|grid|overview|wallpaper N|reload-shell|quit\n\n")
     put(fd, "Super+Space opens the launcher, Super+Tab shows all workspaces.\n")
-    put(fd, "Super+Enter starts a terminal. Super+W opens window actions. Super+P pins.\n")
+    put(fd, "Super+Enter starts jterm from PATH. Super+W opens window actions. Super+P pins.\n")
     put(fd, "Super+/ lists shortcuts. Esc goes back. Ctrl+Alt also works for Super.\n")
 }

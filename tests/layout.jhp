@@ -20,7 +20,7 @@ pub fn test_focus() {
     expect_equal(desk.active(&m), 0)
 }
 
-import gui as g
+import canvas as g
 import jway as way
 
 // Pinned windows leave the tiles and stay over the focused client except during fullscreen.
@@ -55,6 +55,7 @@ pub fn test_pin() {
 pub fn test_divider() {
     var m = zeroed(desk.Model)
     desk.size(&m, 941, 653)
+    expect(desk.reserve(&m, desk.Insets { left: 20, top: 56, right: 20, bottom: 86, title: 36 }))
     m.spaces[0].mode = desk.Stack
     expect(desk.add(&m, 1, 0, 400, 300))
     expect_equal(desk.divider(&m, 580).width, 0)
@@ -95,6 +96,9 @@ pub fn test_tiles() {
     var m = zeroed(desk.Model)
     for w in [640, 1279, 1821] {
         desk.size(&m, w, if w == 640 { 410 } else { 783 })
+        let slim = w == 640
+        desk.reserve(&m, desk.Insets { left: 10, right: 10, top: if slim { 46 } else { 56 },
+            bottom: if slim { 74 } else { 86 }, title: 36 })
         let box = desk.work(&m)
         for i in 0..way.MAX_WINDOWS {
             expect(desk.add(&m, i + 1, 0, 560, 340))
@@ -103,7 +107,7 @@ pub fn test_tiles() {
                 var placed = zeroed([way.MAX_WINDOWS]g.Rect)
                 for j in 0..=i {
                     let r = desk.area(&m, &m.windows[j])
-                    expect(inside(r, box) && r.height > desk.BAR)
+                    expect(inside(r, box) && r.height > 36)
                     for other in placed[..j] {
                         let overlap = g.intersect(other, r)
                         expect(overlap.width == 0 || overlap.height == 0)
@@ -121,10 +125,10 @@ pub fn test_tiles() {
 pub fn test_resize() {
     let box = g.rect(10, 20, 1000, 700)
     let start = g.rect(100, 100, 320, 240)
-    let small = desk.resized(box, start, 5, 999, 999, 180, 130, 400, 300)
+    let small = desk.resized(box, 36, start, 5, 999, 999, 180, 130, 400, 300)
     expect(small.x == 240 && small.width == 180)
-    expect(small.y + small.height == 340 && small.height == 130 + desk.BAR)
-    let big = desk.resized(box, start, 5, -999, -999, 180, 130, 400, 300)
+    expect(small.y + small.height == 340 && small.height == 130 + 36)
+    let big = desk.resized(box, 36, start, 5, -999, -999, 180, 130, 400, 300)
     expect(big.width == 400 && big.x == 20 && big.y == box.y)
     expect(big.height + big.y == start.height + start.y)
 }
@@ -149,4 +153,28 @@ pub fn test_restore() {
     expect(desk.area(&m, n).width == was.width && desk.area(&m, n).x == was.x)
     expect_equal(desk.at_card(&m, 900, 600), 3)
     expect_equal(desk.at_card(&m, 2, 200), -1)
+}
+
+// A shell reserves the edges while leaving floating client geometry intact through detach and reload.
+pub fn test_reserve() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 4, 0, 400, 240))
+    let n = desk.find(&m, 4)
+    let first = desk.content(&m, desk.area(&m, n), false)
+    var r = desk.Insets { left: 20, top: 56, right: 20, bottom: 86, title: 36 }
+    expect(desk.reserve(&m, r) && !desk.reserve(&m, r))
+    let decorated = desk.content(&m, desk.area(&m, n), false)
+    expect(decorated.y == first.y && decorated.height == first.height)
+    expect_equal(desk.work(&m).height, 658)
+    r.top = 401
+    expect(!desk.reserve(&m, r) && m.insets.top == 56)
+    expect(desk.reserve(&m, zeroed(desk.Insets)))
+    expect_equal(n.loose.y, first.y)
+    expect_equal(n.loose.height, first.height)
+    r.top = 304
+    expect(desk.reserve(&m, r))
+    desk.size(&m, 640, 400)
+    expect_equal(m.insets.top, 0)
+    expect(inside(n.loose, desk.work(&m)))
 }

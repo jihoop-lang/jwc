@@ -2,51 +2,49 @@
 
 [처음으로](../README.ko.md) · [English](guide.md) · [의존성 관련 메모](upstream.ko.md)
 
-빌드한 뒤 `./out/jwc --help`로 전체 명령을 확인하세요. 설치하거나 `jihoop stage`로 옮긴 경우에는 `bin/jwc`를 사용하고 같은 디렉터리 트리의 `assets`와 `wallpapers`를 함께 유지합니다.
+빌드한 뒤 `./out/jwc --help`로 전체 명령을 확인하세요. **데스크톱 전체**를 배포하려면 새 경로에 `jihoop build desktop --offline -O3 -- out/desktop`을 실행합니다. `bin/jwc`, `bin/jwc-shell`, `assets`, `wallpapers`를 함께 옮기세요. 기본 `jihoop stage`는 진입점 실행 파일 하나와 리소스를 설치합니다. 데스크톱 리소스가 필요 없다면 [코어 빌드](../core/README.ko.md)를 사용하세요.
 
 ## 시작 옵션
 
-- `--demo`는 기본 앱 네 개를 엽니다. `--empty`는 빈 화면으로 시작합니다. `-- COMMAND [ARG...]`는 지정한 앱 하나를 시작합니다. 이 세 가지는 함께 쓸 수 없습니다. `--socket`, `--config` 또는 명령이 없으면 기본 앱을 엽니다.
+- 기본 실행은 창을 열지 않습니다. `--empty`는 설정에 지정한 자동 시작을 건너뜁니다. `-- COMMAND [ARG...]`로 프로그램 하나를 실행할 수 있습니다. 두 옵션을 함께 쓸 수는 없습니다.
+- `--no-shell`은 화면 가장자리 여백과 제목 표시줄, 패널을 없앱니다. `--shell`, `--overview`, `--launcher`, `--wallpaper`와 함께 쓸 수 없습니다. 창 장식이 없을 때는 Super를 누른 채 드래그해서 창을 옮기거나 크기를 조절하세요. 같은 디렉터리에 `jwc-shell`이 없는 단독 실행 파일은 기본적으로 이 모드로 시작합니다.
+- `--shell PROGRAM`은 셸을, `--plugin PROGRAM`은 독립된 창 배치 플러그인을 선택합니다. 플러그인은 셸 없이도 동작합니다. 각각 실행 파일 또는 신뢰하는 `.jhp` 소스 하나를 받습니다. [셸과 플러그인 안내](shell.ko.md)에 예제가 있습니다.
 - `-- COMMAND` 뒤의 각 인수는 그대로 프로그램에 전달합니다. 주 프로그램이 종료되면 JWC도 같은 종료 코드로 끝납니다. `--socket` 또는 `--control`이 있으면 다른 앱을 계속 받을 수 있도록 세션을 유지합니다.
 - 초기 크기는 1280×800입니다. `--size 960 600`처럼 지정합니다. 최소 640×400, 각 축 최대 8192입니다. `--workspace 1`부터 `4`까지, `--layout float`, `master`, `grid`로 처음 상태를 정합니다.
 - `--overview`와 `--launcher` 중 하나를 선택할 수 있습니다. `--no-motion`은 애니메이션을 끕니다. `--wallpaper FILE`은 처음 표시할 공간에 사용자 이미지를 적용하고 설정에 다섯 번째 배경으로 추가합니다.
-- `--lang ko` 또는 `--lang en`이 없으면 `JWC_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG` 중 첫 번째로 설정된 값을 사용합니다. 한국어 로캘이면 한국어로 표시합니다. 독립 실행 앱에는 `JWC_LANG=ko`를 지정할 수 있습니다.
+- `--lang ko` 또는 `--lang en`이 없으면 `JWC_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG` 중 첫 번째로 설정된 값을 사용합니다. 한국어 로캘이면 데스크톱 셸을 한국어로 표시합니다. 앱은 각자 언어를 선택합니다.
 - `--headless`는 부모 디스플레이 없이 Vulkan으로 합성합니다. `--snapshot FILE`은 같은 방식으로 화면을 한 번 합성해 BMP로 저장하고 종료합니다. 애니메이션은 자동으로 꺼집니다. 제어 소켓, 외부 연결용 소켓, KMS와 함께 쓸 수 없습니다.
 
 ```sh
 ./out/jwc --empty --launcher --size 960 600
 ./out/jwc --layout grid --workspace 3 --wallpaper assets/tide.png
-./out/jwc --snapshot out/focus.bmp -- ./out/jwc --app focus
+./out/jwc --snapshot out/desktop.bmp --overview
 ```
 
 ## 실행기와 앱
 
-전체 보기에서 바로 입력하거나 Super+Space로 실행기를 엽니다. 창 제목, 앱 ID, 등록한 앱과 동작을 검색합니다. 방향키와 Tab으로 선택하고 Enter로 실행합니다. `>jem`처럼 입력하면 `>` 뒤 전체를 실행 파일 이름 하나로 사용합니다. 인수가 있는 명령은 설정의 `argv`, `--` 또는 터미널을 사용하세요.
+전체 보기에서 바로 입력하거나 Super+Space로 실행기를 엽니다. 전체 보기에서 입력을 시작하면 첫 글자와 조합 중인 한글이 실행기로 이어집니다. 창 제목, 앱 ID, 등록한 앱과 동작을 검색합니다. 방향키와 Tab으로 선택하고 Enter로 실행합니다. `>jem`처럼 입력하면 `>` 뒤 전체를 실행 파일 이름 하나로 사용합니다. 인수가 있는 명령은 설정의 `argv`, `--` 또는 터미널을 사용하세요.
 
-| 독립 실행 명령 | 조작 |
-| --- | --- |
-| `./out/jwc --app terminal` | jterm 기반 PTY에서 셸을 시작합니다. 프로그램과 인수를 뒤에 지정할 수 있습니다. `--welcome`은 시작 화면을 엽니다. |
-| `./out/jwc --app focus` | Space로 시작·일시 정지, R로 초기화, 1·2·3으로 집중 25분과 휴식 5분·15분을 선택합니다. |
-| `./out/jwc --app notes` | Ctrl+N을 누르고 입력한 뒤 Enter로 추가합니다. 기존 항목에서 Ctrl+Enter로 완료 표시, Ctrl+Delete로 삭제합니다. |
-| `./out/jwc --app sketch` | 1–5로 색상, [와 ]로 굵기를 바꾸고 Ctrl+Z와 Ctrl+Shift+Z로 실행 취소·다시 실행, Ctrl+Delete로 지웁니다. |
+**Super+Enter**는 PATH에서 `jterm`을 찾아 실행합니다. 상단 바에는 현재 작업 공간에 열린 창이 표시됩니다. 제목을 눌러 창을 활성화하거나 최소화할 수 있습니다. 공간에 창이 많으면 `+N`을 눌러 전체 보기를 여세요.
 
-이 명령들은 현재 `WAYLAND_DISPLAY`에 연결합니다. JWC 안에서 실행하려면 독이나 실행기, 터미널을 쓰거나 아래 방식으로 별도 소켓을 지정하세요.
+설정에서 숫자 키 1~4로 배경화면을 고릅니다. 직접 지정한 이미지가 있으면 5번으로 고를 수 있습니다. Tab과 Shift+Tab은 배치를 바꾸고, [와 ]는 주 창 너비를 5%포인트씩 바꿉니다. Space는 전환 효과를 켜거나 끕니다.
 
 ## 설정 파일
 
-[예제](../examples/studio.json)는 저장소 루트에서 실행하도록 작성했습니다. 1번에 스케치, 2번에 메모를 열고 `집중 시간`을 검색하면 4번에 타이머를 엽니다.
+[예제 설정](../examples/studio.json)은 PATH의 Jem, jterm, Firefox를 실행기에 등록합니다. 자동으로 시작하는 앱은 없습니다. 설치한 프로그램에 맞춰 `argv`를 바꾸세요.
 
 ```sh
 ./out/jwc --check-config examples/studio.json
 ./out/jwc --config examples/studio.json --overview
 ```
 
-`--check-config`는 화면을 열거나 앱을 실행하지 않고 JSON 형식과 값만 검사합니다. 경로가 실제로 실행 가능한지는 실행 시 확인합니다. 설정은 직접 지정한 128 KiB 이하의 일반 파일에서 한 번 읽습니다. 알 수 없는 키와 중복 키는 오류입니다. 설정 화면에서 바꾼 값은 파일에 기록되지 않습니다.
+`--config`와 `--check-config`는 JSON 파일을 읽거나, 이름이 `.jhp`로 끝나면 **지정한 Jihoop 코드를 실행**합니다. 신뢰하는 소스만 사용하세요. [Jihoop 설정 예제](../examples/studio.jhp)는 셸과 플러그인도 지정합니다. 검사할 때는 설정값까지만 확인하고 디스플레이를 열거나 등록한 앱, 셸, 플러그인을 시작하지 않습니다. 경로가 실제로 실행 가능한지는 실행 시 확인합니다. JSON 파일이나 설정 프로그램의 출력은 최대 128 KiB입니다. 알 수 없는 키와 중복 키는 오류입니다. 설정 화면에서 바꾼 값은 파일에 기록되지 않습니다.
 
-- `workspaces`는 배열 순서대로 최대 4개입니다. 각 객체의 `name`(1–96바이트), `layout`(`float`, `master`, `grid`), `master`(30–75 정수 퍼센트), `wallpaper`(1 저녁놀, 2 푸른 바다, 3 초원, 4 오로라)는 모두 선택 사항입니다.
+- `workspaces`는 배열 순서대로 최대 4개입니다. 각 객체의 `name`(1–96바이트), `layout`(`float`, `master`, `grid`), `master`(30–75 정수 퍼센트), `wallpaper`(1 능선, 2 등대, 3 대지, 4 전파)는 모두 선택 사항입니다.
 - `apps`는 최대 16개입니다. `name`(1–96바이트)과 `argv`가 필요합니다. 인수는 첫 실행 파일 이름을 포함해 최대 64개의 문자열이며 각 4096바이트 이하입니다. 첫 항목은 빈 문자열일 수 없습니다. 셸 확장이나 추가 분리는 없습니다. 상대 경로는 JWC를 시작한 작업 디렉터리를 기준으로 합니다.
-- `keywords`(1–256바이트), `workspace`(1–4), `autostart`(불리언)는 선택 사항입니다. 작업 공간 지정은 처음 실행한 프로세스의 PID로 연결하므로 GUI 앱을 직접 지정하세요.
-- `--demo`, `--empty`, `-- COMMAND`가 자동 시작보다 우선합니다. 등록한 앱은 실행기에 남습니다. `--layout`은 모든 공간의 배치에, `--wallpaper`는 처음 표시할 공간에 우선 적용됩니다.
+- `keywords`(1–256바이트), `workspace`(1–4), `autostart`(불리언), `key`(Shift 없이 누르는 `n`, `F8` 같은 키 하나)는 선택 사항입니다. Super와 지정한 키를 누르면 앱이 실행됩니다. 지정한 단축키가 기본 단축키보다 우선합니다. 중복 키, 조합용 키, Escape는 지정할 수 없습니다. 작업 공간 지정은 처음 실행한 프로세스의 PID로 연결하므로 GUI 앱을 직접 지정하세요.
+- 최상위 `shell`과 `plugin`에 각각 프로그램을 지정합니다. 경로 앞뒤에 공백을 넣으면 그 공백도 경로의 일부로 사용합니다. 명령줄에서 지정한 값이 우선하며 `--no-shell`은 설정한 셸도 비활성화합니다.
+- `--empty`, `-- COMMAND`가 자동 시작보다 우선합니다. 등록한 앱은 실행기에 남습니다. `--layout`은 모든 공간의 배치에, `--wallpaper`는 처음 표시할 공간에 우선 적용됩니다.
 
 ## 외부 클라이언트와 제어
 
@@ -54,7 +52,7 @@
 
 ```sh
 dir="$(mktemp -d)"
-./out/jwc --headless --demo --socket "$dir/display" --control "$dir/control" &
+./out/jwc --headless --socket "$dir/display" --control "$dir/control" &
 pid=$!
 ```
 
@@ -68,6 +66,7 @@ env -u WAYLAND_SOCKET WAYLAND_DISPLAY="$dir/display" wayland-info
 ./out/jwc ctl "$dir/control" space 2
 ./out/jwc ctl "$dir/control" layout master
 ./out/jwc ctl "$dir/control" wallpaper 4
+./out/jwc ctl "$dir/control" reload-shell
 ./out/jwc ctl "$dir/control" quit
 wait "$pid"
 rmdir "$dir"
@@ -75,11 +74,11 @@ rmdir "$dir"
 
 `status`는 출력 크기와 장치, 현재 공간과 활성 창, 패널, 포인터, 전환 상태, 처리 중인 구성 요청 수와 프레임 통계를 JSON으로 반환합니다. `list`는 뒤에서 앞 순서로 창마다 JSON 한 줄을 출력합니다. `frame`은 장식을 포함한 [x, y, 너비, 높이], `size`는 앱이 제출한 [너비, 높이]입니다. `spaces`는 작업 공간마다 한 줄을 출력합니다.
 
-`buffer`는 각 최상위 창의 현재 전송 방식(`shm` 또는 `dmabuf`)입니다. `direct`는 컴포지터가 전달받은 버퍼를 직접 읽는다는 뜻입니다. `copied_bytes`는 마지막 표면 커밋에서 서버가 복사한 바이트 수로 다른 GPU 작업과 출력 전송은 제외합니다. 호환 드라이버에서 `jihoop ci display --offline -O3 -- interop/dma`로 전체 화면, 그리기, 실행 취소 중 직접 가져오기를 확인할 수 있습니다.
+`buffer`는 각 최상위 창의 현재 전송 방식(`shm` 또는 `dmabuf`)입니다. `direct`는 컴포지터가 전달받은 버퍼를 직접 읽는다는 뜻입니다. `copied_bytes`는 마지막 표면 커밋에서 서버가 복사한 바이트 수로 다른 GPU 작업과 출력 전송은 제외합니다. 호환 드라이버에서 `jihoop ci display --offline -O3 -- interop/dma`로 클라이언트가 전체 화면으로 전환하고 버퍼를 교체하는 동안에도 직접 읽는지 확인할 수 있습니다.
 
 `list`에 나온 ID로 `focus ID`, `hide ID`, `close ID`, `send ID N`을 사용할 수 있습니다. `pin ID`로 해당 작업 공간의 다른 창들 위에 고정하고 `unpin ID`로 일반 배치에 돌려놓습니다. 같은 명령을 반복해도 지정한 상태를 유지합니다. `list`의 `pinned` 값으로 확인할 수 있습니다.
 
-`overview`는 전체 보기를 전환합니다. `wallpaper 5`는 사용자 배경을 불러온 경우에만 가능합니다. 첫 `quit`은 각 앱에 종료를 요청해 저장 대화상자를 처리할 기회를 줍니다. Esc로 종료 대기를 취소할 수 있고 다시 `quit`을 보내면 연결을 끊습니다.
+`overview`는 전체 보기를 전환합니다. `wallpaper 5`는 사용자 배경을 불러온 경우에만 가능합니다. `reload-shell`은 비동기로 셸 교체를 시작합니다. `status`의 `shell_pending`, `shell_pid`, `shell_serial`, `insets`(왼쪽, 위, 오른쪽, 아래), `title_height`, `plugin_pid`, `plugin_pending`으로 진행 상황을 확인하세요. PID가 0이면 해당 프로세스가 없습니다. 첫 `quit`은 각 앱에 종료를 요청해 저장 대화상자를 처리할 기회를 줍니다. Esc로 종료 대기를 취소할 수 있고 다시 `quit`을 보내면 연결을 끊습니다.
 
 ## 백엔드와 한계
 
@@ -96,14 +95,21 @@ jihoop check --offline
 jihoop test --offline --groups
 jihoop test --offline --list
 jihoop test --offline --show layout/restore
-jihoop ci display --offline -O3 -- desktop/menu clients/snapshot
+jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
+jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
 `ci display`는 고정된 jway로 테스트 전용 부모를 빌드합니다. `JWAY`로 기존 실행 파일을 지정할 수도 있습니다. `interop/registry`는 wayland-info, `interop/gtk`는 Zenity, `interop/edit`은 Jem(`JEM`으로 실행 파일 지정 가능)이 필요합니다. `virtual/monitor`는 `vkms`가 유일한 DRM 장치인 일회용 게스트에서만 실행합니다. debugfs를 마운트하고 `JWC_VKMS=/dev/dri/card0`을 명시해야 합니다.
+
+인접한 저장소에서 빌드한 Jem의 파일 저장과 jterm 단축키를 확인하려면 JWC 저장소에서 다음 명령을 실행하세요. 터미널 검사는 jterm 안에서 `/usr/bin/cat`을 실행하고 EOF를 보내 종료합니다.
+
+```sh
+PATH="$PWD/../jem/out:$PWD/../jterm/out:$PATH" jihoop ci display --offline -O3 -- interop/edit interop/terminal
+```
 
 영상은 FFmpeg의 libopenh264 인코더를 사용합니다. 출력 파일은 새 경로를 사용하세요. 테스트 전용 화면에서만 입력을 재생합니다.
 
 ```sh
 jihoop build display --offline -O3
-JWAY="$PWD/out/jway" JWC_LANG=ko jihoop run --offline -O3 examples/tour.jhp -- out/demo.mp4
+JWAY="$PWD/out/jway" JWC_LANG=ko jihoop run --offline -O3 examples/tour.jhp -- out/tour.mp4
 ```
