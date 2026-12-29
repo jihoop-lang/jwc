@@ -132,7 +132,9 @@ jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
-`ci display` builds a private parent from the locked jway revision. Set `JWAY` to use an existing executable. `interop/registry` uses wayland-info, `interop/gtk` uses Zenity and `interop/edit` uses Jem (override with `JEM`). With GTK 3 (`libgtk-3.so.0`) installed, run `jihoop ci display --offline -O3 -- interop/dialog interop/reparent` to exercise parent changes before and after a dialog opens.
+`ci display` builds a private parent from the locked jway revision. Set `JWAY` to use an existing executable. `interop/registry` uses wayland-info, `interop/gtk` uses Zenity and `interop/edit` uses Jem (override with `JEM`).
+
+With GTK 3 (`libgtk-3.so.0`) installed, run `jihoop ci display --offline -O3 -- interop/dialog interop/reparent interop/disconnect`. The first two cases set a parent before and after opening a dialog. The last exits GTK during a resize and checks that the other app keeps receiving input and drawing new frames.
 
 Select `virtual/monitor` only in a disposable guest with `vkms` as the sole DRM device. The test needs debugfs mounted and an explicit `JWC_VKMS=/dev/dri/card0`.
 

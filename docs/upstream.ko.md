@@ -2,7 +2,7 @@
 
 [English](upstream.md) · [사용 안내](guide.ko.md)
 
-JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](https://github.com/jihoop-lang/jway/tree/bd6e53c2f726c580d9a2ceeb4ac69e83dec5ba41)를 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요.
+JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](https://github.com/jihoop-lang/jway)를 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요. GTK 테스트에는 `interop/disconnect`를 포함해 화면을 그리는 도중 클라이언트가 종료돼도 디스플레이가 계속 작동하는지 확인하세요.
 
 ## 소켓 정리
 

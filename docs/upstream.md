@@ -2,7 +2,7 @@
 
 [Guide](guide.md) · [Korean](upstream.ko.md)
 
-JWC uses Jihoop 0.26.0 and [jway](https://github.com/jihoop-lang/jway/tree/bd6e53c2f726c580d9a2ceeb4ac69e83dec5ba41) from [the lockfile](../jihoop.lock). Revisit these notes when updating the pins.
+JWC uses Jihoop 0.26.0 and the [jway](https://github.com/jihoop-lang/jway) revision in [the lockfile](../jihoop.lock). Revisit these notes when updating the pins. Keep `interop/disconnect` in the GTK checks to verify that a client exiting during presentation leaves the display usable.
 
 ## Listener cleanup
 
