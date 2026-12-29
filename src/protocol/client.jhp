@@ -45,13 +45,8 @@ pub fn next(c: *Client) -> bool {
     true
 }
 
-// Canvas exposes the premultiplied clear colour in its public Frame.
-// A transparent pass must clear all four components, including alpha.
-pub fn transparent(w: *g.Window) -> bool {
-    if !g.clear(w, 0) { return false }
-    w.frame.clear = g.rgba(0, 0.0)
-    true
-}
+// Begin a layer whose unpainted pixels leave the underlying scene visible.
+pub fn transparent(w: *g.Window) -> bool { g.clear_alpha(w, 0, 0.0) }
 
 pub fn layer(key: i64, level: p.Level, anchor: p.Anchor, box: g.Rect) -> p.Layer {
     var l = zeroed(p.Layer)
