@@ -21,7 +21,7 @@ After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complet
 - The initial size is 1280×800. Try `--size 960 600`. The minimum is 640×400 and each dimension is capped at 8192. Choose `--workspace 1` through `4` and `--layout float`, `master`, `grid` or `scroll`.
 - Open `--overview` or `--launcher` on startup. Use `--no-motion` for instant transitions. `--wallpaper FILE` sets a custom image on the initial workspace and makes it available as wallpaper 5 in Settings.
 - `--lang ko` or `--lang en` overrides the first nonempty value in `JWC_LANG`, `LC_ALL`, `LC_MESSAGES` and `LANG`. Korean locales select Korean. This setting applies to the desktop shell. Applications choose their own UI language.
-- `--headless` uses an offscreen Vulkan output without a parent display. `--snapshot FILE` composes a still frame offscreen, saves it as BMP and exits. It disables animations and cannot be combined with external display sockets, control sockets or KMS.
+- `--headless` uses an offscreen Vulkan output without a parent display. `--snapshot FILE` composes a still frame offscreen, saves it as BMP and exits. It disables animations and cannot be combined with external display sockets, control sockets or KMS. The destination directory must exist. The previous file stays in place until the complete image is written and closed, even with a 255-byte filename.
 
 ```sh
 ./out/jwc --empty --launcher --size 960 600

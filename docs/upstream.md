@@ -28,7 +28,7 @@ A listener that stops accepting connections with its queue full can delay `jwc c
 
 [The shell client](../src/protocol/client.jhp) starts each overlay with Canvas `clear_alpha(w, 0, 0.0)` so unpainted pixels show the desktop below. `clear(w, 0)` fills the layer with opaque black. Run `shell/panel` to check the transparent corners and the selected tab before and after reloading the shell.
 
-GUI provides the BMP writer in `gui/src/capture.jhp`. A program with only Canvas and jway can read BGRA pixels but cannot call that writer. [The compositor](../src/capture.jhp) currently streams the top-down rows to a private file and renames it. Moving the common writer to Canvas and re-exporting it from GUI would let both consumers use the same API. Keep `clients/snapshot` and the standalone capture check.
+[The compositor](../src/main.jhp) and GUI both use Canvas `capture` for 32-bit top-down BMP output. The standalone compositor keeps the same API with only Canvas and jway. Run `clients/snapshot` for client pixels and `clients/snapshot_paths` for full-length filenames and cleanup after a failed replacement.
 
 ## Clipboard access from an offscreen field
 

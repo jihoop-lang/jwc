@@ -28,7 +28,7 @@ JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](http
 
 [셸 클라이언트](../src/protocol/client.jhp)는 Canvas의 `clear_alpha(w, 0, 0.0)`으로 각 오버레이 그리기를 시작해 칠하지 않은 부분에 아래쪽 바탕 화면이 보이게 합니다. `clear(w, 0)`은 레이어를 불투명한 검은색으로 채웁니다. `shell/panel`로 셸을 다시 불러오기 전후의 투명한 모서리와 선택된 탭을 확인하세요.
 
-GUI는 `gui/src/capture.jhp`에서 BMP 저장 기능을 제공합니다. Canvas와 jway만 사용하는 프로그램은 BGRA 픽셀을 읽을 수 있지만 이 저장 함수를 호출할 수 없습니다. [컴포지터](../src/capture.jhp)는 현재 위에서 아래로 픽셀 행을 임시 파일에 쓴 다음 이름을 변경합니다. 공통 저장 함수를 Canvas로 옮기고 GUI에서 다시 내보내면 같은 API를 사용할 수 있습니다. `clients/snapshot`과 단독 빌드 캡처를 확인하세요.
+[컴포지터](../src/main.jhp)와 GUI는 모두 Canvas의 `capture`로 32비트 BMP 픽셀을 위에서 아래로 저장합니다. Canvas와 jway만 쓰는 단독 빌드에서도 같은 API를 사용합니다. `clients/snapshot`으로 클라이언트 픽셀을, `clients/snapshot_paths`로 최대 길이의 파일 이름과 교체 실패 뒤 임시 파일 정리를 확인하세요.
 
 ## 오프스크린 입력 필드의 클립보드
 
