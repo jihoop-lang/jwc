@@ -26,7 +26,7 @@ JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](http
 
 ## 오프스크린 레이어와 캡처
 
-Canvas의 오프스크린 창에서 `clear(w, 0)`을 호출하고 `read_pixels` 결과의 알파 값을 확인하면 불투명합니다. [셸 클라이언트](../src/protocol/client.jhp)는 화면을 지운 뒤 공개 필드 `frame.clear`에 투명한 색을 지정합니다. Canvas가 RGBA 값을 받는 초기화 함수를 제공하면 이 대입을 없앨 수 있습니다. 대비되는 배경을 깔아 투명도를 확인하고 `shell/panel`을 실행하세요.
+[셸 클라이언트](../src/protocol/client.jhp)는 Canvas의 `clear_alpha(w, 0, 0.0)`으로 각 오버레이 그리기를 시작해 칠하지 않은 부분에 아래쪽 바탕 화면이 보이게 합니다. `clear(w, 0)`은 레이어를 불투명한 검은색으로 채웁니다. `shell/panel`로 셸을 다시 불러오기 전후의 투명한 모서리와 선택된 탭을 확인하세요.
 
 GUI는 `gui/src/capture.jhp`에서 BMP 저장 기능을 제공합니다. Canvas와 jway만 사용하는 프로그램은 BGRA 픽셀을 읽을 수 있지만 이 저장 함수를 호출할 수 없습니다. [컴포지터](../src/capture.jhp)는 현재 위에서 아래로 픽셀 행을 임시 파일에 쓴 다음 이름을 변경합니다. 공통 저장 함수를 Canvas로 옮기고 GUI에서 다시 내보내면 같은 API를 사용할 수 있습니다. `clients/snapshot`과 단독 빌드 캡처를 확인하세요.
 

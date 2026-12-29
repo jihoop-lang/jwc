@@ -106,6 +106,17 @@ pub fn test_policy(ctx: *task.Context) {
     desk.close(d)
 }
 
+fn selected_tab(d: *desk.Desktop, x: i64) -> str {
+    let tab = (24 * 1280 + x) * 4
+    let image = way.wait_pixels(d.w, fn img => desk.channel(img, tab + 2) == 0x9a &&
+            desk.channel(img, tab + 1) == 0xef && desk.channel(img, tab) == 0xdb)
+    // The rounded panel starts at (10, 8). Its empty corner must show the
+    // same desktop colour as the pixel immediately outside the layer.
+    let corner = (8 * 1280 + 10) * 4
+    for k in 0..3 { expect_equal(desk.channel(image, corner + k), desk.channel(image, corner - 4 + k)) }
+    image
+}
+
 // A standalone layer client picks the tab it drew even when desktop resources are unavailable.
 pub fn test_panel(ctx: *task.Context) {
     task.set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{ctx.tmp}/no such directory"))
@@ -113,12 +124,12 @@ pub fn test_panel(ctx: *task.Context) {
     let s = ready(d)
     expect_equal(coord(s, "insets", 1), 48)
     expect_equal(num(s, "title_height"), 0)
-    let initial = way.pixels(d.w)
+    let initial = selected_tab(d, 32)
     way.motion(d.w, 114, 24)
     way.click(d.w)
     space(d, 3)
     ready(d)
-    expect(way.pixels(d.w) != initial)
+    expect(selected_tab(d, 114) != initial)
     desk.ctl(d, ["reload-shell"])
     let next = ready(d)
     expect(num(next, "shell_pid") > 1 && num(next, "shell_pid") != num(s, "shell_pid"))
@@ -127,7 +138,7 @@ pub fn test_panel(ctx: *task.Context) {
     way.click(d.w)
     space(d, 1)
     ready(d)
-    expect_equal(way.pixels(d.w), initial)
+    expect_equal(selected_tab(d, 32), initial)
     way.click_button(d.w, "right")
     desk.until(d, "status", fn body => desk.field(json.decode(ctx.mem, body), "panel") == "custom")
     key(d, "4")
