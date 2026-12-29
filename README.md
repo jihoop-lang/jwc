@@ -71,6 +71,8 @@ In the launcher, try `layout grid` or combine a word from a window title with it
 
 Drag the title bar to move, double-click it to maximize, or resize from an edge or corner. Hold Super and drag anywhere with the left or right button to move or resize. At screen edges, a preview shows where a floating window will snap. Drag a tile over another to swap them. Right-click a title bar to send a window to a different workspace while staying on this one.
 
+If you shrink the JWC desktop, floating windows fit inside the available space. Enlarge it again to recover their previous positions and sizes. If you move or resize a window while the desktop is small, JWC remembers its new position and size.
+
 In the master layout, drag the divider to preview both widths. Release to apply the split or press Esc to cancel. Pin a window and the other tiles fill the available space behind it. A fullscreen app covers the pinned window until you leave fullscreen.
 
 The top bar lists windows in layout order. Click a title to focus or restore it, or click the active title to minimize it. Click the clock for a calendar.

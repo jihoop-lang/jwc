@@ -236,6 +236,59 @@ pub fn test_configure(ctx: *Context) {
     desk.close(d)
 }
 
+// Restore both floating clients after a temporary host resize, even while one is maximized.
+pub fn test_refit(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let alpha = active(d, "Alpha")
+    let beta = window(d, "Beta", fn n => coord(n, "size", 1) == 340)
+    key(d, "Super+Up")
+    window(d, "Alpha", fn n => json.enabled(n, "maximized"))
+    way.resize(d.w, 640, 400)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == 620)
+    let compact = window(d, "Beta", fn n => coord(n, "size", 1) < 340)
+    way.resize(d.w, 1280, 800)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == 1240)
+    key(d, "Super+Down")
+    let restored = window(d, "Alpha", fn n => !json.enabled(n, "maximized") &&
+        coord(n, "size", 0) == coord(n, "frame", 2))
+    let other = window(d, "Beta", fn n => coord(n, "size", 1) == coord(n, "frame", 3) - 32)
+    desk.close(d)
+    expect(coord(compact, "frame", 3) < coord(beta, "frame", 3))
+    for i in 0..4 {
+        expect_equal(coord(restored, "frame", i), coord(alpha, "frame", i))
+        expect_equal(coord(other, "frame", i), coord(beta, "frame", i))
+    }
+    for i in 0..2 {
+        expect_equal(coord(restored, "size", i), coord(alpha, "size", i))
+        expect_equal(coord(other, "size", i), coord(beta, "size", i))
+    }
+}
+
+// A move and resize committed on a compact desktop survive the next expansion.
+pub fn test_reposition(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    way.resize(w, 760, 460)
+    panel(d, "desktop")
+    let small = active(d, "Alpha")
+    let x = coord(small, "frame", 0)
+    let y = coord(small, "frame", 1)
+    way.wait_pixels(w, fn img => desk.channel(img, (760 * (y + 30) + x + 150) * 4 + 2) < 64)
+    way.drag(w, x + 130, y + 18, x + 80, y - 2, 5)
+    let moved = window(d, "Alpha", fn n => coord(n, "frame", 0) == x - 50 && coord(n, "frame", 1) == y - 20)
+    panel(d, "desktop")
+    let right = x - 50 + coord(moved, "frame", 2) - 1
+    let bottom = y - 20 + coord(moved, "frame", 3) - 1
+    way.drag(w, right, bottom, right - 60, bottom - 40, 5)
+    let resized = window(d, "Alpha", fn n => coord(n, "size", 0) == coord(small, "size", 0) - 60 &&
+        coord(n, "size", 1) == coord(small, "size", 1) - 40)
+    way.resize(w, 1280, 800)
+    panel(d, "desktop")
+    let large = active(d, "Alpha")
+    desk.close(d)
+    for i in 0..4 { expect_equal(coord(large, "frame", i), coord(resized, "frame", i)) }
+}
+
 // Restoring a zoomed tile keeps its workspace layout and its old floating snap.
 pub fn test_restore(ctx: *Context) {
     let d = desk.pair(ctx)

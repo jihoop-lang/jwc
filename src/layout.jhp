@@ -25,6 +25,7 @@ pub struct Window {
     id: i64, space: i64, depth: i64, order: i64, hidden: bool, dialog: bool, pinned: bool
     loose: g.Rect, snap: Snap, maximized: bool, fullscreen: bool
     column: i64 // Width in percent, independent of the saved floating frame.
+    private preferred: g.Rect // Only the compositor needs the frame before a temporary fit.
 }
 pub struct Space {
     mode: Mode, ratio: i64, active: i64, wallpaper: i64
@@ -56,6 +57,25 @@ pub fn work(m: *Model) -> g.Rect {
     g.rect(r.left, r.top, max(1, m.width - r.left - r.right), max(1, m.height - r.top - r.bottom))
 }
 
+// Keep the user's floating frame across temporary output and shell changes.
+// Shell peers still receive only the fitted rectangle in the v1 protocol.
+fn refit(n: *Window, box: g.Rect, title_change: i64) {
+    var r = if n.preferred.width > 0 { n.preferred } else { n.loose }
+    r.height = max(1, r.height + title_change)
+    r.y -= title_change
+    n.preferred = r
+    n.loose = fit(box, r)
+}
+
+// A completed move or resize replaces the saved frame. Pushing against
+// an edge without changing the visible frame leaves the preference alone.
+pub fn place(n: *Window, frame: g.Rect) {
+    let old = n.loose
+    if frame.x == old.x && frame.y == old.y && frame.width == old.width && frame.height == old.height { return }
+    n.loose = frame
+    n.preferred = frame
+}
+
 // Preserve the client size and position where possible when decoration
 // height changes. A compositor resize must never use out-of-range margins.
 pub fn reserve(m: *Model, r: Insets) -> bool {
@@ -65,12 +85,10 @@ pub fn reserve(m: *Model, r: Insets) -> bool {
         old.bottom == r.bottom && old.title == r.title { return false }
     m.insets = r
     let dy = r.title - old.title
+    let box = work(m)
     for i in 0..m.windows.len {
         let n = &m.windows[i]
-        if n.id == 0 { continue }
-        n.loose.height = max(1, n.loose.height + dy)
-        n.loose.y -= dy
-        n.loose = fit(work(m), n.loose)
+        if n.id != 0 { refit(n, box, dy) }
     }
     for i in 0..SPACES { reveal(m, i) }
     true
@@ -96,7 +114,7 @@ pub fn size(m: *Model, width: i64, height: i64) {
     let box = work(m)
     for i in 0..way.MAX_WINDOWS {
         let n = &m.windows[i]
-        if n.id != 0 { n.loose = fit(box, n.loose) }
+        if n.id != 0 { refit(n, box, 0) }
     }
     for i in 0..SPACES { reveal(m, i) }
 }

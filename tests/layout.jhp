@@ -324,6 +324,61 @@ pub fn test_restore() {
     expect_equal(desk.at_card(&m, 2, 200), -1)
 }
 
+// Fitting to a smaller output must not replace the floating frame saved under a tile or snap.
+pub fn test_refit() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    let shell = desk.Insets { left: 20, top: 56, right: 20, bottom: 20, title: 32 }
+    expect(desk.reserve(&m, shell))
+    expect(desk.add(&m, 21, 0, 980, 600) && desk.add(&m, 22, 1, 324, 240))
+    let tile = desk.find(&m, 21)
+    let peer = desk.find(&m, 22)
+    let first = tile.loose
+    let second = peer.loose
+    tile.snap = desk.East
+    m.spaces[0].mode = desk.Grid
+    desk.hide(&m, peer.id)
+    desk.size(&m, 640, 400)
+    expect(inside(tile.loose, desk.work(&m)) && inside(peer.loose, desk.work(&m)))
+    expect(tile.loose.width < first.width && peer.loose.x < second.x)
+    expect(desk.reserve(&m, zeroed(desk.Insets)))
+    desk.size(&m, 940, 612)
+    expect(desk.reserve(&m, shell))
+    expect(inside(tile.loose, desk.work(&m)))
+    desk.size(&m, 1280, 800)
+    expect(tile.snap == desk.East && peer.hidden)
+    m.spaces[0].mode = desk.Float
+    tile.snap = desk.Free
+    desk.focus(&m, peer.id)
+    expect_equal(desk.area(&m, tile), first)
+    expect_equal(desk.area(&m, peer), second)
+}
+
+// A real change at the smaller size replaces the saved frame. Reusing a slot forgets it.
+pub fn test_reposition() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 21, 0, 880, 540))
+    let n = desk.find(&m, 21)
+    let first = n.loose
+    desk.size(&m, 640, 400)
+    desk.place(n, n.loose)
+    desk.size(&m, 1280, 800)
+    expect_equal(n.loose, first)
+    desk.size(&m, 640, 400)
+    let next = g.rect(44, 35, 510, 310)
+    desk.place(n, next)
+    desk.size(&m, 1280, 800)
+    expect_equal(n.loose, next)
+    desk.remove(&m, 21)
+    expect(desk.add(&m, 47, 0, 690, 440))
+    let other = desk.find(&m, 47)
+    let fresh = other.loose
+    desk.size(&m, 640, 400)
+    desk.size(&m, 1280, 800)
+    expect_equal(other.loose, fresh)
+}
+
 // A shell reserves the edges while leaving floating client geometry intact through detach and reload.
 pub fn test_reserve() {
     var m = zeroed(desk.Model)
