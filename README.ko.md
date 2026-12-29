@@ -19,7 +19,7 @@ jihoop install jwc
 jihoop tool run jwc
 ```
 
-**로컬 저장소에서 빌드** · 같은 버전의 Jihoop을 사용하세요. 글꼴, 위젯, 아이콘은 [잠금 파일](jihoop.lock)에 고정한 GUI 1.1.0에서 가져옵니다. 저장소 루트에서 아래 명령을 실행하세요.
+**로컬 저장소에서 빌드** · 같은 버전의 Jihoop을 사용하세요. Jihoop Gori 글꼴, 위젯, 아이콘은 [잠금 파일](jihoop.lock)에 고정한 GUI에서 가져옵니다. 저장소 루트에서 아래 명령을 실행하세요.
 
 ```sh
 jihoop fetch --locked
@@ -106,4 +106,4 @@ PATH="$PWD/../jem/out:$PWD/../jterm/out:$PATH" ./out/jwc --config examples/studi
 - JWC 안에서 실행하는 앱끼리 텍스트를 복사할 수 있습니다. 부모 클립보드와 자동으로 동기화하지 않습니다.
 - XWayland, 모니터 핫플러그, 터치, 로그인 세션 관리는 지원하지 않습니다. 실행할 프로그램과 설정은 신뢰할 수 있어야 합니다. 자식 프로세스는 사용자 권한으로 실행됩니다.
 
-코드는 [Apache-2.0](LICENSE)을 따릅니다. [gui](https://github.com/jihoop-lang/gui)에서 가져오는 IBM Plex Sans, IBM Plex Mono, 나눔고딕은 각각 SIL Open Font License와 함께 제공합니다. [배경화면](docs/artwork.ko.md)에서 Jihoop 판화 소스와 이전 배경화면을 확인할 수 있습니다.
+코드는 [Apache-2.0](LICENSE)을 따릅니다. [gui](https://github.com/jihoop-lang/gui)에서 가져오는 Jihoop Gori와 Gori Mono는 SIL Open Font License(`assets/OFL.txt`)와 함께 제공합니다. [배경화면](docs/artwork.ko.md)에서 Jihoop 판화 소스와 이전 배경화면을 확인할 수 있습니다.

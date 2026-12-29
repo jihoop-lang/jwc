@@ -38,7 +38,11 @@ fn check_desktop(ctx: *Context, program: str) {
     let bin = dir(ctx.mem, to_c(ctx.mem, program))
     let root = str(from_c(dir(ctx.mem, bin)))
     run(ctx, ["test", "-x", format(ctx.mem, f"{root}/bin/jwc-shell")])
-    for asset in ["assets/IBMPlexSans-Regular.ttf", "assets/NanumGothic-Regular.ttf", "wallpapers/ridge.png"] {
+    for asset in ["assets/JihoopGori-Regular.ttf", "assets/JihoopGori-Bold.ttf",
+                  "assets/JihoopGoriEmoji-Regular.ttf",
+                  "assets/JihoopGoriMono-Regular.ttf", "assets/JihoopGoriMono-Bold.ttf",
+                  "assets/JihoopGoriMono-Italic.ttf", "assets/JihoopGoriMono-BoldItalic.ttf",
+                  "assets/OFL.txt", "wallpapers/ridge.png"] {
         run(ctx, ["test", "-s", format(ctx.mem, f"{root}/{asset}")])
     }
 }

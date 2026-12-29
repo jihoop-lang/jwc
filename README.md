@@ -19,7 +19,7 @@ jihoop install jwc
 jihoop tool run jwc
 ```
 
-**Build a local checkout** · Use the same Jihoop version. The [lockfile](jihoop.lock) pins GUI 1.1.0 for the fonts, widgets and icons. Run these commands from the repository root.
+**Build a local checkout** · Use the same Jihoop version. The [lockfile](jihoop.lock) pins the GUI revision for Jihoop Gori, widgets and icons. Run these commands from the repository root.
 
 ```sh
 jihoop fetch --locked
@@ -106,4 +106,4 @@ The third command expects Jem on PATH. The last command saves a composed frame w
 - Clients can share text selections inside JWC. There is no automatic clipboard sync with the parent.
 - XWayland, display hotplug, touch and login session management are out of scope for this version. Use trusted programs and configuration. Child processes run with your user permissions.
 
-Code is licensed under [Apache-2.0](LICENSE). IBM Plex Sans, IBM Plex Mono and NanumGothic from [gui](https://github.com/jihoop-lang/gui) ship with their SIL Open Font licenses. See [Artwork](docs/artwork.md) for the Jihoop print sources and earlier wallpapers.
+Code is licensed under [Apache-2.0](LICENSE). Jihoop Gori and Gori Mono from [gui](https://github.com/jihoop-lang/gui) ship with the SIL Open Font License in `assets/OFL.txt`. See [Artwork](docs/artwork.md) for the Jihoop print sources and earlier wallpapers.
