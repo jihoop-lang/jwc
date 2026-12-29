@@ -92,6 +92,7 @@ fn describe(a: *App, s: *act.State) -> bool {
     s.seat = act.Pointer { x: b.x, y: b.y, inside: b.inside, focused: b.focused,
         hover: b.hover, over_divider: b.over_divider }
     let d = &a.drag
+    if d.keyboard { s.toast = if d.kind == Move { "Move window" } else { "Resize window" } }
     s.drag.busy = d.kind != Idle
     s.drag.started = d.started
     s.drag.dest = d.dest

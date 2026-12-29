@@ -113,10 +113,11 @@ fn shortcuts(a: *App) -> bool {
     if !heading(a, b, "Keyboard shortcuts") { return false }
     let scrolling = current(a).mode == desk.Scroll
     let keys = ["Space", "Enter", "Tab", "1 – 4", "Shift + 1 – 4", "T", "[   /   ]", "D", "W", "P",
-        "←   /   →", "↑   /   ↓", "M", "F", "-", "Q", ",", "/", "Shift + Q", "Shift + ← / →"]
+        "G", "R", "←   /   →", "↑   /   ↓", "M", "F", "-", "Q", ",", "/", "Shift + Q", "Shift + ← / →"]
     let names = ["Launcher", "New terminal", "Workspaces", "Switch workspace", "Send and follow", "Cycle layout",
         if scrolling { "Column width" } else { "Master width" }, "Show desktop", "Window actions", "Keep above",
-        if scrolling { "Focus column" } else { "Snap left or right" }, "Maximize or restore", "Toggle maximize",
+        "Move window", "Resize window", if scrolling { "Focus column" } else { "Snap left or right" },
+        "Maximize or restore", "Toggle maximize",
         "Fullscreen", "Minimize", "Close window", "Desktop settings", "Keyboard shortcuts", "End session",
         if scrolling { "Move column" } else { "" }]
     let hint = if draw.ko { "Super 또는 Ctrl + Alt를 누른 채 아래 키를 누르세요." }

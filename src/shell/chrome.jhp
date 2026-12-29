@@ -135,6 +135,28 @@ fn overview_header(a: *App) -> bool {
         chrome_button(a, g.rect(width - pad - 24, 7, 30, 30), icons.Close, act.Show(cli.Desktop))
 }
 
+// State.view carries the visible preview while the client keeps its old
+// buffer. Show the exact position or client size even for a one-pixel step.
+fn toast(a: *App) -> str {
+    let s = a.state
+    let moving = s.toast == "Move window"
+    if s.drag.busy && (moving || s.toast == "Resize window") {
+        for it in proto.items(&s.view) {
+            if it.id != desk.active(&s.model) { continue }
+            let t = a.paint.temp
+            let size = if moving { format(t, f"{it.frame.x}, {it.frame.y}") }
+            else { format(t, f"{it.content.width} × {it.content.height}") }
+            if a.paint.ko {
+                let mode = if moving { "이동" } else { "크기 조절" }
+                return format(t, f"{mode}  {size}  ·  방향키  ·  Shift 1 px  ·  Tab 전환  ·  Enter 적용  ·  Esc 취소")
+            }
+            let mode = if moving { "Move" } else { "Resize" }
+            return format(t, f"{mode}  {size}  ·  Arrows  ·  Shift 1 px  ·  Tab Switch  ·  Enter Apply  ·  Esc Cancel")
+        }
+    }
+    tr(a, s.toast)
+}
+
 fn panels(a: *App) -> bool {
     let w = &a.win
     if a.panel == cli.Overview {
@@ -142,7 +164,7 @@ fn panels(a: *App) -> bool {
         if !overview_header(a) { return false }
     } else if a.panel != cli.Desktop && !overlay(a) { return false }
     if a.state.closing || (a.state.toast.len != 0 && a.panel != cli.Launcher) {
-        let message = if !a.state.closing { tr(a, a.state.toast) }
+        let message = if !a.state.closing { toast(a) }
         else if a.paint.ko { "창 닫는 중   ·   Esc로 취소   ·   다시 닫으면 연결이 끊깁니다" }
         else { "Closing windows   ·   Esc to cancel   ·   Close again to disconnect" }
         let width = min(w.width - 20, p.width(&a.paint, message, 14, true) + 40)

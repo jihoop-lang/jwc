@@ -63,6 +63,7 @@ The [standalone compositor](core/README.md) builds with just Canvas and jway. It
 | Super+← / → | Focus the previous or next column in Scroll, otherwise snap left or right |
 | Super+↑ / ↓ | Maximize / restore |
 | Super+M / F / − / D | Toggle maximization / fullscreen / minimize / show desktop |
+| Super+G / R | [Move or resize a floating window](docs/guide.md#move-or-resize-with-the-keyboard) with arrows. Enter applies, Esc cancels. |
 | Super+P | Float a window above the tiles or unpin it |
 | Super+W / Q / Shift+Q | Window menu / close window / end the JWC session |
 | Super+, / Super+/ | Settings / shortcut reference |

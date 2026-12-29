@@ -1,23 +1,10 @@
 import "../testing/desktop.jhp" as desk
-import "../testing/desktop.jhp" { num, coord, key, active, space, window }
+import "../testing/desktop.jhp" { num, coord, key, active, space, window, panel, click }
 import jway.automation as way
 import std.json
 import std.task { Context }
 import std.testing { expect, expect_equal }
 import std.text
-
-fn panel(d: *desk.Desktop, name: str) {
-    desk.until(d, "status", fn raw => {
-            let state = json.decode(d.ctx.mem, raw)
-            desk.field(state, "panel") == name && !json.enabled(state, "shell_pending")
-        })
-}
-
-fn click(d: *desk.Desktop, x: i64, y: i64) {
-    way.motion(d.w, x, y)
-    way.click(d.w)
-    way.sync(d.w)
-}
 
 // A compact desktop starts empty. The first click outside settings only dismisses it.
 pub fn test_bar(ctx: *Context) {

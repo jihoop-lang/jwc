@@ -32,6 +32,7 @@ fn motion(a: *App, x: i64, y: i64) {
     b.inside = true
     b.x = x
     b.y = y
+    if a.drag.keyboard { return }
     if b.field { enqueue(a, act.Motion(x, y)); return }
     if a.drag.kind != Idle { update_drag(a); return }
     if b.buttons != 0 { route(a, zeroed(scene.Hit)); return }
@@ -77,6 +78,10 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
         return
     }
     if a.drag.kind != Idle {
+        if a.drag.keyboard {
+            if down { cancel(a) }
+            return
+        }
         if code == a.drag.button && !down { finish_drag(a) }
         return
     }
@@ -199,6 +204,7 @@ fn handle(a: *App, e: g.Event) {
     // Shell shortcuts and client scans must never be processed twice.
     match e {
         g.Stroke(code, mods) => {
+            if a.drag.keyboard { adjust_placement(a, code, mods); return }
             if code == 27 || modifier(a) || (mods & g.SUPER) != 0 { return }
         }
         _ => {}

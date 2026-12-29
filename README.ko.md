@@ -51,6 +51,7 @@ jihoop build --offline -O3
 | Super+← / → | 스크롤 배치에서 이전·다음 열 선택, 다른 배치에서 왼쪽·오른쪽에 붙이기 |
 | Super+↑ / ↓ | 최대화 / 복원 |
 | Super+M / F / − / D | 최대화 전환 / 전체 화면 / 최소화 / 바탕화면 보기 |
+| Super+G / R | 방향키로 [떠 있는 창 이동 또는 크기 조절](docs/guide.ko.md#키보드로-창-이동과-크기-조절). Enter로 적용, Esc로 취소 |
 | Super+P | 창을 타일에서 분리해 위에 고정하거나 고정 해제 |
 | Super+W / Q / Shift+Q | 창 메뉴 / 창 닫기 / JWC 세션 종료 |
 | Super+, / Super+/ | 설정 / 단축키 도움말 |
