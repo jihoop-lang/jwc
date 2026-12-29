@@ -336,6 +336,40 @@ pub fn test_clipboard_keys(ctx: *task.Context) {
     desk.close(d)
 }
 
+// Launcher word shortcuts edit a mixed-language query before activating the remaining result.
+pub fn test_word_edit(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    ready(d)
+    way.text(d.w, "wrong-달력.extra", "", -1, -1)
+    way.sync(d.w)
+    ready(d)
+    // On the default output, the Hangul word starts after the first hyphen.
+    way.motion(d.w, 480, 168)
+    way.click(d.w)
+    way.click(d.w)
+    way.sync(d.w)
+    key(d, "Ctrl+c")
+    ready(d)
+    expect_equal(way.clipboard_get(d.display), "달력")
+    key(d, "End")
+    key(d, "Ctrl+BackSpace")
+    key(d, "BackSpace")
+    key(d, "Home")
+    key(d, "Ctrl+Shift+Right")
+    key(d, "Ctrl+c")
+    ready(d)
+    expect_equal(way.clipboard_get(d.display), "wrong")
+    key(d, "Ctrl+Delete")
+    key(d, "Delete")
+    key(d, "Ctrl+a")
+    key(d, "Ctrl+c")
+    ready(d)
+    expect_equal(way.clipboard_get(d.display), "달력")
+    key(d, "Return")
+    expect_equal(desk.field(ready(d), "panel"), "calendar")
+    desk.close(d)
+}
+
 // Deliver paste and Enter in one batch. The old layout result must never be activated.
 pub fn test_paste_enter(ctx: *task.Context) {
     let d = desk.open(ctx, ["--launcher", "--no-motion"])

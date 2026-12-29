@@ -39,6 +39,8 @@ Start typing in the overview or press Super+Space. The launcher keeps the first 
 
 Use Up, Down or Tab to select a result. Page Up and Page Down move one page at a time and stop at the first and last results. Press Enter to activate.
 
+To edit the query, use Ctrl+Left or Ctrl+Right to move by word. Hold Shift to select. Ctrl+Backspace and Ctrl+Delete erase to the previous or next word boundary. Double-click a word to select it, drag to extend by whole words, or triple-click to select the full query.
+
 Typing `>jem` treats everything after `>` as one executable name, preserving spaces within the name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
 
 When running inside another Wayland desktop, the launcher uses that desktop's clipboard. Select part of the query with Shift+Left or Shift+Right. Copy with Ctrl+C or Ctrl+Insert, cut with Ctrl+X or Shift+Delete, and paste with Ctrl+V or Shift+Insert. Applications inside JWC share a separate clipboard.
