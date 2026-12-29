@@ -71,14 +71,13 @@ fn tasks(a: *App, x: i64, width: i64) -> bool {
         let active = n.id == desk.active(model)
         let hover = hot(a, box)
         let ink = if active || hover { palette.TEXT } else if n.hidden { palette.QUIET } else { palette.SECONDARY }
-        let action = if active { proto.Hide(n.id) } else { proto.Activate(n.id) }
         let mark = n.hidden || n.pinned
         let label = g.rect(box.x + 11, box.y, box.width - (if mark { 36 } else { 22 }), BAR)
         if ((active || hover) && !g.fill(&a.win, box, if hover { palette.HOVER } else { palette.CONTROL })) ||
             !p.text(&a.paint, title, label, 13, active, ink, p.Left) ||
             (mark && !icons.draw(&a.win, if n.hidden { icons.Minimize } else { icons.Pin },
                 g.rect(box.x + box.width - 24, 0, 20, BAR), ink)) ||
-            !zone(a, box, act.Command(action)) ||
+            !zone(a, box, act.Task(n.id, active)) ||
             (hover && p.width(&a.paint, title, 13, active) > label.width && !tip(a, box, title)) { return false }
     }
     if !overflow { return true }

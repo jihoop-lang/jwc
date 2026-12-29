@@ -203,6 +203,7 @@ fn service_shell(a: *App, now: i64) -> bool {
     replacement(a, now)
     let h = &a.shell
     if !host.live(h) { return true }
+    if a.panel == cli.WindowMenu && menu_window(a) == null { panel(a, cli.Desktop) }
     let rc = host.dispatch(h, now)
     if rc < 0 {
         let required = a.session.options.snapshot.len > 0 ||

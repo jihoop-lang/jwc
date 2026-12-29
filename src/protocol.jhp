@@ -105,7 +105,8 @@ pub type Request = Ignore | Show(Panel) | Space(i64) | Activate(i64) | Terminal 
     Close(i64) | Hide(i64) | Maximize(i64) | Fullscreen(i64) | Pin(i64) |
     Layout(desk.Mode) | Ratio(i64) | Wallpaper(i64) | ToggleMotion | EndSession |
     HostMove | ShowDesktop | Configured(i64) | SnapWindow(i64, desk.Snap) |
-    Send(i64, i64) | Execute(str) | Copy(str) | Paste | Place(i64, i64, bool)
+    Send(i64, i64) | Execute(str) | Copy(str) | Paste | Place(i64, i64, bool) |
+    OpenMenu(i64, i64, i64)
 
 pub struct Frame {
     wallpapers: [5]str, serial: i64, insets: Insets, radius: i64, preview_radius: i64
@@ -154,6 +155,10 @@ pub fn permitted(f: *Frame, policy: bool) -> bool {
     if f.actions < 0 || f.actions > f.requests.len { return false }
     for i in 0..f.actions {
         match f.requests[i] {
+            OpenMenu(id, x, y) => {
+                let centered = x == -1 && y == -1
+                if policy || id <= 0 || (!centered && (x < 0 || y < 0 || x > 8192 || y > 8192)) { return false }
+            }
             Place(id, space, _) => {
                 if !policy || id <= 0 || space < 0 || space >= desk.SPACES { return false }
                 for j in 0..i {

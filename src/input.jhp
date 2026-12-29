@@ -251,6 +251,17 @@ fn finish_drag(a: *App) {
     animate(a)
 }
 
+// The shortcuts listed in a menu belong to that window, even when
+// another task has focus. Raise it only for changes to visible geometry.
+fn shortcut_target(a: *App, raise: bool) -> i64 {
+    if a.panel != cli.WindowMenu { return desk.active(&a.model) }
+    let n = menu_window(a)
+    panel(a, cli.Desktop)
+    if n == null { return 0 }
+    if raise && n.id != desk.active(&a.model) { choose(a, n.id) }
+    n.id
+}
+
 fn snap_key(a: *App, id: i64, side: desk.Snap) {
     let n = desk.find(&a.model, id)
     if n == null { return }
@@ -292,6 +303,12 @@ fn shortcut(a: *App, code: i64) {
         perform(a, act.Configured(entry - 1))
         return
     }
+    // A minimized task can be the only member of its workspace. In
+    // that case there is no focused window to send with Shift+number.
+    if a.panel == cli.WindowMenu && shifted(a) && code >= 2 && code < 2 + desk.SPACES {
+        send_window(a, shortcut_target(a, false), code - 2, true)
+        return
+    }
     let id = desk.active(&a.model)
     if code == keys.code("g") || code == keys.code("r") {
         begin_placement(a, if code == keys.code("g") { Move } else { Resize })
@@ -328,15 +345,15 @@ fn shortcut(a: *App, code: i64) {
     else if code == keys.code("q") && shifted(a) {
         if host.live(&a.shell) { perform(a, act.Show(cli.Power)) } else { ask_close(a) }
     }
-    else if code == keys.code("q") { perform(a, act.Close(id)) }
-    else if code == keys.code("m") { perform(a, act.Maximize(id)) }
-    else if code == keys.code("p") { perform(a, act.Pin(id)) }
-    else if code == keys.code("f") { perform(a, act.Fullscreen(id)) }
-    else if code == keys.code("-") { minimize(a, id) }
-    else if code == keys.code("Left") { snap_key(a, id, desk.West) }
-    else if code == keys.code("Right") { snap_key(a, id, desk.East) }
-    else if code == keys.code("Up") { zoom(a, id, true, false) }
-    else if code == keys.code("Down") { snap_key(a, id, desk.Free) }
+    else if code == keys.code("q") { perform(a, act.Close(shortcut_target(a, false))) }
+    else if code == keys.code("m") { perform(a, act.Maximize(shortcut_target(a, true))) }
+    else if code == keys.code("p") { perform(a, act.Pin(shortcut_target(a, false))) }
+    else if code == keys.code("f") { perform(a, act.Fullscreen(shortcut_target(a, true))) }
+    else if code == keys.code("-") { minimize(a, shortcut_target(a, false)) }
+    else if code == keys.code("Left") { snap_key(a, shortcut_target(a, true), desk.West) }
+    else if code == keys.code("Right") { snap_key(a, shortcut_target(a, true), desk.East) }
+    else if code == keys.code("Up") { zoom(a, shortcut_target(a, true), true, false) }
+    else if code == keys.code("Down") { snap_key(a, shortcut_target(a, true), desk.Free) }
     else if code == keys.code("[") { perform(a, act.Ratio(-50)) }
     else if code == keys.code("]") { perform(a, act.Ratio(50)) }
 }

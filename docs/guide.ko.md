@@ -49,6 +49,8 @@ Jihoop 0.26.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 �
 
 글자를 조합하거나 클립보드 내용을 기다리는 동안에는 이전 검색 결과가 그대로 보입니다. 이때 Enter를 누르거나 결과를 클릭해도 실행되지 않습니다. 새 검색어가 나타나면 Enter를 누르거나 결과를 클릭하세요.
 
+상단 바의 창 제목을 오른쪽 클릭하면 해당 창의 메뉴가 열립니다. 방향키나 Tab으로 항목을 고르고 Enter로 실행하세요. **1~4**를 누르면 현재 공간에 머무르면서 창만 다른 공간으로 보냅니다. **Esc**로 닫으면 활성 창과 최소화 상태가 유지됩니다. 다른 창이 활성화되어 있어도 메뉴에 표시된 단축키는 메뉴 제목에 적힌 창에 적용됩니다. 최소화한 창은 **Enter**로 이전 크기 그대로 복원하거나 **Super+Q**로 닫기를 요청할 수 있습니다.
+
 **Super+Enter**는 PATH에서 `jterm`을 찾아 실행합니다. 상단 바에는 현재 작업 공간에 열린 창이 표시됩니다. 제목을 눌러 창을 활성화하거나 최소화할 수 있습니다. 공간에 창이 많으면 `+N`을 눌러 전체 보기를 여세요.
 
 **Super+PgUp**과 **Super+PgDn**으로 네 작업 공간을 번호 순서대로 오갈 수 있습니다. **Super+&#96;**(미국식 자판에서 Esc 아래의 백틱 키)를 누르면 직전에 쓰던 공간으로 돌아갑니다. 다시 누르면 두 공간을 번갈아 전환합니다. 이 단축키들에 **Shift**를 더하면 활성 창도 함께 이동합니다.
@@ -158,7 +160,7 @@ jihoop test --offline --list
 jihoop test --offline --show layout/restore
 jihoop test --offline layout/scroll layout/viewport layout/columns
 jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
-jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
+jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 

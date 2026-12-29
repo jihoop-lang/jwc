@@ -102,6 +102,7 @@ fn select_entry(a: *App, i: i64) {
 fn perform(a: *App, action: act.Action) {
     match action {
         act.Ignore => {}
+        act.Task(id, active) => { send(a, if active { proto.Hide(id) } else { proto.Activate(id) }) }
         act.Show(next) => { panel(a, if next == a.panel { cli.Desktop } else { next }) }
         act.Command(req) => { send(a, req) }
         act.Month(delta) => {
@@ -158,9 +159,10 @@ fn stroke(a: *App, code: i64, mods: i64) {
         } else { edit(a, g.Stroke(code, mods)) }
     } else if a.panel == cli.WindowMenu {
         if code == 13 || code == 32 { menu_choice(a, a.selection); return }
-        if code >= 49 && code < 49 + desk.SPACES { menu_choice(a, MENU_ROWS + code - 49); return }
+        let rows = menu_rows(a)
+        if code >= 49 && code < 49 + desk.SPACES { menu_choice(a, rows + code - 49); return }
         if code == 9 || code == g.BACK_TAB || code == g.UP || code == g.DOWN || code == g.LEFT || code == g.RIGHT {
-            a.selection = act.selected(a.selection, MENU_ROWS + desk.SPACES, step)
+            a.selection = act.selected(a.selection, rows + desk.SPACES, step)
         }
     } else if a.panel == cli.Calendar {
         if code == g.LEFT || code == g.RIGHT { perform(a, act.Month(step)) }
@@ -185,6 +187,12 @@ fn press(a: *App, serial: i64, token: i64, button: i64, x: i64, y: i64) {
     if map.serial != serial || token <= 0 || token > map.count || token > map.list.len { return }
     let entry = &map.list[token - 1]
     match entry.action {
+        act.Task(id, _) => {
+            if button == 0x111 && a.panel == cli.Desktop && a.can_open_menu {
+                send(a, proto.OpenMenu(id, entry.box.x, entry.box.y + entry.box.height + 6))
+                return
+            }
+        }
         act.Search => { if button == 0x110 { edit(a, g.Click(x, y)) }; return }
         act.Select(_) => {
             if button == 0x110 && a.panel == cli.Launcher { activate(a, entry.selected); return }

@@ -145,6 +145,29 @@ pub fn test_commit(ctx: *Context) {
     expect(!wire.decode_frame(data, len, &out))
 }
 
+// A menu request carries a stable ID and one bounded output position or a centered anchor.
+pub fn test_menu(ctx: *Context) {
+    let data = mem.alloc(ctx.mem, wire.CAPACITY)
+    var f = zeroed(p.Frame)
+    f.serial = 12
+    expect(p.request(&f, p.OpenMenu(87, 250, 41)) && p.request(&f, p.OpenMenu(9, -1, -1)))
+    let len = wire.encode_frame(data, &f)
+    var out = zeroed(p.Frame)
+    expect(wire.decode_frame(data, len, &out) && p.permitted(&out, false) && !p.permitted(&out, true))
+    match out.requests[0] {
+        p.OpenMenu(id, x, y) => expect(id == 87 && x == 250 && y == 41)
+        _ => fail("lost task menu")
+    }
+    match out.requests[1] {
+        p.OpenMenu(id, x, y) => expect(id == 9 && x == -1 && y == -1)
+        _ => fail("lost centered menu")
+    }
+    for bad in [p.OpenMenu(0, 0, 0), p.OpenMenu(1, -1, 30), p.OpenMenu(1, 8193, 0), p.OpenMenu(1, 0, -5)] {
+        f.requests[0] = bad
+        expect(!p.permitted(&f, false))
+    }
+}
+
 // Invalid geometry and duplicate layer keys fail before reading pixels. Last matching input region wins.
 pub fn test_bounds() {
     var f = zeroed(p.Frame)

@@ -60,6 +60,9 @@ fn spawn(h: *Host, ctx: *task.Context, s: *app.Session, fd: i64) -> bool {
         if path.len == 0 { path = app.sibling(h.arena, "jwc-shell") }
         task.set_env(&child, "JWC_ROOT", app.sibling(h.arena, ".."))
         task.set_env(&child, "JWC_WALLPAPER", s.options.wallpaper)
+        // Older v1 compositors reject unknown request tags. A separately
+        // installed shell must know whether it can send OpenMenu.
+        task.set_env(&child, "JWC_OPEN_MENU", "1")
     }
     if path.len == 0 { return false }
     if starts_with(path, "-") { path = format(h.arena, f"./{path}") }

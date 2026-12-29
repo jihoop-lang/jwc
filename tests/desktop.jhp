@@ -73,6 +73,115 @@ pub fn test_tasks(ctx: *Context) {
     desk.close(d)
 }
 
+fn task_menu(d: *desk.Desktop, x: i64) {
+    way.motion(d.w, x, 16)
+    way.click_button(d.w, "right")
+    way.sync(d.w)
+    panel(d, "window")
+}
+
+// The bar menu targets an inactive window without raising it on open or cancel.
+pub fn test_task_menu(ctx: *Context) {
+    let d = desk.pair(ctx)
+    task_menu(d, 366)
+    active(d, "Alpha")
+    key(d, "Escape")
+    panel(d, "desktop")
+    active(d, "Alpha")
+    task_menu(d, 366)
+    key(d, "Super+Shift+2")
+    panel(d, "desktop")
+    expect_equal(num(active(d, "Beta"), "space"), 2)
+    key(d, "Super+Shift+1")
+    active(d, "Beta")
+    key(d, "Alt+Tab")
+    active(d, "Alpha")
+    panel(d, "desktop")
+    task_menu(d, 366)
+    key(d, "4")
+    panel(d, "desktop")
+    window(d, "Beta", fn n => num(n, "space") == 4)
+    expect_equal(num(active(d, "Alpha"), "space"), 1)
+    desk.close(d)
+}
+
+// Restoring from the bar keeps a maximized frame. Closing a minimized task leaves its neighbor alone.
+pub fn test_task_hidden(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+Up")
+    window(d, "Alpha", fn n => json.enabled(n, "maximized"))
+    key(d, "Super+-")
+    active(d, "Beta")
+    panel(d, "desktop")
+    task_menu(d, 278)
+    key(d, "Escape")
+    panel(d, "desktop")
+    expect(json.enabled(window(d, "Alpha", fn n => json.enabled(n, "hidden")), "maximized"))
+    active(d, "Beta")
+    task_menu(d, 278)
+    key(d, "Return")
+    panel(d, "desktop")
+    expect(json.enabled(active(d, "Alpha"), "maximized"))
+    key(d, "Super+-")
+    active(d, "Beta")
+    panel(d, "desktop")
+    task_menu(d, 278)
+    key(d, "Super+q")
+    desk.until(d, "list", fn raw => !text.contains(raw, "Alpha"))
+    panel(d, "desktop")
+    active(d, "Beta")
+    desk.close(d)
+}
+
+// Retire a menu when its target moves elsewhere and keep later choices on the correct task.
+pub fn test_task_retire(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let beta = window(d, "Beta", fn n => !json.enabled(n, "active"))
+    let id = num(beta, "id")
+    task_menu(d, 366)
+    desk.ctl(d, ["hide", format(ctx.mem, f"{id}")])
+    panel(d, "desktop")
+    window(d, "Beta", fn n => json.enabled(n, "hidden"))
+    task_menu(d, 366)
+    desk.ctl(d, ["send", format(ctx.mem, f"{id}"), "3"])
+    panel(d, "desktop")
+    active(d, "Alpha")
+    window(d, "Beta", fn n => num(n, "space") == 3)
+    task_menu(d, 278)
+    click(d, 309, 176)
+    panel(d, "desktop")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    expect_equal(num(desk.status(d), "active"), 0)
+    task_menu(d, 278)
+    key(d, "Super+Shift+2")
+    expect_equal(num(active(d, "Alpha"), "space"), 2)
+    desk.close(d)
+}
+
+// On a compact desktop, a hidden task's second row closes only that window.
+pub fn test_task_compact(ctx: *Context) {
+    let d = desk.pair(ctx)
+    way.resize(d.w, 640, 400)
+    desk.until(d, "status", fn raw => coord(json.decode(ctx.mem, raw), "size", 0) == 640)
+    panel(d, "desktop")
+    task_menu(d, 314)
+    key(d, "Super+p")
+    panel(d, "desktop")
+    window(d, "Beta", fn n => json.enabled(n, "pinned"))
+    active(d, "Alpha")
+    task_menu(d, 314)
+    key(d, "Super+-")
+    panel(d, "desktop")
+    window(d, "Beta", fn n => json.enabled(n, "hidden"))
+    active(d, "Alpha")
+    task_menu(d, 314)
+    click(d, 351, 136)
+    desk.until(d, "list", fn raw => !text.contains(raw, "Beta"))
+    panel(d, "desktop")
+    active(d, "Alpha")
+    desk.close(d)
+}
+
 // Hovering a scrolled result leaves it under the pointer. Filtering resets the viewport.
 pub fn test_launcher(ctx: *Context) {
     let d = desk.open(ctx, ["--size", "640", "400", "--no-motion"])

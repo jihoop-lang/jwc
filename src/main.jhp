@@ -52,6 +52,7 @@ struct App {
     monitor: *direct.Monitor, signals: direct.Signals, control: ctl.Control, listener: endpoint.Listener
     model: desk.Model, previous_space: i64, targets: [way.MAX_WINDOWS]Target, pending: i64
     seat: Seat, drag: Gesture, panel: cli.Panel, menu: Menu
+    menu_hidden: bool
     areas: act.Areas, epoch: i64, paste_epoch: i64, events: act.Events, queue: *mem.Arena, queued: i64
     toast: str, until: i64, started: bool, dismiss_after_input: bool, composing: bool, retired: bool
     previous: scene.Frame, clock: scene.Clock, shown: View, from: View

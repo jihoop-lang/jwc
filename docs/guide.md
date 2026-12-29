@@ -49,6 +49,8 @@ Typing `>jem` treats everything after `>` as one executable name, preserving spa
 
 While the input method is composing text or the clipboard is loading, the launcher keeps the previous results visible. Wait for the new query to appear, then press Enter or click a result. Early presses and clicks are ignored.
 
+Right-click a title in the top bar to open that window's menu. Use the arrows or Tab and Enter to choose an action. Press **1–4** to send it to a workspace and stay here. **Esc** leaves focus and minimization unchanged. The shortcuts shown in the menu apply to the named window, even when another one has focus. For a minimized window, press **Enter** to restore it at its previous size or **Super+Q** to request a close.
+
 **Super+Enter** starts `jterm` from PATH. The top bar lists the current workspace's windows. Click an active title to minimize it, or another title to focus or restore it. If there are more windows than fit in the bar, click `+N` for the overview.
 
 **Super+PgUp** and **Super+PgDn** cycle through all four workspaces in number order. **Super+&#96;** (the grave accent key below Esc on a US keyboard) switches back to the workspace you just left. Press it again to toggle between the same two spaces. Add **Shift** to any of these shortcuts to take the focused window with you.
@@ -158,7 +160,7 @@ jihoop test --offline --list
 jihoop test --offline --show layout/restore
 jihoop test --offline layout/scroll layout/viewport layout/columns
 jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
-jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
+jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
