@@ -23,6 +23,7 @@ pub fn modes() = [Float, Stack, Grid, Scroll]
 pub type Snap = Free | West | East | NW | NE | SW | SE | Fill
 pub struct Window {
     id: i64, space: i64, depth: i64, order: i64, hidden: bool, dialog: bool, pinned: bool
+    private parent_id: i64 // Stable toplevel ID. The shell only needs the dialog flag.
     loose: g.Rect, snap: Snap, maximized: bool, fullscreen: bool
     column: i64 // Width in percent, independent of the saved floating frame.
     private preferred: g.Rect // Only the compositor needs the frame before a temporary fit.
@@ -205,9 +206,19 @@ pub fn remove(m: *Model, id: i64) {
     let n = find(m, id)
     if n == null { return }
     let space = n.space
+    let parent = n.parent_id
     *n = zeroed(Window)
     m.count -= 1
     fallback(m, space, id)
+    // xdg_toplevel children inherit their parent's parent on unmap.
+    for i in 0..m.windows.len {
+        let child = &m.windows[i]
+        if child.parent_id == id {
+            child.parent_id = parent
+            child.dialog = parent != 0
+            reveal(m, child.space)
+        }
+    }
     reveal(m, space)
 }
 
@@ -219,15 +230,60 @@ pub fn hide(m: *Model, id: i64) {
     reveal(m, n.space)
 }
 
-pub fn send(m: *Model, id: i64, dest: i64) {
-    let n = find(m, id)
-    if n == null || dest < 0 || dest >= SPACES || dest == n.space { return }
+// Only carry descendants still on the source workspace. A dialog that
+// the user sent elsewhere keeps its own placement and minimized state.
+fn move_tree(m: *Model, n: *Window, dest: i64) {
     let was = n.space
     n.space = dest
-    fallback(m, was, id)
-    reveal(m, was)
     insert(m, n)
-    focus(m, id)
+    m.serial += 1
+    for i in 0..m.windows.len {
+        let child = &m.windows[i]
+        if child.parent_id == n.id && child.space == was { move_tree(m, child, dest) }
+    }
+}
+
+fn transfer(m: *Model, n: *Window, dest: i64, selected: bool) {
+    let was = n.space
+    if was < 0 || was >= SPACES || dest < 0 || dest >= SPACES || dest == was { return }
+    let previous = find(m, m.spaces[was].active)
+    if selected { n.hidden = false }
+    move_tree(m, n, dest)
+    if previous != null && previous.space == dest {
+        fallback(m, was, previous.id)
+        focus(m, previous.id)
+    } else if selected || (!n.hidden && m.spaces[dest].active == 0) { focus(m, n.id) }
+    reveal(m, was)
+}
+
+pub fn send(m: *Model, id: i64, dest: i64) {
+    let n = find(m, id)
+    if n != null { transfer(m, n, dest, true) }
+}
+
+pub fn transient_for(n: *Window) -> i64 { if n == null { 0 } else { n.parent_id } }
+
+// Applications may assign or clear a parent after mapping a window.
+pub fn reparent(m: *Model, id: i64, parent_id: i64) -> bool {
+    let n = find(m, id)
+    let parent = find(m, parent_id)
+    if n == null || n.parent_id == parent_id || (parent_id != 0 && parent == null) { return false }
+    var ancestor = parent
+    while ancestor != null {
+        if ancestor == n { return false }
+        ancestor = find(m, ancestor.parent_id)
+    }
+    n.parent_id = parent_id
+    n.dialog = parent != null
+    if parent != null {
+        transfer(m, n, parent.space, false)
+        let box = area(m, parent)
+        n.loose.x = box.x + (box.width - n.loose.width) / 2
+        n.loose.y = box.y + (box.height - n.loose.height) / 2
+        n.loose = fit(work(m), n.loose)
+    }
+    reveal(m, n.space)
+    true
 }
 
 // A pinned utility floats independently of focus. Let an active fullscreen
@@ -239,15 +295,35 @@ fn layer(m: *Model, n: *Window) -> i64 {
     0
 }
 
-fn below(m: *Model, a: *Window, b: *Window) -> bool {
-    let left = layer(m, a)
-    let right = layer(m, b)
-    if left == right { a.depth < b.depth } else { left < right }
+// Lift a dialog over its highest visible ancestor, even when that
+// ancestor is pinned or fullscreen. Compute one consistent paint key
+// per window, keeping focus and the order of unrelated windows intact.
+struct Rank { layer: i64, depth: i64, distance: i64 }
+fn rank(m: *Model, n: *Window) -> Rank {
+    var r = Rank { layer: layer(m, n), depth: n.depth, distance: 0 }
+    var ancestor = find(m, n.parent_id)
+    var distance = 0
+    while ancestor != null && ancestor.space == n.space && !ancestor.hidden {
+        distance += 1
+        let level = layer(m, ancestor)
+        if level > r.layer || (level == r.layer && ancestor.depth > r.depth) {
+            r = Rank { layer: level, depth: ancestor.depth, distance }
+        }
+        ancestor = find(m, ancestor.parent_id)
+    }
+    r
+}
+
+fn below(a: Slot, b: Slot) -> bool {
+    if a.rank.layer != b.rank.layer { return a.rank.layer < b.rank.layer }
+    if a.rank.depth != b.rank.depth { return a.rank.depth < b.rank.depth }
+    if a.rank.distance != b.rank.distance { return a.rank.distance < b.rank.distance }
+    a.window.depth < b.window.depth
 }
 
 // Borrow windows only until the next dispatch. Keep the slot alongside
 // the pointer for callers with matching title or animation arrays.
-pub struct Slot { index: i64, window: *Window }
+pub struct Slot { index: i64, window: *Window, private rank: Rank }
 pub struct Order { list: [way.MAX_WINDOWS]Slot }
 
 // Sort back to front for painting, or by insertion order for tiling and cycling.
@@ -257,14 +333,15 @@ fn sorted(m: *Model, space: i64, paint: bool, hidden: bool, order: *Order, capac
         let n = &m.windows[i]
         if n.id == 0 || (space >= 0 && n.space != space) || (n.hidden && !hidden) { continue }
         if count >= capacity || count >= order.list.len { break }
+        let slot = Slot { index: i, window: n, rank: if paint { rank(m, n) } else { zeroed(Rank) } }
         var j = count
         while j > 0 {
-            let prev = order.list[j - 1].window
-            if (paint && below(m, prev, n)) || (!paint && prev.order < n.order) { break }
+            let prev = order.list[j - 1]
+            if (paint && below(prev, slot)) || (!paint && prev.window.order < n.order) { break }
             order.list[j] = order.list[j - 1]
             j -= 1
         }
-        order.list[j] = Slot { index: i, window: n }
+        order.list[j] = slot
         count += 1
     }
     order.list[..count]

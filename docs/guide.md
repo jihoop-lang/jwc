@@ -147,6 +147,8 @@ Check `buffer` for each toplevel's current transport (`shm` or `dmabuf`). `direc
 
 Use IDs from `list` with `focus ID`, `hide ID`, `close ID` and `send ID N`. `pin ID` keeps a window above other windows on its workspace. `unpin ID` returns it to the normal layout. Repeating either command preserves the requested state. Inspect `pinned` in `list`.
 
+When an app identifies a dialog's parent, `list` shows the parent's ID in `transient_for` (zero for an independent window). The dialog floats above its parent, even in fullscreen. Moving the parent to another workspace brings its dialogs on the same workspace along. Minimized dialogs stay minimized. A dialog you moved elsewhere stays there. If the parent closes, the dialog inherits the next parent if there is one. Otherwise it returns to the workspace layout unless pinned.
+
 Toggle the overview with `overview`. `wallpaper 5` requires a loaded custom image. `reload-shell` starts an asynchronous replacement. Inspect `shell_pending`, `shell_pid`, `shell_serial`, `insets` (left, top, right, bottom), `title_height`, `plugin_pid` and `plugin_pending` in `status`. A PID of zero means the peer is absent. The first `quit` requests that clients close so they can offer a save dialog. Press Esc to cancel the pending exit or send `quit` again to disconnect any remaining apps.
 
 ## Backends and limits
@@ -170,7 +172,9 @@ jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu 
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
-`ci display` builds a private parent from the locked jway revision. Set `JWAY` to use an existing executable. `interop/registry` uses wayland-info, `interop/gtk` uses Zenity and `interop/edit` uses Jem (override with `JEM`). Select `virtual/monitor` only in a disposable guest with `vkms` as the sole DRM device. The test needs debugfs mounted and an explicit `JWC_VKMS=/dev/dri/card0`.
+`ci display` builds a private parent from the locked jway revision. Set `JWAY` to use an existing executable. `interop/registry` uses wayland-info, `interop/gtk` uses Zenity and `interop/edit` uses Jem (override with `JEM`). With GTK 3 (`libgtk-3.so.0`) installed, run `jihoop ci display --offline -O3 -- interop/dialog interop/reparent` to exercise parent changes before and after a dialog opens.
+
+Select `virtual/monitor` only in a disposable guest with `vkms` as the sole DRM device. The test needs debugfs mounted and an explicit `JWC_VKMS=/dev/dri/card0`.
 
 To check a local editor save and the terminal shortcut against the neighboring builds, run the following from the JWC checkout. The terminal case runs `/usr/bin/cat` through jterm and sends EOF to close it.
 

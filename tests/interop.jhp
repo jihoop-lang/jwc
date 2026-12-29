@@ -87,6 +87,67 @@ pub fn test_terminal(ctx: *task.Context) {
     desk.close(d)
 }
 
+fn dialog(ctx: *task.Context, late: bool) {
+    task.set_env(ctx, "GDK_BACKEND", "wayland")
+    task.set_env(ctx, "GSETTINGS_BACKEND", "memory")
+    task.set_env(ctx, "NO_AT_BRIDGE", "1")
+    let exe = format(ctx.mem, f"{ctx.tmp}/gtk client")
+    task.jihoop(ctx, ["build", "--offline", "testing/dialog.jhp", "-o", exe])
+    let attach = format(ctx.mem, f"{ctx.tmp}/attach")
+    let show = format(ctx.mem, f"{ctx.tmp}/show")
+    let done = format(ctx.mem, f"{ctx.tmp}/done")
+    let d = desk.open(ctx, ["--no-motion", "--layout", "grid", "--", exe, attach, show, done])
+    let parent = desk.active(d, "Document")
+    let id = desk.num(parent, "id")
+    let name = format(ctx.mem, f"{id}")
+    if !late { task.write(ctx, attach, "1") }
+    task.write(ctx, show, "1")
+    let child = desk.active(d, "Save changes")
+    let child_id = desk.num(child, "id")
+    let child_name = format(ctx.mem, f"{child_id}")
+    if late {
+        expect_equal(desk.coord(child, "frame", 2), 614)
+        desk.ctl(d, ["send", name, "2"])
+        expect_equal(desk.num(desk.active(d, "Save changes"), "space"), 1)
+        task.write(ctx, attach, "1")
+    } else {
+        expect_equal(desk.coord(child, "frame", 2), 324)
+        desk.ctl(d, ["send", name, "2"]);
+    }
+    let moved = desk.window(d, "Save changes", fn n => desk.num(n, "space") == 2 && desk.coord(n, "frame", 2) == 324)
+    expect_equal(desk.num(moved, "transient_for"), id)
+    expect_equal(desk.num(desk.space(d, 1), "windows"), 0)
+    desk.ctl(d, ["space", "2"])
+    expect_equal(desk.num(desk.active(d, "Save changes"), "id"), child_id)
+    if !late {
+        // The inactive dialog and its minimize button must remain usable
+        // even while its document covers the desktop.
+        desk.ctl(d, ["focus", name])
+        desk.key(d, "Super+f")
+        desk.window(d, "Document", fn n => json.enabled(n, "fullscreen") && desk.coord(n, "size", 1) == 800)
+        desk.until(d, "status", fn raw => !json.enabled(json.decode(ctx.mem, raw), "shell_pending"))
+        let x = desk.coord(moved, "frame", 0) + desk.coord(moved, "frame", 2) - 76
+        way.motion(d.w, x, desk.coord(moved, "frame", 1) + 16)
+        way.click(d.w)
+        desk.window(d, "Save changes", fn n => json.enabled(n, "hidden"))
+        desk.ctl(d, ["focus", child_name]);
+    }
+    desk.ctl(d, ["close", name])
+    let remaining = desk.window(d, "Save changes", fn n => desk.num(n, "transient_for") == 0 &&
+            desk.coord(n, "frame", 2) == 1240 && desk.coord(n, "size", 0) == 1240)
+    expect_equal(desk.num(remaining, "id"), child_id)
+    desk.ctl(d, ["close", child_name])
+    desk.until(d, "list", fn raw => raw.len == 0)
+    task.write(ctx, done, "1")
+    desk.close(d)
+}
+
+// A mapped GTK dialog accompanies its parent, then joins the grid when the parent closes.
+pub fn test_dialog(ctx: *task.Context) { dialog(ctx, false) }
+
+// GTK can turn a visible tile into a transient for a document already on another workspace.
+pub fn test_reparent(ctx: *task.Context) { dialog(ctx, true) }
+
 // A GTK client with client-side decorations maps and paints into a headless output.
 pub fn test_gtk(ctx: *task.Context) {
     task.set_env(ctx, "GDK_BACKEND", "wayland")
