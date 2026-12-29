@@ -57,6 +57,7 @@ The [standalone compositor](core/README.md) builds with just Canvas and jway. It
 | --- | --- |
 | Super+Space / Enter | Open the launcher / a new terminal |
 | Super+Tab / 1–4 / wheel | Show the overview / select a workspace / step between spaces |
+| PgUp / PgDn, then Enter in the overview | Choose a window in the highlighted workspace and focus or restore it |
 | Super+Shift+1–4 | Send the focused window to a workspace and follow it |
 | Alt+Tab / Alt+Shift+Tab | Cycle between windows on this workspace |
 | Super+T / [ / ] | Cycle layouts / adjust the master or focused column width in five percentage point steps |

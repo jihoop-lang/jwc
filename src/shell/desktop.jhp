@@ -50,6 +50,7 @@ pub struct App {
     win: g.Window, paint: p.Paint, state: *proto.State, style: Style
     private connection: client.Client, private gallery: art.Gallery
     private search: *ui.Field, private selection: i64, private first_row: i64, private current_month: i64
+    private preview_id: i64
     private date: date.Date, private panel: cli.Panel, private epoch: i64
     private x: i64, private y: i64, private focused: bool
     private history: [3]Zones, private zones: *Zones

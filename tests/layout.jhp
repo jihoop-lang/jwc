@@ -47,6 +47,29 @@ pub fn test_order() {
     expect(after.len == 1 && after[0].window.id == 22)
 }
 
+// Preview traversal on another workspace wraps independently of focus, stacking and slot reuse.
+pub fn test_cycle_in() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 101, 0, 600, 320))
+    expect(desk.add(&m, 102, 1, 600, 320) && desk.add(&m, 103, 1, 320, 340))
+    desk.hide(&m, 102)
+    expect_equal(desk.cycle_in(&m, 1, 0, 1), 102)
+    expect_equal(desk.cycle_in(&m, 1, 0, -1), 103)
+    expect_equal(desk.cycle_in(&m, 1, 103, 1), 102)
+    expect_equal(desk.cycle_in(&m, 1, 102, -1), 103)
+    expect(desk.find(&m, 102).hidden)
+    expect_equal(desk.active(&m), 101)
+    expect_equal(m.spaces[1].active, 103)
+    desk.remove(&m, 102)
+    expect(desk.add(&m, 104, 1, 400, 300))
+    expect_equal(desk.cycle_in(&m, 1, 102, 1), 103)
+    expect_equal(desk.cycle_in(&m, 1, 102, -1), 104)
+    expect_equal(desk.cycle_in(&m, 2, 0, 1), 0)
+    expect_equal(desk.cycle_in(&m, -1, 0, 1), 0)
+    expect_equal(desk.cycle_in(&m, desk.SPACES, 0, -1), 0)
+}
+
 // Pinned windows leave the tiles and stay over the focused client except during fullscreen.
 pub fn test_pin() {
     var m = zeroed(desk.Model)

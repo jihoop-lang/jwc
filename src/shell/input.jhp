@@ -32,6 +32,7 @@ fn reset(a: *App, next: cli.Panel) {
     }
     a.panel = next
     a.selection = if next == cli.Overview { a.state.model.current } else { 0 }
+    a.preview_id = 0
     a.first_row = 0
     a.current_month = 0
 }
@@ -115,15 +116,29 @@ fn perform(a: *App, action: act.Action) {
     }
 }
 
+fn select_space(a: *App, space: i64) {
+    a.selection = space
+    a.preview_id = 0
+}
+
 fn stroke(a: *App, code: i64, mods: i64) {
     let back = code == g.UP || code == g.LEFT || code == g.BACK_TAB || (code == 9 && (mods & g.SHIFT) != 0)
     let step = if back { -1 } else { 1 }
     if a.panel == cli.Overview {
-        if code == 13 { send(a, proto.Space(a.selection)); return }
+        if code == 13 {
+            if a.preview_id != 0 { send(a, proto.Activate(a.preview_id)) }
+            else { send(a, proto.Space(a.selection)) }
+            return
+        }
         if code >= 49 && code < 49 + desk.SPACES { send(a, proto.Space(code - 49)); return }
-        if code == g.UP || code == g.DOWN { a.selection = (a.selection + 2) % desk.SPACES }
+        if code == g.PAGE_UP || code == g.PAGE_DOWN || code == g.HOME || code == g.END {
+            if a.state.drag.busy { return }
+            let start = if code == g.HOME || code == g.END { 0 } else { a.preview_id }
+            let delta = if code == g.PAGE_UP || code == g.END { -1 } else { 1 }
+            a.preview_id = desk.cycle_in(&a.state.model, a.selection, start, delta)
+        } else if code == g.UP || code == g.DOWN { select_space(a, (a.selection + 2) % desk.SPACES) }
         else if code == 9 || code == g.LEFT || code == g.RIGHT || code == g.BACK_TAB {
-            a.selection = (a.selection + desk.SPACES + step) % desk.SPACES
+            select_space(a, (a.selection + desk.SPACES + step) % desk.SPACES)
         } else if code >= 32 && code < 0x110000 {
             panel(a, cli.Launcher)
             edit(a, g.Stroke(code, mods))
@@ -188,6 +203,12 @@ fn input(a: *App) {
         a.epoch = s.epoch
     }
     if a.focused != b.focused { edit(a, g.Focus(b.focused)); a.focused = b.focused }
+    // A live client may move or close between strokes. Never let its
+    // former position select the next client in the grid.
+    if a.preview_id != 0 {
+        let n = desk.find(&s.model, a.preview_id)
+        if n == null || n.space != a.selection || s.drag.busy { a.preview_id = 0 }
+    }
     if same && b.inside && (a.x != b.x || a.y != b.y) && a.zones != null {
         let count = a.zones.count
         if count < 0 || count > a.zones.list.len { a.failed = true; return }
@@ -203,7 +224,7 @@ fn input(a: *App) {
     for event in proto.inputs(&s.events) {
         match event {
             proto.Stroke(code, mods) => { stroke(a, code, mods) }
-            proto.Highlight(i) => { if a.panel == cli.Overview { a.selection = i } }
+            proto.Highlight(i) => { if a.panel == cli.Overview { select_space(a, i) } }
             proto.Press(serial, token, btn, x, y, _) => { press(a, serial, token, btn, x, y) }
             proto.Motion(x, y) => { edit(a, g.Motion(x, y)) }
             proto.Release(x, y) => { edit(a, g.Release(x, y)) }
