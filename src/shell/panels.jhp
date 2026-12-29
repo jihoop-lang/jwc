@@ -51,12 +51,14 @@ fn overlay(a: *App) -> bool {
     }
 }
 
+fn launcher_rows(a: *App) -> i64 { limit((a.win.height - BAR - 120) / ROW, 3, 10) }
+
 fn launcher(a: *App) -> bool {
     let w = &a.win
     let draw = &a.paint
     var r = zeroed(act.Result)
     results(a, &r)
-    let capacity = limit((w.height - BAR - 120) / ROW, 3, 10)
+    let capacity = launcher_rows(a)
     let rows = limit(r.count, 1, capacity)
     let width = min(536, w.width - 32)
     // Keep the field stationary as filtering shortens the result list.

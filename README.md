@@ -67,6 +67,8 @@ The [standalone compositor](core/README.md) builds with just Canvas and jway. It
 | Super+W / Q / Shift+Q | Window menu / close window / end the JWC session |
 | Super+, / Super+/ | Settings / shortcut reference |
 
+In the launcher, try `layout grid` or combine a word from a window title with its app ID. Use **Page Up** and **Page Down** to move through long lists. [Launcher search](docs/guide.md#launcher-and-clients)
+
 Drag the title bar to move, double-click it to maximize, or resize from an edge or corner. Hold Super and drag anywhere with the left or right button to move or resize. At screen edges, a preview shows where a floating window will snap. Drag a tile over another to swap them. Right-click a title bar to send a window to a different workspace while staying on this one.
 
 In the master layout, drag the divider to preview both widths. Release to apply the split or press Esc to cancel. Pin a window and the other tiles fill the available space behind it. A fullscreen app covers the pinned window until you leave fullscreen.

@@ -31,7 +31,15 @@ After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complet
 
 ## Launcher and clients
 
-Start typing in the overview or press Super+Space. The launcher keeps the first keystroke or input method composition. Search window titles, app IDs, configured programs and desktop actions. Use arrows or Tab to select and Enter to activate. Typing `>jem` treats everything after `>` as one executable name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
+Start typing in the overview or press Super+Space. The launcher keeps the first keystroke or input method composition. Type words in any order. All words must match the same result, ignoring case.
+
+- For a window, combine words from its full title and app ID. Search includes minimized windows on other workspaces, even when the title bar cuts off the matching text.
+- For a configured app, combine its name and keywords. Matching windows appear before configured apps.
+- For a desktop action, try `layout grid` or `배치 grid`. Both English and Korean labels work in either language.
+
+Use Up, Down or Tab to select a result. Page Up and Page Down move one page at a time and stop at the first and last results. Press Enter to activate.
+
+Typing `>jem` treats everything after `>` as one executable name, preserving spaces within the name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
 
 While the input method is composing text or the clipboard is loading, the launcher keeps the previous results visible. Wait for the new query to appear, then press Enter or click a result. Early presses and clicks are ignored.
 

@@ -130,11 +130,16 @@ fn stroke(a: *App, code: i64, mods: i64) {
         }
     } else if a.panel == cli.Launcher {
         if code == 13 { select_entry(a, a.selection); return }
-        if code == 9 || code == g.UP || code == g.DOWN || code == g.BACK_TAB {
+        let page = mods == 0 && (code == g.PAGE_UP || code == g.PAGE_DOWN)
+        if page || code == 9 || code == g.UP || code == g.DOWN || code == g.BACK_TAB {
             if !query_ready(a) { return }
             var r = zeroed(act.Result)
             results(a, &r)
-            a.selection = act.selected(a.selection, r.count, step)
+            if page {
+                let rows = launcher_rows(a)
+                let delta = if code == g.PAGE_UP { -rows } else { rows }
+                a.selection = limit(a.selection + delta, 0, max(0, r.count - 1))
+            } else { a.selection = act.selected(a.selection, r.count, step) }
         } else { edit(a, g.Stroke(code, mods)) }
     } else if a.panel == cli.WindowMenu {
         if code == 13 || code == 32 { menu_choice(a, a.selection); return }
