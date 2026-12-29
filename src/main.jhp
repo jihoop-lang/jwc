@@ -36,13 +36,14 @@ struct Target {
 struct Seat {
     focused: bool, inside: bool, x: i64, y: i64, dx: i64, dy: i64
     raw: [256]bool, buttons: i64, grab: scene.Hit, field: bool
-    last_press: i64, last_id: i64, hover: i64, over_button: i64, over_divider: bool, card: i64
+    last_press: i64, last_id: i64, last_x: i64, last_y: i64
+    hover: i64, over_button: i64, over_divider: bool, card: i64
 }
 type Drag = Idle | Move | Resize | Swap | Transfer | Divide | Pan
 struct Gesture {
     kind: Drag, id: i64, origin: g.Rect, box: g.Rect, x: i64, y: i64
     button: i64, edge: i64, started: bool, snap: desk.Snap, other: i64, dest: i64, ratio: i64
-    offset: i64
+    offset: i64, maximize_on_click: bool
 }
 struct App {
     ctx: *task.Context, temp: *mem.Arena, win: g.Window

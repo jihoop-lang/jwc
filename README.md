@@ -75,6 +75,10 @@ If you shrink the JWC desktop, floating windows fit inside the available space. 
 
 In the master layout, drag the divider to preview both widths. Release to apply the split or press Esc to cancel. Pin a window and the other tiles fill the available space behind it. A fullscreen app covers the pinned window until you leave fullscreen.
 
+After clicking a title bar to focus a window, you can immediately drag to move it or swap tiles. JWC waits for a second click in the same spot before toggling maximization.
+
+Maximizing, snapping or hiding a window while dragging it cancels the preview. You can release the button without undoing the command. **Super+D** also cancels any drag before showing the desktop.
+
 The top bar lists windows in layout order. Click a title to focus or restore it, or click the active title to minimize it. Click the clock for a calendar.
 
 ### Scroll across windows

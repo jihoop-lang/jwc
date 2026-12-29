@@ -23,9 +23,18 @@ fn release_pointer(a: *App) {
 fn cancel(a: *App) {
     if a.drag.kind != Idle {
         a.drag = zeroed(Gesture)
+        a.seat.last_id = 0
         release_pointer(a)
         animate(a)
     }
+}
+
+// A pending release must not overwrite a later window command. Tile
+// previews also depend on the other windows in the current workspace.
+fn cancel_preview(a: *App, n: *desk.Window) {
+    let kind = a.drag.kind
+    let shared = kind == Swap || kind == Divide || kind == Pan
+    if a.drag.id == n.id || (shared && n.space == a.model.current) { cancel(a) }
 }
 
 fn item(v: *View, id: i64) -> *Item {
@@ -144,6 +153,13 @@ fn client_grab(a: *App, id: i64, serial: i64, edge: i64) {
     begin_drag(a, if edge == 0 { Move } else { Resize }, id, edge, 0x110)
 }
 
+fn within_click(dx: i64, dy: i64) -> bool { dx * dx + dy * dy < 16 }
+
+fn interrupt_click(a: *App) {
+    a.seat.last_id = 0
+    a.drag.maximize_on_click = false
+}
+
 fn update_drag(a: *App) {
     let d = &a.drag
     let m = &a.model
@@ -151,7 +167,7 @@ fn update_drag(a: *App) {
     let y = a.seat.y
     let dx = x - d.x
     let dy = y - d.y
-    if !d.started && dx * dx + dy * dy < 16 { return }
+    if !d.started && within_click(dx, dy) { return }
     let before = *d
     d.started = true
     let box = desk.work(m)
@@ -215,6 +231,10 @@ fn finish_drag(a: *App) {
     let n = desk.find(&a.model, d.id)
     if n == null { return }
     if d.kind == Swap && current(a).mode == desk.Scroll { desk.focus(&a.model, d.id) }
+    if d.maximize_on_click && !d.started {
+        perform(a, act.Maximize(d.id))
+        return
+    }
     if d.kind == Transfer {
         if !d.started { choose(a, d.id); return }
         if d.dest >= 0 { send_window(a, d.id, d.dest, false); enqueue(a, act.Highlight(d.dest)) }
@@ -234,6 +254,7 @@ fn finish_drag(a: *App) {
 fn snap_key(a: *App, id: i64, side: desk.Snap) {
     let n = desk.find(&a.model, id)
     if n == null { return }
+    cancel_preview(a, n)
     // A tile's snap belongs to its saved floating geometry. Restoring a
     // zoomed tile leaves that geometry and the other tiles alone.
     if side != desk.Free && desk.tiled(&a.model, n) { layout(a, desk.Float) }
@@ -307,6 +328,7 @@ fn shortcut(a: *App, code: i64) {
 
 fn raw(a: *App, code: i64, down: bool) {
     if code <= 0 || code >= 256 { return }
+    if down { interrupt_click(a) }
     let modified = modifier(a)
     let shift = shifted(a)
     a.seat.raw[code] = down

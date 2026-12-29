@@ -38,23 +38,25 @@ fn motion(a: *App, x: i64, y: i64) {
     hover(a, x, y)
 }
 
-fn title_press(a: *App, hit: Pick) {
+fn title_press(a: *App, hit: Pick, previous: i64) {
     let id = hit.id
     let n = desk.find(&a.model, id)
     if n == null { return }
     let tiled = desk.tiled(&a.model, n)
     if hit.part == Control { press_area(a, hit.control, 0x110); return }
     if hit.part == Edges { begin_drag(a, Resize, id, hit.edge, 0x110); return }
+    begin_drag(a, if tiled { Swap } else { Move }, id, 0, 0x110)
     let now = time.millis()
     let b = &a.seat
-    if b.last_id == id && now - b.last_press < 350 {
-        b.last_id = 0
-        perform(a, act.Maximize(id))
+    if previous == id && now - b.last_press < 350 && within_click(b.x - b.last_x, b.y - b.last_y) {
+        // A second press can still become a drag. Wait for its release.
+        a.drag.maximize_on_click = true
         return
     }
     b.last_press = now
     b.last_id = id
-    begin_drag(a, if tiled { Swap } else { Move }, id, 0, 0x110)
+    b.last_x = b.x
+    b.last_y = b.y
 }
 
 fn press_area(a: *App, index: i64, button: i64) {
@@ -66,6 +68,8 @@ fn press_area(a: *App, index: i64, button: i64) {
 
 fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
     let b = &a.seat
+    let previous = b.last_id
+    if down { interrupt_click(a) }
     if !b.inside || b.x != x || b.y != y { motion(a, x, y) }
     let left = code == 0x110
     if b.field {
@@ -132,7 +136,7 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
             if current(a).offset != before { animate(a) } else { invalidate(a) }
         }
         if hit.part != Body {
-            if left { title_press(a, hit) }
+            if left { title_press(a, hit, previous) }
             else if code == 0x111 && hit.part == Title { open_menu(a, hit.id, x - 14, y - 14) }
             return
         }
@@ -271,6 +275,7 @@ fn handle(a: *App, e: g.Event) {
         g.Scroll(dx, dy) => { scroll(a, dx, dy) }
         g.Leave => {
             b.inside = false
+            interrupt_click(a)
             b.over_divider = false
             b.hover = 0
             b.over_button = 0
