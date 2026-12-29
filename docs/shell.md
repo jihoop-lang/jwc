@@ -60,6 +60,8 @@ For complete control over surfaces, run `./out/jwc --empty --shell examples/pane
 
 ## jwc-shell-v1
 
+Hosts supporting `jwc.OpenMenu(id, x, y)` set `JWC_OPEN_MENU=1` for the shell. Check this before sending request 25 to an older host. The three arguments are a positive window ID and the menu's top-left position in logical output coordinates, or `-1, -1` for a centered menu. JWC checks the window still belongs to this workspace and supplies `state.menu` for the `WindowMenu` panel. The policy peer cannot open menus.
+
 For the [scroll layout](guide.md#scroll-layout), build custom shells and plugins with a codec that recognizes `Scroll` (mode tag 3). Existing modes keep their wire format. In a scrolling workspace, the wallpaper index is followed by the default column percentage and the horizontal offset in logical pixels. Each window on that workspace carries its own column percentage after its floating rectangle. A frame can extend outside the output. Use the item's clip for picking and keep title controls relative to the full frame.
 
 JWC opens a private Unix stream socket pair per selected peer. The child inherits its end on standard input. The protocol has no Wayland registry global and does not implement `zwlr_layer_shell_v1`. Normal apps continue using their own Wayland connections. There is one shell and an optional policy peer.

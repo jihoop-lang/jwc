@@ -33,6 +33,8 @@ After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complet
 
 Start typing in the overview or press Super+Space. The launcher keeps the first keystroke or input method composition. Search window titles, app IDs, configured programs and desktop actions. Use arrows or Tab to select and Enter to activate. Typing `>jem` treats everything after `>` as one executable name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
 
+Right-click a title in the top bar to open that window's menu. Use the arrows or Tab and Enter to choose an action. Press **1–4** to send it to a workspace and stay here. **Esc** leaves focus and minimization unchanged. The shortcuts shown in the menu apply to the named window, even when another one has focus. For a minimized window, press **Enter** to restore it at its previous size or **Super+Q** to request a close.
+
 **Super+Enter** starts `jterm` from PATH. The top bar lists the current workspace's windows. Click an active title to minimize it, or another title to focus or restore it. If there are more windows than fit in the bar, click `+N` for the overview.
 
 In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.
@@ -126,7 +128,7 @@ jihoop test --offline --list
 jihoop test --offline --show layout/restore
 jihoop test --offline layout/scroll layout/viewport layout/columns
 jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
-jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
+jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 

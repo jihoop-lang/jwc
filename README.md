@@ -73,6 +73,8 @@ In the master layout, drag the divider to preview both widths. Release to apply 
 
 The top bar lists windows in layout order. Click a title to focus or restore it, or click the active title to minimize it. Click the clock for a calendar.
 
+Right-click a title in the top bar to manage that window without bringing it to the front. A minimized window offers **Restore window**, **Close window** and a choice of destination workspace.
+
 ### Scroll across windows
 
 Run `./out/jwc --layout scroll` or choose **Scroll** in Settings. Open three windows. Each opens to the right of the focused column. Two fit side by side at the default width, and the third slides into view without shrinking the others.

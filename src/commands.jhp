@@ -156,9 +156,18 @@ fn ask_close(a: *App) {
 
 fn open_menu(a: *App, id: i64, x: i64, y: i64) {
     let n = desk.find(&a.model, id)
-    if n == null || n.hidden || n.space != a.model.current || !host.live(&a.shell) { return }
+    if n == null || n.space != a.model.current || !host.live(&a.shell) { return }
     panel(a, cli.WindowMenu)
     a.menu = Menu { id, x, y }
+    a.menu_hidden = n.hidden
+}
+
+// A task can disappear, move or change between the compact and full
+// menus while a reply for the last presented row is still in flight.
+fn menu_window(a: *App) -> *desk.Window {
+    let n = desk.find(&a.model, a.menu.id)
+    if n == null || n.space != a.model.current || n.hidden != a.menu_hidden { return null }
+    n
 }
 
 fn perform(a: *App, action: act.Request) {
@@ -166,6 +175,7 @@ fn perform(a: *App, action: act.Request) {
         act.Ignore => {}
         act.Place(_, _, _) => {} // Only the policy connection accepts placements.
         act.Show(next) => { panel(a, if a.panel == next { cli.Desktop } else { next }) }
+        act.OpenMenu(id, x, y) => { if a.panel == cli.Desktop { open_menu(a, id, x, y) } }
         act.Space(i) => { switch_to(a, i) }
         act.Activate(id) => { choose(a, id) }
         act.Terminal => {

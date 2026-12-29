@@ -52,6 +52,7 @@ pub struct App {
     private search: *ui.Field, private selection: i64, private first_row: i64, private current_month: i64
     private date: date.Date, private panel: cli.Panel, private epoch: i64
     private x: i64, private y: i64, private focused: bool
+    private can_open_menu: bool
     private history: [3]Zones, private zones: *Zones
     private previous: proto.Layer, private shade: proto.Layer, private wallpaper: i64
     private popup: g.Rect, private bar_height: i64
@@ -81,6 +82,7 @@ include "render.jhp"
 
 fn setup(a: *App, ctx: *task.Context) -> bool {
     let s = a.state
+    a.can_open_menu = task.getenv(ctx, "JWC_OPEN_MENU") == "1"
     // A prebuilt shell can live in a separate installation. Source
     // entries run from a temporary directory and borrow the desktop tree.
     let local = sibling(ctx.mem, "../wallpapers")

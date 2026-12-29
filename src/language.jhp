@@ -58,6 +58,7 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Maximize or restore" { return "최대화 또는 복원" }
     if value == "Maximize" { return "최대화" }
     if value == "Restore" { return "원래 크기로" }
+    if value == "Restore window" { return "창 복원" }
     if value == "Exit fullscreen" { return "전체 화면 나가기" }
     if value == "Tile left" { return "왼쪽에 배치" }
     if value == "Tile right" { return "오른쪽에 배치" }

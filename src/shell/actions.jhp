@@ -10,7 +10,7 @@ import std.arena as mem
 import std.text
 import std.utf8
 
-pub type Action = Ignore | Show(cli.Panel) | Month(i64) |
+pub type Action = Ignore | Show(cli.Panel) | Month(i64) | Task(i64, bool) |
     Search | Select(i64) | Run(str) | Command(shell.Request)
 
 pub struct Entry { title: str, hint: str, icon: marks.Mark, action: Action }

@@ -33,6 +33,8 @@ Jihoop 0.26.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 �
 
 전체 보기에서 바로 입력하거나 Super+Space로 실행기를 엽니다. 전체 보기에서 입력을 시작하면 첫 글자와 조합 중인 한글이 실행기로 이어집니다. 창 제목, 앱 ID, 등록한 앱과 동작을 검색합니다. 방향키와 Tab으로 선택하고 Enter로 실행합니다. `>jem`처럼 입력하면 `>` 뒤 전체를 실행 파일 이름 하나로 사용합니다. 인수가 있는 명령은 설정의 `argv`, `--` 또는 터미널을 사용하세요.
 
+상단 바의 창 제목을 오른쪽 클릭하면 해당 창의 메뉴가 열립니다. 방향키나 Tab으로 항목을 고르고 Enter로 실행하세요. **1~4**를 누르면 현재 공간에 머무르면서 창만 다른 공간으로 보냅니다. **Esc**로 닫으면 활성 창과 최소화 상태가 유지됩니다. 다른 창이 활성화되어 있어도 메뉴에 표시된 단축키는 메뉴 제목에 적힌 창에 적용됩니다. 최소화한 창은 **Enter**로 이전 크기 그대로 복원하거나 **Super+Q**로 닫기를 요청할 수 있습니다.
+
 **Super+Enter**는 PATH에서 `jterm`을 찾아 실행합니다. 상단 바에는 현재 작업 공간에 열린 창이 표시됩니다. 제목을 눌러 창을 활성화하거나 최소화할 수 있습니다. 공간에 창이 많으면 `+N`을 눌러 전체 보기를 여세요.
 
 설정에서 숫자 키 1~4로 배경화면을 고릅니다. 직접 지정한 이미지가 있으면 5번으로 고를 수 있습니다. Tab과 Shift+Tab은 배치를 바꿉니다. 대괄호 키는 스크롤 배치에서 열 너비를, 다른 배치에서는 주 창 너비를 조절합니다. Space는 전환 효과를 켜거나 끕니다.
@@ -126,7 +128,7 @@ jihoop test --offline --list
 jihoop test --offline --show layout/restore
 jihoop test --offline layout/scroll layout/viewport layout/columns
 jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
-jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
+jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
