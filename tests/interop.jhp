@@ -9,7 +9,7 @@ import std.string { view }
 import std.text
 
 fn check_direct(window: *json.Value) {
-    expect_equal(str(json.get(window, "buffer")), "dmabuf")
+    expect_equal(desk.field(window, "buffer"), "dmabuf")
     expect(json.enabled(window, "direct"))
     expect_equal(desk.num(window, "copied_bytes"), 0)
 }
@@ -22,13 +22,13 @@ pub fn test_dma(ctx: *task.Context) {
     check_direct(desk.window(d, "Beta", fn n => desk.coord(n, "size", 0) == 1280 &&
             desk.coord(n, "size", 1) == 800))
     let offset = (212 * 1280 + 177) * 4
-    way.wait_pixels(d.w, fn img => img[offset + 2] == 223 && img[offset + 1] == 181)
+    way.wait_pixels(d.w, fn img => desk.channel(img, offset + 2) == 223 && desk.channel(img, offset + 1) == 181)
     let before = way.info(d.w).frame
     desk.key(d, "Space")
-    way.wait_pixels_after(d.w, before, 4000, fn img => img[offset + 2] < 90 && img[offset + 1] < 90)
+    way.wait_pixels_after(d.w, before, 4000, fn img => desk.channel(img, offset + 2) < 90 && desk.channel(img, offset + 1) < 90)
     check_direct(desk.active(d, "Beta"))
     desk.key(d, "Space")
-    way.wait_pixels(d.w, fn img => img[offset + 2] == 223 && img[offset + 1] == 181)
+    way.wait_pixels(d.w, fn img => desk.channel(img, offset + 2) == 223 && desk.channel(img, offset + 1) == 181)
     check_direct(desk.active(d, "Beta"))
     desk.close(d)
 }
@@ -60,7 +60,7 @@ pub fn test_edit(ctx: *task.Context) {
     let editor = desk.active(d, "Jem")
     let x = desk.coord(editor, "frame", 0)
     let y = desk.coord(editor, "frame", 1)
-    way.wait_pixels(d.w, fn img => img[((y + 30) * 1280 + x + 70) * 4 + 2] < 64)
+    way.wait_pixels(d.w, fn img => desk.channel(img, ((y + 30) * 1280 + x + 70) * 4 + 2) < 64)
     way.type_text(d.w, "Wayland ")
     way.text(d.w, "", "하", 3, 3)
     way.text(d.w, "한", "", -1, -1)

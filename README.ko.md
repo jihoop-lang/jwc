@@ -12,7 +12,7 @@ glibc, Vulkan 로더와 드라이버, libxkbcommon과 XKB 키보드 데이터가
 
 **Linux용 다운로드** · [릴리스](https://github.com/jihoop-lang/jwc/releases)에서 `x86_64-linux` 또는 `aarch64-linux` 파일을 받아 새 디렉터리에 압축을 풀고 그 안에서 `./bin/jwc --lang ko`를 실행하세요. 셸, 글꼴, 배경화면은 함께 옮겨야 합니다. 기본 데스크톱은 컴파일러 없이 실행할 수 있습니다. `.jhp` 설정, 플러그인 또는 셸을 쓰려면 PATH에 Jihoop을 추가하세요.
 
-**Jihoop으로 설치** · Git과 [Jihoop 0.22.0](https://jihoop-lang.github.io/jihoop/#install) 이상이 있다면 아래 명령으로 `main` 브랜치의 데스크톱을 설치하고 실행할 수 있습니다.
+**Jihoop으로 설치** · Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상이 있다면 아래 명령으로 `main` 브랜치의 데스크톱을 설치하고 실행할 수 있습니다.
 
 ```sh
 jihoop install jwc

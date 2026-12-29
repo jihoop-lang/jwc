@@ -117,7 +117,7 @@ Follow the shared guide at [../.github/AGENTS.md](../.github/AGENTS.md).
 - Launch external Wayland clients with argument vectors, using `std.task`
   and jway's launch environment. Leave the default session empty.
   Keep translated shell labels separate from client titles and user data.
-- Use Jihoop 0.22.0 or later. Declare `jwc-shell` as a private companion in
+- Use Jihoop 0.26.0 or later. Declare `jwc-shell` as a private companion in
   `project.jhp` so staging, installation and the development build agree on
   the entry point. Keep the `out/` layout aligned with the installed tree.
   Keep shell resources out of `core/` and generated files out of `.jihoop/deps`.

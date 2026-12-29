@@ -22,6 +22,13 @@ pub struct View {
     items: [way.MAX_WINDOWS]Item, count: i64
     cards: [desk.SPACES]g.Rect, divider: g.Rect
 }
+
+pub fn items(v: *View) -> [var]Item {
+    let count = v.count
+    if count < 0 || count > v.items.len { return v.items[..0] }
+    v.items[..count]
+}
+
 pub struct Window { title: str, app_id: str }
 pub struct Program { name: str, keywords: str, space: i64 }
 pub struct Menu { id: i64, x: i64, y: i64 }
@@ -32,6 +39,12 @@ pub type Input = Stroke(i64, i64) | Commit(str) | Preedit(str, i64, i64) | Clipb
     Press(i64, i64, i64, i64, i64, bool) | Motion(i64, i64) | Release(i64, i64) |
     Wheel(i64) | Highlight(i64)
 pub struct Events { list: [MAX_INPUT]Input, count: i64 }
+
+pub fn inputs(events: *Events) -> []Input {
+    let count = events.count
+    if count < 0 || count > events.list.len { return events.list[..0] }
+    events.list[..count]
+}
 
 pub struct State {
     serial: i64, epoch: i64, scale: i64, policy: bool, panel: Panel, menu: Menu
@@ -77,6 +90,7 @@ pub struct Area { box: g.Rect, owner: i64, token: i64, capture: bool }
 pub struct Areas { list: [MAX_AREAS]Area, count: i64 }
 pub fn hit(areas: *Areas, owner: i64, x: i64, y: i64) -> i64 {
     var i = areas.count
+    if i > areas.list.len { return 0 }
     while i > 0 {
         i -= 1
         let area = &areas.list[i]
@@ -99,18 +113,32 @@ pub struct Frame {
     requests: [32]Request, actions: i64, delay: i64
 }
 
+pub fn layers(f: *Frame) -> [var]Layer {
+    let count = f.count
+    if count < 0 || count > f.layers.len { return f.layers[..0] }
+    f.layers[..count]
+}
+
+pub fn requests(f: *Frame) -> []Request {
+    let count = f.actions
+    if count < 0 || count > f.requests.len { return f.requests[..0] }
+    f.requests[..count]
+}
+
 pub fn request(f: *Frame, r: Request) -> bool {
-    if f.actions == f.requests.len { return false }
-    f.requests[f.actions] = r
-    f.actions += 1
+    let count = f.actions
+    if count < 0 || count >= f.requests.len { return false }
+    f.requests[count] = r
+    f.actions = count + 1
     true
 }
 
 pub fn area(f: *Frame, box: g.Rect, owner: i64, token: i64, capture: bool) -> bool {
     let a = &f.areas
-    if a.count == a.list.len || !g.bounded(box) || owner < 0 || token <= 0 { return false }
-    a.list[a.count] = Area { box, owner, token, capture }
-    a.count += 1
+    let count = a.count
+    if count < 0 || count >= a.list.len || !g.bounded(box) || owner < 0 || token <= 0 { return false }
+    a.list[count] = Area { box, owner, token, capture }
+    a.count = count + 1
     true
 }
 
@@ -138,27 +166,34 @@ pub fn permitted(f: *Frame, policy: bool) -> bool {
     true
 }
 
+fn valid_layer(l: *Layer, width: i64, height: i64) -> bool {
+    if l.key <= 0 || !g.bounded(l.box) || l.box.width < 1 || l.box.height < 1 ||
+        l.box.width > 8192 || l.box.height > 8192 || l.width < 1 || l.width > 8192 ||
+        l.height < 1 || l.height > 8192 || !g.bounded(place(l, width, height)) { return false }
+    if l.level == Decoration {
+        return l.owner > 0 && l.margin >= 0 && l.margin <= 128 && l.box.width > l.margin * 2 &&
+            l.box.height > l.margin * 2 && l.stretch >= 0 && l.stretch < l.box.height
+    }
+    l.owner == 0 && l.margin == 0 && l.stretch == 0
+}
+
 pub fn valid(f: *Frame, width: i64, height: i64) -> bool {
+    let regions = f.areas.count
+    let stack = layers(f)
     if f.serial <= 0 || !desk.valid(f.insets, width, height) ||
         f.radius < 0 || f.radius > 96 || f.preview_radius < 0 || f.preview_radius > 96 ||
-        f.delay < 0 || f.delay > 86400000 || f.count < 0 || f.count > f.layers.len ||
-        f.actions < 0 || f.actions > f.requests.len || f.areas.count < 0 ||
-        f.areas.count > f.areas.list.len { return false }
+        f.delay < 0 || f.delay > 86400000 || stack.len != f.count ||
+        f.actions < 0 || f.actions > f.requests.len || regions < 0 ||
+        regions > f.areas.list.len { return false }
     var bytes = 0
-    for i in 0..f.count {
-        let l = &f.layers[i]
-        if l.key <= 0 || !g.bounded(l.box) || l.box.width < 1 || l.box.height < 1 ||
-            l.box.width > 8192 || l.box.height > 8192 || l.width < 1 || l.width > 8192 ||
-            l.height < 1 || l.height > 8192 || !g.bounded(place(l, width, height)) { return false }
-        if l.level == Decoration {
-            if l.owner <= 0 || l.margin < 0 || l.margin > 128 || l.box.width <= l.margin * 2 ||
-                l.box.height <= l.margin * 2 || l.stretch < 0 || l.stretch >= l.box.height { return false }
-        } else if l.owner != 0 || l.margin != 0 || l.stretch != 0 { return false }
-        for j in 0..i { if f.layers[j].key == l.key { return false } }
+    for i in 0..stack.len {
+        let l = &stack[i]
+        if !valid_layer(l, width, height) { return false }
+        for j in 0..i { if stack[j].key == l.key { return false } }
         bytes += l.width * l.height * 4
         if bytes > MAX_BYTES { return false }
     }
-    for i in 0..f.areas.count {
+    for i in 0..regions {
         let a = &f.areas.list[i]
         if !g.bounded(a.box) || a.owner < 0 || a.token <= 0 { return false }
     }

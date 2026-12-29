@@ -103,8 +103,10 @@ fn attach(s: *Session) -> i64 {
     let m = &s.monitor
     var pair = zeroed(Pipe)
     expect_equal(os_pipe(&pair), 0)
-    expect(ev.attach(&m.devices[m.count], pair.read_fd))
-    m.count += 1
+    let count = m.count
+    expect(count >= 0 && count < m.devices.len)
+    expect(ev.attach(&m.devices[count], pair.read_fd))
+    m.count = count + 1
     pair.write_fd
 }
 

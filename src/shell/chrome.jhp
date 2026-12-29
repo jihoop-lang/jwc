@@ -90,6 +90,7 @@ fn frame(a: *App, it: *proto.Item, origin: g.Rect) -> bool {
 }
 
 fn space_title(a: *App, i: i64) -> str {
+    if i < 0 || i >= desk.SPACES { return "" }
     let name = a.state.names[i]
     if name.len > 0 { name } else { tr(a, art.name(a.state.model.spaces[i].wallpaper)) }
 }

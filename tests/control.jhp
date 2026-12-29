@@ -59,7 +59,9 @@ fn response(ctx: *Context, fd: i64, expected: str) {
     var r = zeroed(stream.Stream)
     expect(stream.attach(ctx.mem, &r, fd, 128))
     expect_equal(stream.need(&r, expected.len + 1, stream.deadline(500)), 1)
-    expect_equal(str(slice_from(r.data, expected.len)), expected)
+    let data = r.data
+    expect(data != null)
+    expect_equal(str(slice_from(data, expected.len)), expected)
     expect(r.data[expected.len] == 0)
     stream.close(&r)
 }
@@ -146,7 +148,9 @@ pub fn test_slow(ctx: *Context) {
         dispatch(&s)
         expect_equal(stream.need(&reader, reader.end + 1, stream.deadline(500)), 1)
     }
-    expect_equal(str(slice_from(reader.data, reader.end - 1)), repeat(ctx.mem, "x", 524288))
+    let data = reader.data
+    expect(data != null && reader.end == 524289)
+    expect_equal(str(slice_from(data, 524288)), repeat(ctx.mem, "x", 524288))
     expect(reader.data[reader.end - 1] == 0)
     stream.close(&reader)
     let gone = connect(ctx, &s, "list\n")

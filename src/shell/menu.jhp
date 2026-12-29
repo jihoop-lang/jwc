@@ -41,13 +41,13 @@ fn window_menu(a: *App) -> bool {
     if !popover(a, box) || !rule(a, box, 40) ||
         !p.text(draw, title, g.rect(x + PAD, y, MENU_W - 2 * PAD, 40), 14, true, palette.TEXT, p.Left) { return false }
     let restore = restorable(a, n)
-    let labels = [if restore { "Restore" } else { "Maximize" },
+    let labels: [MENU_ROWS]str = [if restore { "Restore" } else { "Maximize" },
         if n.fullscreen { "Exit fullscreen" } else { "Fullscreen" },
         "Minimize", "Tile left", "Tile right", if n.pinned { "Unpin" } else { "Keep above" }, "Close window"]
     let glyphs = [if restore { icons.Restore } else { icons.Maximize }, icons.Fullscreen,
         icons.Minimize, icons.Left, icons.Right, icons.Pin, icons.Close]
     let scrolling = current(a).mode == desk.Scroll
-    let keys = [if restore { "Super + ↓" } else { "Super + ↑" },
+    let keys: [MENU_ROWS]str = [if restore { "Super + ↓" } else { "Super + ↑" },
         "Super + F", "Super + -", if scrolling { "" } else { "Super + ←" },
         if scrolling { "" } else { "Super + →" }, "Super + P", "Super + Q"]
     for i in 0..MENU_ROWS {
@@ -55,8 +55,8 @@ fn window_menu(a: *App) -> bool {
         let ink = if i == 6 { palette.RED } else if i == 5 && n.pinned { a.style.accent } else { palette.TEXT }
         if !select_row(a, cell, i) ||
             !icons.draw(w, glyphs[i], g.rect(x + 10, cell.y, 30, ROW), ink) ||
-            !p.text(draw, tr(a, str(labels[i])), g.rect(x + 44, cell.y, 128, ROW), 14, false, ink, p.Left) ||
-            !p.text(draw, str(keys[i]), g.rect(x + 172, cell.y, MENU_W - 172 - PAD, ROW), 13, false, palette.SECONDARY, p.Right) {
+            !p.text(draw, tr(a, labels[i]), g.rect(x + 44, cell.y, 128, ROW), 14, false, ink, p.Left) ||
+            !p.text(draw, keys[i], g.rect(x + 172, cell.y, MENU_W - 172 - PAD, ROW), 13, false, palette.SECONDARY, p.Right) {
             return false
         }
     }

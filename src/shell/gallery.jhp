@@ -10,6 +10,7 @@ pub struct Gallery { items: [5]g.Image, count: i64 }
 
 pub fn name(i: i64) -> str {
     let names = ["Ridge", "Beacon", "Mesa", "Signal", "Custom"]
+    if i < 0 || i >= names.len { return "" }
     str(names[i])
 }
 
@@ -38,6 +39,9 @@ pub fn picture(w: *g.Window, img: g.Image, box: g.Rect, radius: i64) -> bool {
 }
 
 pub fn close(w: *g.Window, out: *Gallery) {
-    for i in 0..out.count { g.free_image(w, out.items[i]) }
+    for i in 0..out.items.len {
+        if i >= out.count { break }
+        g.free_image(w, out.items[i])
+    }
     out.count = 0
 }

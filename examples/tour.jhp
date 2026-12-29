@@ -124,7 +124,8 @@ fn tour(m: *Movie) {
 }
 
 fn run(ctx: *task.Context) -> i64 {
-    if ctx.args.len != 1 {
+    let args = ctx.args
+    if args.len != 1 {
         put(2, "Usage: jihoop run examples/tour.jhp -- out/tour.mp4\n")
         return 2
     }
@@ -132,11 +133,13 @@ fn run(ctx: *task.Context) -> i64 {
     let exe = format(ctx.mem, f"{ctx.root}/out/jwc")
     let app = way.launch(d, [exe])
     let w = way.window(d, "jwc", app)
-    way.wait_pixels(w, fn image => image[(WIDTH * 35 + 100) * 4 + 2] > 240 &&
-        image[(WIDTH * 35 + 100) * 4 + 1] < 150)
+    way.wait_pixels(w, fn image => {
+        let pixel = (WIDTH * 35 + 100) * 4
+        image.len >= pixel + 3 && image[pixel + 2] > 240 && image[pixel + 1] < 150
+    })
     var m = zeroed(Movie)
     m.window = w
-    var ok = open(&m, ctx, ctx.args[0])
+    var ok = open(&m, ctx, args[0])
     if ok { tour(&m); ok = finish(&m) }
     way.request_close(w)
     let code = way.wait(app)

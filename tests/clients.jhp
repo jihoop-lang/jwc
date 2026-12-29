@@ -49,7 +49,7 @@ pub fn test_clipboard(ctx: *Context) {
     let n = current(d, first)
     let x = coord(n, "frame", 0)
     let y = coord(n, "frame", 1) + 32
-    let blank = way.wait_pixels(d.w, fn image => image[((y + 100) * 1280 + x + 90) * 4 + 2] < 42)
+    let blank = way.wait_pixels(d.w, fn image => desk.channel(image, ((y + 100) * 1280 + x + 90) * 4 + 2) < 42)
     let frame = way.info(d.w).frame
     way.text(d.w, "", "하", 3, 3)
     change(d, frame, blank)
@@ -66,7 +66,7 @@ pub fn test_clipboard(ctx: *Context) {
     let top = current(d, second)
     let px = coord(top, "frame", 0)
     let py = coord(top, "frame", 1)
-    let empty = way.wait_pixels(d.w, fn image => image[((py + 100) * 1280 + px + 350) * 4 + 2] == 57)
+    let empty = way.wait_pixels(d.w, fn image => desk.channel(image, ((py + 100) * 1280 + px + 350) * 4 + 2) == 57)
     let prior = way.info(d.w).frame
     key(d, "Ctrl+v")
     change(d, prior, empty)

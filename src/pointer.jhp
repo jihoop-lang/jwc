@@ -58,6 +58,7 @@ fn title_press(a: *App, hit: Pick) {
 }
 
 fn press_area(a: *App, index: i64, button: i64) {
+    if index <= 0 || index > a.areas.count || index > a.areas.list.len { return }
     let region = a.areas.list[index - 1]
     if button == 0x110 && region.capture { a.seat.field = true }
     enqueue(a, act.Press(a.shell.presented, region.token, button, a.seat.x, a.seat.y, shifted(a)))

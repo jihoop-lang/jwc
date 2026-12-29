@@ -35,8 +35,8 @@ fn ribbon(a: *ui.App) -> bool {
         if !tab(a, box, label, model.current == i, jwc.Space(i)) { return false }
     }
     let date = clock.label(a.paint.temp, clock.local(), true, false)
-    let mode = layout.name(model.spaces[model.current].mode)
-    let toggle = jwc.Layout(layout.next(model.spaces[model.current].mode))
+    let mode = layout.name(layout.current(model).mode)
+    let toggle = jwc.Layout(layout.next(layout.current(model).mode))
     return tab(a, g.rect(width - 284, 11, 84, 28), mode, false, toggle) &&
         tab(a, g.rect(width - 196, 11, 92, 28), "Overview", false, jwc.Show(jwc.Overview)) &&
         tab(a, g.rect(width - 100, 11, 84, 28), date, false, jwc.Show(jwc.Calendar))

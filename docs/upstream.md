@@ -2,7 +2,7 @@
 
 [Guide](guide.md) · [Korean](upstream.ko.md)
 
-JWC uses Jihoop 0.22.0 and [jway v1.0.0](https://github.com/jihoop-lang/jway/tree/v1.0.0) from [the lockfile](../jihoop.lock). Revisit these notes when updating the pins.
+JWC uses Jihoop 0.26.0 and [jway](https://github.com/jihoop-lang/jway/tree/bd6e53c2f726c580d9a2ceeb4ac69e83dec5ba41) from [the lockfile](../jihoop.lock). Revisit these notes when updating the pins.
 
 ## Listener cleanup
 
@@ -14,7 +14,7 @@ Open a named server, unlink its socket, create a replacement file at the same pa
 
 ## Offscreen columns
 
-On an 8192-pixel output with three full-width columns, the first window can be more than 8192 pixels to the left. In jway v1.0.0, `way.move(w, -8193, 0)` returns false and leaves the old server position in place. [session.jhp](../src/session.jhp) places fully offscreen server bounds just beyond the output. The scene, hit testing and control socket retain the exact positions. If `jway/server/mod.jhp` accepts the scene coordinate range for window origins independently of buffer size, the compositor can pass the exact origins directly. Keep `layout/columns` and `desktop/pan`.
+On an 8192-pixel output with three full-width columns, the first window can be more than 8192 pixels to the left. In jway, `way.move(w, -8193, 0)` returns false and leaves the old server position in place. [session.jhp](../src/session.jhp) places fully offscreen server bounds just beyond the output. The scene, hit testing and control socket retain the exact positions. If `jway/server/mod.jhp` accepts the scene coordinate range for window origins independently of buffer size, the compositor can pass the exact origins directly. Keep `layout/columns` and `desktop/pan`.
 
 ## Control client
 
@@ -26,9 +26,9 @@ A listener that stops accepting connections with its queue full can delay `jwc c
 
 ## Offscreen layers and snapshots
 
-With Canvas v0.1.0, call `clear(w, 0)` on an offscreen window and inspect the alpha channel returned by `read_pixels`. It is opaque. [The shell client](../src/protocol/client.jhp) sets the public `frame.clear` color after clearing to get transparent layer backgrounds. A Canvas clear operation accepting an RGBA value could replace that assignment. Test it over a contrasting surface and exercise `shell/panel`.
+With Canvas, call `clear(w, 0)` on an offscreen window and inspect the alpha channel returned by `read_pixels`. It is opaque. [The shell client](../src/protocol/client.jhp) sets the public `frame.clear` color after clearing to get transparent layer backgrounds. A Canvas clear operation accepting an RGBA value could replace that assignment. Test it over a contrasting surface and exercise `shell/panel`.
 
-GUI v1.1.0 provides the BMP writer in `gui/src/capture.jhp`. A program with only Canvas and jway can read BGRA pixels but cannot call that writer. [The compositor](../src/capture.jhp) currently streams the top-down rows to a private file and renames it. Moving the common writer to Canvas and re-exporting it from GUI would let both consumers use the same API. Keep `clients/snapshot` and the standalone capture check.
+GUI provides the BMP writer in `gui/src/capture.jhp`. A program with only Canvas and jway can read BGRA pixels but cannot call that writer. [The compositor](../src/capture.jhp) currently streams the top-down rows to a private file and renames it. Moving the common writer to Canvas and re-exporting it from GUI would let both consumers use the same API. Keep `clients/snapshot` and the standalone capture check.
 
 ## Clipboard access from an offscreen field
 
@@ -36,4 +36,4 @@ With a GUI field and no parent window, `edit(field, null, Stroke(...))` returns 
 
 ## Installing the desktop shell
 
-Jihoop 0.22.0 supports `companion` in [project.jhp](../project.jhp). Both `jihoop stage` and `jihoop install` build `jwc-shell` alongside `jwc` for the selected target. The development build reads the same declaration. Keep the [standalone manifest](../core/project.jhp) free of shell resources.
+Jihoop 0.26.0 supports `companion` in [project.jhp](../project.jhp). Both `jihoop stage` and `jihoop install` build `jwc-shell` alongside `jwc` for the selected target. The development build reads the same declaration. Keep the [standalone manifest](../core/project.jhp) free of shell resources.

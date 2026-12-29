@@ -15,7 +15,7 @@ fn policy_state(a: *App, h: *host.Host) -> bool {
         if w == null { n.id = 0; continue }
         m.count += 1
         t.policy_serial = h.serial + 1
-        s.titles[i] = act.Window { title: str(w.title), app_id: str(w.app_id) }
+        s.titles[i] = metadata(w)
     }
     if m.count == 0 && h.serial > 0 { h.dirty = false; return true }
     host.configure(h, &s)
@@ -27,8 +27,8 @@ fn service_policy(a: *App, now: i64) -> bool {
     let rc = host.dispatch(h, now)
     if rc < 0 { return false }
     if rc > 0 {
-        for i in 0..h.frame.actions {
-            match h.frame.requests[i] {
+        for request in act.requests(&h.frame) {
+            match request {
                 act.Place(id, workspace, pinned) => {
                     let t = target(a, id)
                     let n = desk.find(&a.model, id)

@@ -1,6 +1,6 @@
 // The model holds stable IDs, never pointers into a server slot. Reconcile
 // unmaps first so a slot reused in the very same dispatch has no history.
-fn current(a: *App) -> *desk.Space { &a.model.spaces[a.model.current] }
+fn current(a: *App) -> *desk.Space { desk.current(&a.model) }
 
 fn target(a: *App, id: i64) -> *Target {
     if id > 0 {
@@ -132,6 +132,7 @@ fn add_window(a: *App, id: i64) {
 fn reconcile(a: *App) -> bool {
     var ids = zeroed([way.MAX_WINDOWS]i64)
     let count = way.toplevels(&a.server, ids[..])
+    if count < 0 || count > ids.len { return false }
     let m = &a.model
     var changed = false
     for i in 0..way.MAX_WINDOWS {

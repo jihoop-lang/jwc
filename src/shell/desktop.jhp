@@ -10,6 +10,7 @@ import std.io { put }
 import std.task as task
 import std.time
 import std.string { to_c }
+import std.slice { clone }
 import "../protocol.jhp" as proto
 import "../install.jhp" { sibling }
 import libjihoop.linux as os
@@ -58,7 +59,7 @@ pub struct App {
 }
 
 fn screen(a: *App) -> g.Rect { g.rect(0, 0, a.win.width, a.win.height) }
-fn current(a: *App) -> *desk.Space { &a.state.model.spaces[a.state.model.current] }
+fn current(a: *App) -> *desk.Space { desk.current(&a.state.model) }
 
 pub fn hovered(a: *App, box: g.Rect) -> bool { hot(a, box) }
 // Logical coordinates are relative to the output or a particular frame.
@@ -66,8 +67,8 @@ pub fn hovered(a: *App, box: g.Rect) -> bool { hot(a, box) }
 pub fn button(a: *App, owner: i64, box: g.Rect, request: proto.Request) -> bool {
     let z = a.zones
     let stable = match request {
-        proto.Execute(name) => proto.Execute(str(to_c(z.arena, name)))
-        proto.Copy(value) => proto.Copy(str(to_c(z.arena, value)))
+        proto.Execute(name) => proto.Execute(str(clone(u8, z.arena, name)))
+        proto.Copy(value) => proto.Copy(str(clone(u8, z.arena, value)))
         _ => request
     }
     target(a, owner, box, act.Command(stable))
@@ -126,7 +127,9 @@ fn serve(a: *App, ctx: *task.Context) -> i64 {
         out.insets = a.style.insets(w.width, w.height)
         out.radius = a.style.radius
         out.preview_radius = a.style.preview_radius
-        for i in 0..a.gallery.count { out.wallpapers[i] = tr(a, art.name(i)) }
+        let count = a.gallery.count
+        if count < 0 || count > out.wallpapers.len { return 1 }
+        for i in 0..count { out.wallpapers[i] = tr(a, art.name(i)) }
         out.delay = 60000 - (time.unix_ns() / 1000000) % 60000
         mem.reset_arena(a.paint.temp)
         a.date = date.local()

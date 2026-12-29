@@ -9,6 +9,38 @@ import "../src/protocol/wire.jhp" as wire
 import "../src/layout.jhp" as desk
 import canvas as g
 
+// A bogus count exposes no entries and cannot extend a frame or cross the wire.
+pub fn test_counts(ctx: *Context) {
+    let data = mem.alloc(ctx.mem, wire.CAPACITY)
+    var state = zeroed(p.State)
+    state.serial = 1
+    state.scale = 120
+    desk.size(&state.model, 800, 600)
+    var frame = zeroed(p.Frame)
+    frame.serial = 1
+    for count in [-1, p.MAX_AREAS + 1] {
+        state.events.count = count
+        expect(p.inputs(&state.events).len == 0 && wire.encode_state(data, &state) == 0)
+        state.events.count = 0
+        state.view.count = count
+        expect(p.items(&state.view).len == 0 && wire.encode_state(data, &state) == 0)
+        state.view.count = 0
+        frame.count = count
+        expect(p.layers(&frame).len == 0 && wire.encode_frame(data, &frame) == 0)
+        frame.count = 0
+        frame.actions = count
+        expect(!p.request(&frame, p.Terminal) && p.requests(&frame).len == 0)
+        expect_equal(wire.encode_frame(data, &frame), 0)
+        frame.actions = 0
+        frame.areas.count = count
+        expect(!p.area(&frame, g.rect(0, 0, 8, 8), 0, 1, false))
+        expect_equal(p.hit(&frame.areas, 0, 1, 1), 0)
+        expect_equal(wire.encode_frame(data, &frame), 0)
+        frame.areas.count = 0
+    }
+    expect(wire.encode_state(data, &state) > 0 && wire.encode_frame(data, &frame) > 0)
+}
+
 // Preserve stable IDs, counted titles and event order without sharing memory with a client.
 pub fn test_state(ctx: *Context) {
     let data = mem.alloc(ctx.mem, wire.CAPACITY)

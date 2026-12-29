@@ -26,23 +26,23 @@ pub fn local() -> Date {
 pub fn month(i: i64) -> str {
     let names = ["January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December"]
-    str(names[i])
+    if i >= 0 && i < names.len { str(names[i]) } else { "" }
 }
 
 pub fn weekday(i: i64) -> str {
     let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-    str(names[i])
+    if i >= 0 && i < names.len { str(names[i]) } else { "" }
 }
 
 pub fn day_label(i: i64, ko: bool) -> str {
     let short = ["일", "월", "화", "수", "목", "금", "토"]
-    if ko { str(short[i]) } else { weekday(i) }
+    if ko && i >= 0 && i < short.len { str(short[i]) } else { weekday(i) }
 }
 
 pub fn days(year: i64, m: i64) -> i64 {
     let values = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
     if m == 1 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { return 29 }
-    values[m]
+    if m >= 0 && m < values.len { values[m] } else { 0 }
 }
 
 // Return the first day of the month relative to today.
@@ -71,6 +71,8 @@ pub fn label(a: *mem.Arena, d: Date, compact: bool, ko: bool) -> str {
     let clock = format(a, f"{d.hour/10}{d.hour%10}:{d.minute/10}{d.minute%10}")
     if compact { return clock }
     if ko { return format(a, f"{d.month+1}월 {d.day}일 ({day_label(d.weekday,true)})    {clock}") }
-    let mon = str(month(d.month)[..3])
+    let name = month(d.month)
+    if name.len < 3 { return clock }
+    let mon = str(name[..3])
     format(a, f"{weekday(d.weekday)}, {mon} {d.day}    {clock}")
 }

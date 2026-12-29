@@ -16,7 +16,7 @@ fn frame(c: *client.Client, w: *g.Window) -> bool {
         let action = if state.panel == jwc.Power { jwc.EndSession } else { jwc.Show(jwc.Desktop) }
         if !jwc.request(out, action) { return false }
     }
-    for event in state.events.list[..state.events.count] {
+    for event in jwc.inputs(&state.events) {
         match event {
             jwc.Press(_, token, button, _, _, _) => {
                 if button == 0x111 && !jwc.request(out, jwc.Show(jwc.Custom)) { return false }

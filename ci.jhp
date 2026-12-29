@@ -1,7 +1,7 @@
 import std.ci { Context, arguments, build, capture, check, getenv, set_env, test, jihoop, run }
 import std.path { dir }
 import std.release { checked_packages }
-import std.string { to_c }
+import std.string { from_c, to_c }
 import std.testing { expect_equal }
 import "build.jhp" as targets
 import "project.jhp" { project }
@@ -36,7 +36,7 @@ pub fn display(ctx: *Context) {
 fn check_desktop(ctx: *Context, program: str) {
     expect_equal(capture(ctx, [program, "--version"]), format(ctx.mem, f"jwc {project().version}\n"))
     let bin = dir(ctx.mem, to_c(ctx.mem, program))
-    let root = str(dir(ctx.mem, bin))
+    let root = str(from_c(dir(ctx.mem, bin)))
     run(ctx, ["test", "-x", format(ctx.mem, f"{root}/bin/jwc-shell")])
     for asset in ["assets/IBMPlexSans-Regular.ttf", "assets/NanumGothic-Regular.ttf", "wallpapers/ridge.png"] {
         run(ctx, ["test", "-s", format(ctx.mem, f"{root}/{asset}")])

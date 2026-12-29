@@ -70,16 +70,21 @@ fn minimize(a: *App, id: i64) {
 // Only restore windows that Show desktop itself minimized.
 fn show_desktop(a: *App) {
     let m = &a.model
-    var ids = zeroed([way.MAX_WINDOWS]i64)
-    let count = desk.slots(m, m.current, true, true, ids[..])
+    var storage = zeroed(desk.Order)
+    let order = desk.ordered(m, m.current, true, true, &storage)
     var restore = false
-    for i in ids[..count] { if a.targets[i].tucked { restore = true } }
+    for slot in order {
+        let i = slot.index
+        if i >= 0 && i < a.targets.len && a.targets[i].tucked { restore = true; break }
+    }
     var previous = 0
     var depth = 0
     release_pointer(a)
     dismiss(a)
-    for i in ids[..count] {
-        let n = &m.windows[i]
+    for slot in order {
+        let i = slot.index
+        if i < 0 || i >= a.targets.len { continue }
+        let n = slot.window
         if restore {
             if a.targets[i].tucked {
                 if n.depth > depth { depth = n.depth; previous = n.id }
@@ -168,7 +173,7 @@ fn perform(a: *App, action: act.Request) {
             if !app.executable(&a.session, a.ctx, "jterm") { notify(a, "Could not start jterm") }
         }
         act.Configured(i) => {
-            if app.configured(&a.session, a.ctx, i, false) {
+            if i >= 0 && i < a.session.config.apps.len && app.configured(&a.session, a.ctx, i, false) {
                 let space = a.session.config.apps[i].space
                 if space > 0 { switch_to(a, space - 1) }
             } else { notify(a, "Could not start application") }
@@ -235,7 +240,7 @@ fn status(a: *App, arena: *mem.Arena) -> str {
     let shell = &a.shell
     let replacing = host.live(&a.replacement)
     let insets = a.model.insets
-    let device = json.encode_string(arena, str(g.device(&a.win)))
+    let device = json.encode_string(arena, str(from_c(g.device(&a.win))))
     let b = mem.buffer(arena)
     append(b, "{")
     append(b, format(arena, f"\"plugin_pid\":{a.plugin.child.pid},\"plugin_pending\":{boolean(a.plugin.waiting || a.plugin.dirty)},"))
@@ -253,13 +258,13 @@ fn status(a: *App, arena: *mem.Arena) -> str {
 
 fn list_windows(a: *App, arena: *mem.Arena) -> str {
     let b = mem.buffer(arena)
-    var order = zeroed([way.MAX_WINDOWS]i64)
-    let count = desk.slots(&a.model, -1, true, true, order[..])
-    for i in order[..count] {
-        let n = &a.model.windows[i]
+    var order = zeroed(desk.Order)
+    for slot in desk.ordered(&a.model, -1, true, true, &order) {
+        let n = slot.window
         let w = way.window(&a.server, n.id)
-        let title = json.encode_string(arena, str(w.title))
-        let app_id = json.encode_string(arena, str(w.app_id))
+        let info = metadata(w)
+        let title = json.encode_string(arena, info.title)
+        let app_id = json.encode_string(arena, info.app_id)
         let buffer = if w.dma { "dmabuf" } else { "shm" }
         let r = desk.area(&a.model, n)
         let active = desk.active(&a.model) == n.id
@@ -268,7 +273,8 @@ fn list_windows(a: *App, arena: *mem.Arena) -> str {
         append(b, format(arena, f"\"buffer\":\"{buffer}\",\"direct\":{boolean(w.plane != null)},\"copied_bytes\":{w.copied},"))
         append(b, format(arena, f"\"space\":{n.space+1},\"active\":{boolean(active)},\"hidden\":{boolean(n.hidden)},"))
         append(b, format(arena, f"\"pinned\":{boolean(n.pinned)},\"maximized\":{boolean(n.maximized)},\"fullscreen\":{boolean(n.fullscreen)},"))
-        if a.model.spaces[n.space].mode == desk.Scroll && desk.tiled(&a.model, n) {
+        let space = n.space
+        if space >= 0 && space < desk.SPACES && a.model.spaces[space].mode == desk.Scroll && desk.tiled(&a.model, n) {
             append(b, format(arena, f"\"column_width\":{n.column},"))
         }
         append(b, format(arena, f"\"frame\":[{r.x},{r.y},{r.width},{r.height}],\"size\":[{w.width},{w.height}]"))

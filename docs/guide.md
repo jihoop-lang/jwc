@@ -6,7 +6,7 @@ Run `./out/jwc --help` after building. The commands below assume a source checko
 
 ## Install or move the desktop
 
-After `jihoop fetch --locked`, use Jihoop 0.22.0 or later to prepare the complete desktop.
+After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complete desktop.
 
 - `jihoop install . --offline` installs the checkout and exposes the `jwc` command. The compositor finds `jwc-shell` beside its real executable, even when launched through a symlink.
 - `jihoop stage --offline --dest out/desktop` builds a portable directory. Choose a fresh destination. Start it with `./out/desktop/bin/jwc`. The shortcut `jihoop build desktop --offline` uses the same destination.

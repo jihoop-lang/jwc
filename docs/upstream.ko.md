@@ -2,7 +2,7 @@
 
 [English](upstream.md) · [사용 안내](guide.ko.md)
 
-JWC는 Jihoop 0.22.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway v1.0.0](https://github.com/jihoop-lang/jway/tree/v1.0.0)을 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요.
+JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](https://github.com/jihoop-lang/jway/tree/bd6e53c2f726c580d9a2ceeb4ac69e83dec5ba41)를 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요.
 
 ## 소켓 정리
 
@@ -14,7 +14,7 @@ JWC는 Jihoop 0.22.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway v1.0.
 
 ## 화면 밖의 열
 
-너비 8192픽셀인 출력에 너비 100%인 열 세 개를 열면 첫 창이 왼쪽으로 8192픽셀 넘게 이동합니다. jway v1.0.0에서는 `way.move(w, -8193, 0)`가 거짓을 반환해 서버에 이전 위치가 남습니다. [session.jhp](../src/session.jhp)는 화면 밖으로 완전히 나간 창의 서버 좌표를 출력 바로 바깥에 둡니다. 화면 합성, 입력 판정, 제어 소켓은 실제 위치를 그대로 사용합니다. `jway/server/mod.jhp`에서 창 위치에 버퍼 크기 제한과 별개로 장면의 좌표 범위를 허용하면 실제 위치를 바로 전달할 수 있습니다. `layout/columns`와 `desktop/pan`으로 확인하세요.
+너비 8192픽셀인 출력에 너비 100%인 열 세 개를 열면 첫 창이 왼쪽으로 8192픽셀 넘게 이동합니다. jway에서는 `way.move(w, -8193, 0)`가 거짓을 반환해 서버에 이전 위치가 남습니다. [session.jhp](../src/session.jhp)는 화면 밖으로 완전히 나간 창의 서버 좌표를 출력 바로 바깥에 둡니다. 화면 합성, 입력 판정, 제어 소켓은 실제 위치를 그대로 사용합니다. `jway/server/mod.jhp`에서 창 위치에 버퍼 크기 제한과 별개로 장면의 좌표 범위를 허용하면 실제 위치를 바로 전달할 수 있습니다. `layout/columns`와 `desktop/pan`으로 확인하세요.
 
 ## 제어 클라이언트
 
@@ -26,9 +26,9 @@ JWC는 Jihoop 0.22.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway v1.0.
 
 ## 오프스크린 레이어와 캡처
 
-Canvas v0.1.0의 오프스크린 창에서 `clear(w, 0)`을 호출하고 `read_pixels` 결과의 알파 값을 확인하면 불투명합니다. [셸 클라이언트](../src/protocol/client.jhp)는 화면을 지운 뒤 공개 필드 `frame.clear`에 투명한 색을 지정합니다. Canvas가 RGBA 값을 받는 초기화 함수를 제공하면 이 대입을 없앨 수 있습니다. 대비되는 배경을 깔아 투명도를 확인하고 `shell/panel`을 실행하세요.
+Canvas의 오프스크린 창에서 `clear(w, 0)`을 호출하고 `read_pixels` 결과의 알파 값을 확인하면 불투명합니다. [셸 클라이언트](../src/protocol/client.jhp)는 화면을 지운 뒤 공개 필드 `frame.clear`에 투명한 색을 지정합니다. Canvas가 RGBA 값을 받는 초기화 함수를 제공하면 이 대입을 없앨 수 있습니다. 대비되는 배경을 깔아 투명도를 확인하고 `shell/panel`을 실행하세요.
 
-GUI v1.1.0은 `gui/src/capture.jhp`에서 BMP 저장 기능을 제공합니다. Canvas와 jway만 사용하는 프로그램은 BGRA 픽셀을 읽을 수 있지만 이 저장 함수를 호출할 수 없습니다. [컴포지터](../src/capture.jhp)는 현재 위에서 아래로 픽셀 행을 임시 파일에 쓴 다음 이름을 변경합니다. 공통 저장 함수를 Canvas로 옮기고 GUI에서 다시 내보내면 같은 API를 사용할 수 있습니다. `clients/snapshot`과 단독 빌드 캡처를 확인하세요.
+GUI는 `gui/src/capture.jhp`에서 BMP 저장 기능을 제공합니다. Canvas와 jway만 사용하는 프로그램은 BGRA 픽셀을 읽을 수 있지만 이 저장 함수를 호출할 수 없습니다. [컴포지터](../src/capture.jhp)는 현재 위에서 아래로 픽셀 행을 임시 파일에 쓴 다음 이름을 변경합니다. 공통 저장 함수를 Canvas로 옮기고 GUI에서 다시 내보내면 같은 API를 사용할 수 있습니다. `clients/snapshot`과 단독 빌드 캡처를 확인하세요.
 
 ## 오프스크린 입력 필드의 클립보드
 
@@ -36,4 +36,4 @@ GUI v1.1.0은 `gui/src/capture.jhp`에서 BMP 저장 기능을 제공합니다. 
 
 ## 데스크톱 셸 설치
 
-Jihoop 0.22.0은 [project.jhp](../project.jhp)의 `companion` 선언을 지원합니다. `jihoop stage`와 `jihoop install`은 선택한 대상에 맞게 `jwc`와 `jwc-shell`을 같은 디렉터리에 빌드합니다. 개발용 빌드도 같은 선언을 읽습니다. [단독 빌드 매니페스트](../core/project.jhp)에는 셸 리소스를 추가하지 마세요.
+Jihoop 0.26.0은 [project.jhp](../project.jhp)의 `companion` 선언을 지원합니다. `jihoop stage`와 `jihoop install`은 선택한 대상에 맞게 `jwc`와 `jwc-shell`을 같은 디렉터리에 빌드합니다. 개발용 빌드도 같은 선언을 읽습니다. [단독 빌드 매니페스트](../core/project.jhp)에는 셸 리소스를 추가하지 마세요.

@@ -25,7 +25,9 @@ pub struct Config {
 fn fields(a: *mem.Arena, v: *json.Value, allowed: []str) -> str {
     if v.kind != json.OBJECT { return "expected an object" }
     for child in json.children(v) {
-        let name = str(child.key)
+        let key = child.key
+        if key == null { return "expected an object key" }
+        let name = str(key)
         var known = false
         for key in allowed { if key == name { known = true; break } }
         if !known { return format(a, f"unknown key '{name}'") }
@@ -106,10 +108,10 @@ fn application(a: *mem.Arena, e: *Entry, v: *json.Value) -> str {
     }
     let args = json.field(v, "argv")
     if args == null || args.kind != json.ARRAY || args.first == null { return "expected a nonempty argv array" }
-    let words = mem.alloc_array(str, a, 64)
+    let words = mem.alloc_slice(str, a, 64)
     var count = 0
     for arg in json.children(args) {
-        if count == 64 { return "argv accepts up to 64 words" }
+        if count < 0 || count >= words.len { return "argv accepts up to 64 words" }
         let word = json.text(arg)
         if word == null { return "argv must contain strings without NUL" }
         if count == 0 && arg.size == 0 { return "the program name cannot be empty" }
@@ -117,7 +119,7 @@ fn application(a: *mem.Arena, e: *Entry, v: *json.Value) -> str {
         words[count] = str(word)
         count += 1
     }
-    e.argv = slice_from(words, count)
+    e.argv = words[..count]
     ""
 }
 
@@ -141,24 +143,31 @@ pub fn parse(a: *mem.Arena, config: *Config, raw: str) -> str {
     let spaces = json.field(root, "workspaces")
     if spaces != null && spaces.kind != json.ARRAY { return "workspaces must be an array" }
     for i, v in json.children(spaces) {
-        if i == next.spaces.len { return "at most four workspaces are supported" }
+        if i < 0 || i >= next.spaces.len { return "at most four workspaces are supported" }
         let why = workspace(a, &next.spaces[i], v)
         if why.len != 0 { return format(a, f"workspace {i+1}: {why}") }
     }
     let apps = json.field(root, "apps")
     if apps != null && apps.kind != json.ARRAY { return "apps must be an array" }
+    let reason = applications(a, &next, apps)
+    if reason.len != 0 { return reason }
+    *config = next
+    ""
+}
+
+fn applications(a: *mem.Arena, next: *Config, apps: *json.Value) -> str {
     for i, v in json.children(apps) {
-        if i == next.apps.len { return "at most 16 launcher entries are supported" }
+        if i < 0 || i >= next.apps.len { return "at most 16 launcher entries are supported" }
         let why = application(a, &next.apps[i], v)
         if why.len != 0 { return format(a, f"app {i+1}: {why}") }
         let key = keys.code(next.apps[i].key)
         if key > 0 {
+            if key >= next.shortcuts.len { return format(a, f"app {i+1}: unsupported shortcut") }
             if next.shortcuts[key] != 0 { return format(a, f"app {i+1}: duplicate shortcut") }
             next.shortcuts[key] = i + 1
         }
         next.count += 1
     }
-    *config = next
     ""
 }
 
@@ -172,7 +181,7 @@ pub fn read(a: *mem.Arena, config: *Config, path: str) -> str {
 // Only a bounded data document crosses back into the compositor.
 pub fn load(ctx: *task.Context, config: *Config, path: str) -> str {
     if !text.ends_with(path, ".jhp") { return read(ctx.mem, config, path) }
-    let source = if path[0] == '-' { format(ctx.mem, f"./{path}") } else { path }
+    let source = if text.starts_with(path, "-") { format(ctx.mem, f"./{path}") } else { path }
     var cmd = task.command(ctx, [ctx.compiler, "run", "--offline", "-O3", source])
     cmd.group = true
     cmd.timeout_ms = 15000

@@ -18,7 +18,9 @@ fn backdrop(a: *App, v: *proto.View) -> bool {
     for i in 0..desk.SPACES {
         let box = v.cards[i]
         if box.x >= w.width || box.x + box.width <= 0 { continue }
-        let image = a.gallery.items[m.spaces[i].wallpaper]
+        let index = m.spaces[i].wallpaper
+        if index < 0 || index >= a.gallery.items.len { return false }
+        let image = a.gallery.items[index]
         if !art.picture(w, image, box, if overview { 2 } else { 0 }) { return false }
         if overview && !card_label(a, i, box) { return false }
     }
@@ -52,6 +54,7 @@ fn capture(a: *App, layer: *proto.Layer, crop: g.Rect) -> bool {
 struct Strip { layer: proto.Layer, crop: g.Rect }
 fn flush(a: *App, strips: *[way.MAX_WINDOWS]Strip, count: i64) -> bool {
     if count == 0 { return true }
+    if count < 0 || count > way.MAX_WINDOWS { return false }
     for i in 0..count {
         if !g.damage(&a.win, (*strips)[i].crop) { return false }
     }
@@ -71,8 +74,8 @@ fn decorations(a: *App) -> bool {
     var x = 0
     var y = 0
     var row = 0
-    for i in 0..v.count {
-        var it = v.items[i]
+    for item in proto.items(v) {
+        var it = item
         if it.full || it.content.y == it.frame.y { continue }
         let origin = it.frame
         let bar = it.content.y - origin.y
@@ -98,6 +101,7 @@ fn decorations(a: *App) -> bool {
         l.owner = it.id
         l.margin = d
         if origin.height > height { l.stretch = d + bar + 48 }
+        if count < 0 || count >= strips.len { return false }
         strips[count] = Strip { layer: l, crop }
         count += 1
         x += sw

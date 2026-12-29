@@ -5,12 +5,13 @@ import std.task as task
 import std.arena as mem
 
 fn run(ctx: *task.Context, w: *g.Window) -> i64 {
-    if ctx.args.len != 2 { return 2 }
+    let args = ctx.args
+    if args.len != 2 { return 2 }
     let env = task.environment(ctx)
     if !g.open(w, "Selection", 480, 184, env) { return 3 }
     let face = g.interface_font(w, env, false)
     let field = ui.field(ctx.mem, 1024)
-    let color = if ctx.args[0] == "first" { 0x212326 } else { 0x395061 }
+    let color = if args[0] == "first" { 0x212326 } else { 0x395061 }
     g.enable_keyboard(w)
     g.enable_text_input(w, g.PlainText)
     while true {
@@ -23,7 +24,7 @@ fn run(ctx: *task.Context, w: *g.Window) -> i64 {
             g.Failed => { return 5 }
             g.Key(_) => { continue }
             g.Stroke(code, _) => {
-                if code == 13 { task.write(ctx, ctx.args[1], ui.value(field)); return 0 }
+                if code == 13 { task.write(ctx, args[1], ui.value(field)); return 0 }
             }
             _ => {}
         }

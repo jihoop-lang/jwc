@@ -9,5 +9,6 @@ pub fn sibling(a: *mem.Arena, name: *u8) -> str {
     let n = os_readlink("/proc/self/exe", exe, 4096)
     if n <= 0 || n >= 4096 { return "" }
     exe[n] = 0
-    str(path.join(a, path.dir(a, exe), name))
+    let result = path.join(a, path.dir(a, exe), name)
+    if result == null { "" } else { str(result) }
 }

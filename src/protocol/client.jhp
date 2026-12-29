@@ -66,10 +66,11 @@ pub fn layer(key: i64, level: p.Level, anchor: p.Anchor, box: g.Rect) -> p.Layer
 // key must occur in the immediately preceding commit on this connection.
 pub fn keep(c: *Client, l: p.Layer) -> bool {
     let f = &c.frame
-    if c.size == 0 || f.count == f.layers.len { return false }
-    f.layers[f.count] = l
-    f.layers[f.count].fresh = false
-    f.count += 1
+    let n = f.count
+    if c.size == 0 || n < 0 || n >= f.layers.len { return false }
+    f.layers[n] = l
+    f.layers[n].fresh = false
+    f.count = n + 1
     true
 }
 
@@ -77,7 +78,8 @@ pub fn keep(c: *Client, l: p.Layer) -> bool {
 // A crop only transfers the requested rows, including on scaled outputs.
 pub fn attach(c: *Client, l: *p.Layer, w: *g.Window, crop: g.Rect) -> bool {
     let f = &c.frame
-    if c.size == 0 || f.count == f.layers.len || !g.bounded(crop) ||
+    let n = f.count
+    if c.size == 0 || n < 0 || n >= f.layers.len || !g.bounded(crop) ||
         crop.x < 0 || crop.y < 0 || crop.x + crop.width > w.width || crop.y + crop.height > w.height { return false }
     let src = g.physical(crop, w.scale)
     if src.width < 1 || src.height < 1 { return false }
@@ -99,8 +101,8 @@ pub fn attach(c: *Client, l: *p.Layer, w: *g.Window, crop: g.Rect) -> bool {
     l.height = src.height
     l.fresh = true
     c.bytes += bytes
-    f.layers[f.count] = *l
-    f.count += 1
+    f.layers[n] = *l
+    f.count = n + 1
     true
 }
 

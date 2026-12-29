@@ -38,6 +38,9 @@ pub fn program(s: *Session, pid: i64) -> *Program {
 }
 
 fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64) -> bool {
+    let dir = s.dir
+    let display = s.path
+    if dir == null || display == null || args.len == 0 { return false }
     var slot = 0
     while slot < s.clients.len && s.clients[slot].child.pid != 0 { slot += 1 }
     if slot == s.clients.len { put(2, "jwc: no free client slots\n"); return false }
@@ -48,7 +51,7 @@ fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64
     var cmd = task.command(&child, args)
     cmd.clear_signal_mask = true
     cmd.group = true
-    cmd.env = environment(child.mem, cmd.env, str(s.dir), str(s.path))
+    cmd.env = environment(child.mem, cmd.env, str(dir), str(display))
     let p = &s.clients[slot]
     p.primary = initial && s.options.command.len > 0
     p.space = space
@@ -66,7 +69,7 @@ fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64
 }
 
 pub fn configured(s: *Session, ctx: *task.Context, index: i64, initial: bool) -> bool {
-    if index < 0 || index >= s.config.count { return false }
+    if index < 0 || index >= s.config.count || index >= s.config.apps.len { return false }
     let entry = &s.config.apps[index]
     start(s, ctx, entry.argv, initial, entry.space)
 }
@@ -74,7 +77,9 @@ pub fn configured(s: *Session, ctx: *task.Context, index: i64, initial: bool) ->
 pub fn startup(s: *Session, ctx: *task.Context) -> bool {
     if s.options.command.len > 0 { return start(s, ctx, s.options.command, true, 0) }
     if !s.options.empty {
-        for i in 0..s.config.count {
+        let count = s.config.count
+        if count < 0 || count > s.config.apps.len { return false }
+        for i in 0..count {
             if s.config.apps[i].autostart && !configured(s, ctx, i, true) { return false }
         }
     }

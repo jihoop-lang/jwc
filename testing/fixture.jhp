@@ -4,15 +4,17 @@ import std.input { parse_int }
 import std.result { Ok, Err }
 
 fn dimension(arg: *u8) -> i64 {
+    if arg == null { return 0 }
     match parse_int(str(arg)) { Ok(n) => n, Err(_) => 0 }
 }
 
 fn main(argc: i64, argv: **u8) -> i64 {
     let name = if argc > 1 { argv[1] } else { "External client" }
     var w = zeroed(g.Window)
+    defer g.close(&w)
     let width = if argc >= 3 { dimension(argv[2]) } else { 540 }
     let height = if argc >= 4 { dimension(argv[3]) } else { 320 }
-    if width <= 0 || height <= 0 { return 2 }
+    if name == null || width <= 0 || height <= 0 { return 2 }
     if !g.open(&w, name, width, height, argv + argc + 1) { return 3 }
     g.enable_keyboard(&w)
     let base = if str(name) == "Beta" { 0xdfb573 } else { 0x212326 }
@@ -28,6 +30,5 @@ fn main(argc: i64, argv: **u8) -> i64 {
             _ => {}
         }
     }
-    g.close(&w)
     0
 }

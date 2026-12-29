@@ -29,7 +29,8 @@ fn cancel(a: *App) {
 }
 
 fn item(v: *View, id: i64) -> *Item {
-    for i in 0..v.count { if v.items[i].id == id { return &v.items[i] } }
+    let items = act.items(v)
+    for i in 0..items.len { if items[i].id == id { return &items[i] } }
     null
 }
 
@@ -52,8 +53,9 @@ fn border(r: g.Rect, x: i64, y: i64) -> i64 {
 fn pick(a: *App, x: i64, y: i64) -> Pick {
     var result = zeroed(Pick)
     let hit = scene.pick(&a.previous, x, y)
-    for j in 0..a.shown.count {
-        let it = &a.shown.items[a.shown.count - 1 - j]
+    let items = act.items(&a.shown)
+    for j in 0..items.len {
+        let it = &items[items.len - 1 - j]
         let n = desk.find(&a.model, it.id)
         if n == null { continue }
         let r = it.frame
@@ -125,7 +127,8 @@ fn begin_drag(a: *App, kind: Drag, id: i64, edge: i64, button: i64) {
     if n == null || it == null || a.drag.kind != Idle { return }
     var r = it.frame
     if kind == Move && (n.snap != desk.Free || n.maximized) {
-        let dx = (a.seat.x - r.x) * n.loose.width / max(1, r.width)
+        let width = if r.width > 0 { r.width } else { 1 }
+        let dx = (a.seat.x - r.x) * n.loose.width / width
         r = g.rect(a.seat.x - dx, a.seat.y - a.model.insets.title / 2, n.loose.width, n.loose.height)
     }
     gesture(a, kind, r, button)
@@ -158,13 +161,14 @@ fn update_drag(a: *App) {
         d.ratio = desk.ratio_at(m, d.origin.x + d.origin.width / 2 + dx)
     } else if d.kind == Transfer {
         d.dest = desk.at_card(m, x, y)
-        let w = min(208, d.origin.width)
-        let h = max(26, d.origin.height * w / max(1, d.origin.width))
+        let width = d.origin.width
+        if width <= 0 { return }
+        let w = min(208, width)
+        let h = max(26, d.origin.height * w / width)
         d.box = g.rect(x - w / 2, y - h / 2, w, h)
     } else if d.kind == Swap {
         d.other = 0
-        for i in 0..a.shown.count {
-            let it = &a.shown.items[i]
+        for it in act.items(&a.shown) {
             if it.id != d.id && g.contains(it.frame, x, y) && g.contains(it.clip, x, y) {
                 let peer = desk.find(m, it.id)
                 d.other = if peer != null && desk.tiled(m, peer) { it.id } else { 0 }
@@ -249,6 +253,7 @@ fn navigate(a: *App, step: i64, move: bool) {
 }
 
 fn shortcut(a: *App, code: i64) {
+    if code < 0 || code >= a.session.config.shortcuts.len { return }
     let entry = a.session.config.shortcuts[code]
     if entry > 0 && !shifted(a) {
         panel(a, cli.Desktop)

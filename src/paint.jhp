@@ -30,7 +30,7 @@ pub fn load(p: *Paint, w: *g.Window, env: **u8) -> bool {
 }
 
 pub fn release(p: *Paint) {
-    for i in 0..p.count { g.release(&p.labels[i]) }
+    for i in 0..p.labels.len { g.release(&p.labels[i]) }
     if p.temp != null { mem.release(p.temp) }
     *p = zeroed(Paint)
 }
@@ -41,17 +41,22 @@ pub fn begin(p: *Paint, color: i64) -> bool {
 }
 
 fn label(p: *Paint, value: str, size: i64, face: *g.Face) -> *g.Label {
-    for i in 0..p.count {
+    let count = p.count
+    if count < 0 || count > p.labels.len { return null }
+    for i in 0..count {
         let item = &p.labels[i]
-        if item.face == face && item.size == size && str(item.source) == value {
+        let source = item.source
+        if item.face == face && item.size == size && source != null && str(source) == value {
             if g.measure(p.w, item) { return item }
             return null
         }
     }
-    let item = &p.labels[p.next]
+    let index = p.next
+    if index < 0 || index >= p.labels.len { return null }
+    let item = &p.labels[index]
     if !g.prepare(p.w, item, face, size, to_c(p.temp, value)) { return null }
     if p.count < p.labels.len { p.count += 1 }
-    p.next = (p.next + 1) % p.labels.len
+    p.next = (index + 1) % p.labels.len
     item
 }
 

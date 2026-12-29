@@ -6,7 +6,7 @@
 
 ## 데스크톱 설치와 이동
 
-Jihoop 0.22.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 다음 방법으로 데스크톱을 준비할 수 있습니다.
+Jihoop 0.26.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 다음 방법으로 데스크톱을 준비할 수 있습니다.
 
 - `jihoop install . --offline`은 현재 저장소에서 데스크톱을 설치하고 `jwc` 명령을 등록합니다. 심볼릭 링크로 실행해도 컴포지터는 실제 실행 파일 옆에서 `jwc-shell`을 찾습니다.
 - `jihoop stage --offline --dest out/desktop`은 통째로 옮길 수 있는 디렉터리를 만듭니다. 새 경로를 지정하세요. `./out/desktop/bin/jwc`로 실행할 수 있습니다. `jihoop build desktop --offline`도 같은 경로에 빌드합니다.

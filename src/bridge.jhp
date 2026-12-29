@@ -24,52 +24,62 @@ fn clear_events(a: *App) {
 // belong to the queue, but clicks on the old overview no longer apply.
 fn keep_typing(a: *App) {
     let q = &a.events
-    let count = q.count
-    q.count = 0
-    for i in 0..count {
-        match q.list[i] {
+    let inputs = act.inputs(q)
+    var kept = 0
+    for event in inputs {
+        match event {
             act.Stroke(_, _) => {}
             act.Preedit(_, _, _) => {}
             act.Commit(_) => {}
             _ => { continue }
         }
-        q.list[q.count] = q.list[i]
-        q.count += 1
+        if kept >= q.list.len { break }
+        q.list[kept] = event
+        kept += 1
     }
-    if q.count == 0 { clear_events(a) }
+    q.count = kept
+    if kept == 0 { clear_events(a) }
 }
 
 fn copy_input(a: *App, data: *u8, size: i64) -> str {
     if data == null || size < 1 || size > 262144 || a.queued + size > 524288 { return "" }
     a.queued += size
-    str(mem.substring(a.queue, data, size))
+    str(from_c(mem.substring(a.queue, data, size)))
 }
 
 fn enqueue(a: *App, e: act.Input) {
     if !host.live(&a.shell) { return }
     let queue = &a.events
-    if queue.count > 0 {
+    var count = queue.count
+    if count > 0 && count <= queue.list.len {
         match e {
             act.Motion(_, _) => {
-                match queue.list[queue.count - 1] {
-                    act.Motion(_, _) => { queue.count -= 1 }
+                match queue.list[count - 1] {
+                    act.Motion(_, _) => { count -= 1 }
                     _ => {}
                 }
             }
             _ => {}
         }
     }
-    if queue.count == queue.list.len {
+    if count < 0 || count >= queue.list.len {
         // A stalled peer cannot grow the input queue or keep focus forever.
         detach_shell(a)
         return
     }
-    queue.list[queue.count] = e
-    queue.count += 1
+    queue.list[count] = e
+    queue.count = count + 1
     a.shell.dirty = true
 }
 
-fn describe(a: *App, s: *act.State) {
+fn metadata(w: *way.Window) -> act.Window {
+    let title = w.title
+    let app_id = w.app_id
+    act.Window { title: if title == null { "" } else { str(title) },
+        app_id: if app_id == null { "" } else { str(app_id) } }
+}
+
+fn describe(a: *App, s: *act.State) -> bool {
     s.epoch = a.epoch
     s.panel = a.panel
     s.menu = a.menu
@@ -101,25 +111,27 @@ fn describe(a: *App, s: *act.State) {
         if w != null {
             a.targets[i].source_w = w.width
             a.targets[i].source_h = w.height
-            s.titles[i] = act.Window { title: str(w.title), app_id: str(w.app_id) }
+            s.titles[i] = metadata(w)
         }
     }
     let config = &a.session.config
     for i in 0..desk.SPACES { s.names[i] = config.spaces[i].name }
-    s.count = config.count
-    for i in 0..s.count {
+    let count = config.count
+    if count < 0 || count > config.apps.len || count > s.apps.len { return false }
+    s.count = count
+    for i in 0..count {
         let e = &config.apps[i]
         s.apps[i] = act.Program { name: e.name, keywords: e.keywords, space: e.space }
     }
     s.events = a.events
+    true
 }
 
 fn publish(a: *App) -> bool {
     let h = &a.shell
     if !host.live(h) || !h.dirty || h.waiting || h.ready { return true }
     var s = zeroed(act.State)
-    describe(a, &s)
-    let ok = host.configure(h, &s)
+    let ok = describe(a, &s) && host.configure(h, &s)
     clear_events(a)
     ok
 }
@@ -146,7 +158,7 @@ fn restart_shell(a: *App) -> bool {
     let next = &a.replacement
     if host.live(next) || !host.open(next, a.ctx, &a.session, false) { return false }
     var state = zeroed(act.State)
-    describe(a, &state)
+    if !describe(a, &state) { host.close(next, &a.win); return false }
     state.epoch += 1
     state.panel = cli.Desktop
     state.menu = zeroed(Menu)
@@ -207,7 +219,7 @@ fn service_shell(a: *App, now: i64) -> bool {
         // Ignore late actions for a panel replaced by a shortcut or a
         // window that has gone away. Only the host owns window policy.
         if h.epoch == a.epoch {
-            for i in 0..f.actions { perform(a, f.requests[i]) }
+            for request in act.requests(f) { perform(a, request) }
             if a.dismiss_after_input && a.events.count == 0 { panel(a, cli.Desktop) }
         }
         f.actions = 0

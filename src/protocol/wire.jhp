@@ -30,6 +30,14 @@ fn range(c: *Codec, value: i64, lo: i64, hi: i64) -> i64 {
 
 fn flag(c: *Codec, value: bool) -> bool { range(c, value as i64, 0, 1) == 1 }
 
+// Keep the transmitted count and the storage it describes together.
+fn sequence(comptime T: type, c: *Codec, count: *i64, values: [var]T) -> [var]T {
+    let n = number(c, *count)
+    if n < 0 || n > values.len { c.bad = true; return values[..0] }
+    *count = n
+    values[..n]
+}
+
 fn string(c: *Codec, value: str, limit: i64) -> str {
     let len = range(c, value.len, 0, limit)
     let size = (len + 7) & -8
@@ -37,10 +45,11 @@ fn string(c: *Codec, value: str, limit: i64) -> str {
     let start = c.data + c.pos
     c.pos += size
     if c.writing {
-        for i in 0..len { start[i] = value[i] }
+        for i, byte in value { start[i] = byte }
         for i in len..size { start[i] = 0 }
         return value
     }
+    if start == null || len < 0 { c.bad = true; return "" }
     for i in 0..len { if start[i] == 0 { c.bad = true; return "" } }
     str(slice_from(start, len))
 }
@@ -50,7 +59,9 @@ fn choice(comptime T: type, c: *Codec, value: T, values: []T) -> T {
     if c.writing {
         while tag < values.len && values[tag] != value { tag += 1 }
     }
-    values[range(c, tag, 0, values.len - 1)]
+    let index = number(c, tag)
+    if index < 0 || index >= values.len { c.bad = true; return value }
+    values[index]
 }
 
 fn panel(c: *Codec, v: p.Panel) -> p.Panel {
@@ -143,7 +154,9 @@ fn state(c: *Codec, s: *p.State) {
         n.id = number(c, n.id)
         if n.id == 0 { continue }
         m.count += 1
-        n.space = range(c, n.space, 0, desk.SPACES - 1)
+        let space = number(c, n.space)
+        if space < 0 || space >= m.spaces.len { c.bad = true; return }
+        n.space = space
         n.order = number(c, n.order)
         n.depth = number(c, n.depth)
         n.hidden = flag(c, n.hidden)
@@ -153,17 +166,17 @@ fn state(c: *Codec, s: *p.State) {
         n.fullscreen = flag(c, n.fullscreen)
         n.snap = snap(c, n.snap)
         rectangle(c, &n.loose)
-        if m.spaces[n.space].mode == desk.Scroll {
+        if m.spaces[space].mode == desk.Scroll {
             n.column = range(c, n.column, 25, 100)
-        } else if !c.writing { n.column = m.spaces[n.space].column }
+        } else if !c.writing { n.column = m.spaces[space].column }
         let w = &s.titles[i]
         range(c, 0, 0, 0) // Reserved in the v1 title record.
         w.title = string(c, w.title, 4096)
         w.app_id = string(c, w.app_id, 4096)
     }
-    s.view.count = range(c, s.view.count, 0, s.view.items.len)
-    for i in 0..s.view.count {
-        let it = &s.view.items[i]
+    let items = sequence(p.Item, c, &s.view.count, s.view.items[..])
+    for i in 0..items.len {
+        let it = &items[i]
         it.id = number(c, it.id)
         if desk.find(m, it.id) == null { c.bad = true; return }
         rectangle(c, &it.frame)
@@ -174,9 +187,9 @@ fn state(c: *Codec, s: *p.State) {
         it.preview = flag(c, it.preview)
     }
     rectangle(c, &s.view.divider)
-    s.count = range(c, s.count, 0, s.apps.len)
-    for i in 0..s.count {
-        let entry = &s.apps[i]
+    let apps = sequence(p.Program, c, &s.count, s.apps[..])
+    for i in 0..apps.len {
+        let entry = &apps[i]
         entry.name = string(c, entry.name, 96)
         entry.keywords = string(c, entry.keywords, 256)
         entry.space = range(c, entry.space, 0, desk.SPACES)
@@ -196,8 +209,8 @@ fn state(c: *Codec, s: *p.State) {
     s.motion = flag(c, s.motion)
     s.closing = flag(c, s.closing)
     s.toast = string(c, s.toast, 1024)
-    s.events.count = range(c, s.events.count, 0, s.events.list.len)
-    for i in 0..s.events.count { input(c, &s.events.list[i]) }
+    let events = sequence(p.Input, c, &s.events.count, s.events.list[..])
+    for i in 0..events.len { input(c, &events[i]) }
 }
 
 fn action(c: *Codec, r: *p.Request) {
@@ -264,9 +277,9 @@ fn frame(c: *Codec, f: *p.Frame) {
     f.radius = number(c, f.radius)
     f.preview_radius = number(c, f.preview_radius)
     f.delay = number(c, f.delay)
-    f.count = range(c, f.count, 0, f.layers.len)
-    for i in 0..f.count {
-        let l = &f.layers[i]
+    let layers = sequence(p.Layer, c, &f.count, f.layers[..])
+    for i in 0..layers.len {
+        let l = &layers[i]
         l.key = number(c, l.key)
         l.level = choice(p.Level, c, l.level, [p.Background, p.Below, p.Decoration, p.DropTarget, p.Above, p.Overlay])
         l.anchor = choice(p.Anchor, c, l.anchor, [p.TopLeft, p.TopRight, p.BottomLeft, p.BottomRight, p.Center])
@@ -278,16 +291,16 @@ fn frame(c: *Codec, f: *p.Frame) {
         l.height = number(c, l.height)
         l.fresh = flag(c, l.fresh)
     }
-    f.areas.count = range(c, f.areas.count, 0, f.areas.list.len)
-    for i in 0..f.areas.count {
-        let a = &f.areas.list[i]
+    let areas = sequence(p.Area, c, &f.areas.count, f.areas.list[..])
+    for i in 0..areas.len {
+        let a = &areas[i]
         rectangle(c, &a.box)
         a.owner = number(c, a.owner)
         a.token = number(c, a.token)
         a.capture = flag(c, a.capture)
     }
-    f.actions = range(c, f.actions, 0, f.requests.len)
-    for i in 0..f.actions { action(c, &f.requests[i]) }
+    let requests = sequence(p.Request, c, &f.actions, f.requests[..])
+    for i in 0..requests.len { action(c, &requests[i]) }
 }
 
 fn packet(comptime T: type, data: *u8, size: i64, v: *T, writing: bool, tag: i64,

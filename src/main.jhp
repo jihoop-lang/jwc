@@ -8,7 +8,7 @@ import jway.output.vulkan as gpu
 import std.arena as mem
 import std.io { print, put, println }
 import std.json
-import std.string { to_c, append, view }
+import std.string { from_c, to_c, append, view }
 import std.task as task
 import std.time
 import "../core/project.jhp" { project }

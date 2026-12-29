@@ -8,6 +8,7 @@ fn screen(a: *App) -> g.Rect { g.rect(0, 0, a.win.width, a.win.height) }
 // Render an interactive preview using the previous client buffers. Only
 // the committed ratio reaches configure() when the button is released.
 fn view_ratio(a: *App, space: i64) -> i64 {
+    if space < 0 || space >= desk.SPACES { return 0 }
     if a.drag.kind == Divide && space == a.model.current { a.drag.ratio }
     else { a.model.spaces[space].ratio }
 }
@@ -19,6 +20,7 @@ fn card_at(a: *App, i: i64) -> g.Rect {
 }
 
 fn preview(m: *desk.Model, n: *desk.Window, card: g.Rect, src: g.Rect) -> g.Rect {
+    if src.width <= 0 || src.height <= 0 { return zeroed(g.Rect) }
     var pos = 0
     for i in 0..way.MAX_WINDOWS {
         let v = &m.windows[i]
@@ -35,15 +37,16 @@ fn preview(m: *desk.Model, n: *desk.Window, card: g.Rect, src: g.Rect) -> g.Rect
     g.rect(box.x + (box.width - width) / 2, box.y + (available - height) / 2, width, height + bar)
 }
 
-fn arrange_item(a: *App, v: *View, index: i64, q: i64, dragging: bool) {
+fn arrange_item(a: *App, v: *View, n: *desk.Window, q: i64, dragging: bool) {
     let m = &a.model
-    let n = &m.windows[index]
+    let space = n.space
+    if space < 0 || space >= desk.SPACES { return }
     let overview = a.panel == cli.Overview
-    let card = v.cards[n.space]
+    let card = v.cards[space]
     if !dragging && (card.x >= m.width || card.x + card.width <= 0 || (!overview && n.hidden)) { return }
     let old = item(&a.from, n.id)
     let full = n.fullscreen && !overview
-    let column = !overview && m.spaces[n.space].mode == desk.Scroll && desk.tiled(m, n)
+    let column = !overview && m.spaces[space].mode == desk.Scroll && desk.tiled(m, n)
     let w = way.window(&a.server, n.id)
     var r = desk.area_at(m, n, view_ratio(a, n.space))
     if overview {
@@ -77,8 +80,10 @@ fn arrange_item(a: *App, v: *View, index: i64, q: i64, dragging: bool) {
         clip.width = max(0, card.width - m.insets.left - m.insets.right)
     }
     let radius = if full { 0 } else if overview { a.shell.frame.preview_radius } else { a.shell.frame.radius }
-    v.items[v.count] = Item { id: n.id, frame: r, content, clip, radius, full, preview: overview }
-    v.count += 1
+    let count = v.count
+    if count < 0 || count >= v.items.len { return }
+    v.items[count] = Item { id: n.id, frame: r, content, clip, radius, full, preview: overview }
+    v.count = count + 1
 }
 
 fn arrange_view(a: *App, v: *View, q: i64) {
@@ -90,14 +95,14 @@ fn arrange_view(a: *App, v: *View, q: i64) {
         let to = card_at(a, i)
         v.cards[i] = if q == 1000 { to } else { desk.mix(a.from.cards[i], to, q) }
     }
-    var order = zeroed([way.MAX_WINDOWS]i64)
-    let count = desk.slots(m, -1, true, true, order[..])
-    var top = -1
-    for i in order[..count] {
-        if a.drag.started && m.windows[i].id == a.drag.id { top = i }
-        else { arrange_item(a, v, i, q, false) }
+    var order = zeroed(desk.Order)
+    var top: *desk.Window = null
+    for slot in desk.ordered(m, -1, true, true, &order) {
+        let n = slot.window
+        if a.drag.started && n.id == a.drag.id { top = n }
+        else { arrange_item(a, v, n, q, false) }
     }
-    if top >= 0 { arrange_item(a, v, top, q, true) }
+    if top != null { arrange_item(a, v, top, q, true) }
 }
 
 // Geometry is sampled in the compositor so a slow or replaced shell
@@ -112,8 +117,7 @@ fn build_frame(a: *App, v: *View, f: *scene.Frame, now: i64) -> bool {
     }
     arrange_view(a, v, q)
     if !scene.begin_output(f, &a.server, 1) { return false }
-    for i in 0..v.count {
-        let it = &v.items[i]
+    for it in act.items(v) {
         // Retain offscreen geometry for continuous animation, but don't
         // import invisible buffers. A pressed occurrence keeps its grab.
         if a.seat.grab.root != it.id && g.intersect(it.frame, it.clip).width == 0 { continue }
@@ -129,19 +133,22 @@ fn windows(a: *App, v: *View, f: *scene.Frame) -> bool {
     let w = &a.win
     var ids = zeroed([scene.MAX_LAYERS]i64)
     var images = zeroed([scene.MAX_LAYERS]g.Image)
-    for i in 0..f.count { ids[i] = f.layers[i].id }
-    if !vk.images(&a.server, w, &a.cache, ids[..f.count], images[..f.count]) { return false }
+    let stack = scene.layers(f)
+    if stack.len > ids.len { return false }
+    for i in 0..stack.len { ids[i] = stack[i].id }
+    if !vk.images(&a.server, w, &a.cache, ids[..stack.len], images[..stack.len]) { return false }
     var cursor = 0
-    for i in 0..v.count {
-        let it = &v.items[i]
-        if i + 1 == v.count && a.drag.started && !host.draw(&a.shell, w, act.DropTarget) { return false }
-        if cursor == f.count || f.layers[cursor].root != it.id { continue }
+    let items = act.items(v)
+    for i in 0..items.len {
+        let it = &items[i]
+        if i + 1 == items.len && a.drag.started && !host.draw(&a.shell, w, act.DropTarget) { return false }
+        if cursor >= stack.len || stack[cursor].root != it.id { continue }
         if !g.clip(w, it.clip) { return false }
         if !it.full && !host.decorate(&a.shell, w, it) { return false }
-        while cursor < f.count && f.layers[cursor].root == it.id {
+        while cursor < stack.len && stack[cursor].root == it.id {
             let j = cursor
             cursor += 1
-            let layer = &f.layers[j]
+            let layer = &stack[j]
             if layer.clip.width == 0 || layer.clip.height == 0 { continue }
             if !g.clip(w, rect(layer.clip)) { return false }
             if layer.radius > 0 && !g.round_clip(w, rect(layer.bounds), layer.radius) { return false }
@@ -151,7 +158,7 @@ fn windows(a: *App, v: *View, f: *scene.Frame) -> bool {
         }
         if !g.unclip(w) { return false }
     }
-    cursor == f.count
+    cursor == stack.len
 }
 
 fn render(a: *App, now: i64) -> bool {
@@ -164,8 +171,7 @@ fn render(a: *App, now: i64) -> bool {
     // A client can change the aspect of a preview without changing its
     // layout slot. Its title, outline and shadow are outside scene damage.
     if !a.full && a.panel == cli.Overview {
-        for i in 0..v.count {
-            let it = &v.items[i]
+        for it in act.items(&v) {
             let old = item(&a.shown, it.id)
             if old == null { a.full = true; break }
             let r = it.frame
@@ -190,8 +196,8 @@ fn render(a: *App, now: i64) -> bool {
         if !a.full {
             let pad = if w.scale == 120 { 0 } else { 1 }
             if dirty.count == 0 && !g.damage(w, g.rect(0, 0, 0, 0)) { return false }
-            for i in 0..dirty.count {
-                if !g.damage(w, expand(rect(dirty.boxes[i]), pad)) { return false }
+            for box in scene.rectangles(&dirty) {
+                if !g.damage(w, expand(rect(box), pad)) { return false }
             }
         }
         let active = desk.find(&a.model, desk.active(&a.model))

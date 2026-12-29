@@ -11,7 +11,7 @@ import std.arena as mem
 import std.process as proc
 import std.socket_stream as stream
 import std.task as task
-import std.text { ends_with }
+import std.text { ends_with, starts_with }
 import std.time { millis }
 import libjihoop.linux as os
 import libjihoop.socket
@@ -28,7 +28,7 @@ pub struct Host {
     private width: i64, private height: i64, private deadline: i64
     private pool: i64, private textures: [p.MAX_LAYERS]Texture
     private names: [5][96]u8, private lengths: [5]i64
-    private order: [p.MAX_LAYERS]i64, private scratch: *u8, private bytes: i64
+    private images: [p.MAX_LAYERS]g.Image, private scratch: *u8, private bytes: i64
 }
 
 pub fn live(h: *Host) -> bool { h.link.open }
@@ -62,14 +62,17 @@ fn spawn(h: *Host, ctx: *task.Context, s: *app.Session, fd: i64) -> bool {
         task.set_env(&child, "JWC_WALLPAPER", s.options.wallpaper)
     }
     if path.len == 0 { return false }
-    if path[0] == '-' { path = format(h.arena, f"./{path}") }
+    if starts_with(path, "-") { path = format(h.arena, f"./{path}") }
     var cmd = if ends_with(path, ".jhp") {
         task.command(&child, [ctx.compiler, "run", "--offline", "-O3", path])
     } else { task.command(&child, [path]) }
     cmd.stdin = fd
     cmd.clear_signal_mask = true
     cmd.group = true
-    cmd.env = launch.environment(h.arena, cmd.env, str(s.dir), str(s.path))
+    let dir = s.dir
+    let display = s.path
+    if dir == null || display == null { return false }
+    cmd.env = launch.environment(h.arena, cmd.env, str(dir), str(display))
     cmd.env != null && proc.start(h.arena, &cmd, &h.child) == 0
 }
 
@@ -99,11 +102,12 @@ pub fn open(h: *Host, ctx: *task.Context, s: *app.Session, policy: bool) -> bool
 
 pub fn watch(h: *Host, batch: *way.Watches) {
     if !live(h) { return }
-    h.partial = batch.count >= batch.fds.len - 1
-    if h.partial { return }
+    let count = batch.count
+    h.partial = false
+    if count < 0 || count >= batch.fds.len - 1 { h.partial = true; return }
     let mask = if h.sent < h.size { os.POLLIN | os.POLLOUT } else { os.POLLIN }
-    batch.fds[batch.count] = os.poll_fd(h.link.fd, mask)
-    batch.count += 1
+    batch.fds[count] = os.poll_fd(h.link.fd, mask)
+    batch.count = count + 1
 }
 
 pub fn wait(h: *Host, now: i64, delay: i64) -> i64 {
@@ -166,7 +170,7 @@ pub fn dispatch(h: *Host, now: i64) -> i64 {
         h.frame.serial != h.serial || !p.permitted(&h.frame, h.policy) || !p.valid(&h.frame, h.width, h.height) { return -1 }
     var bytes = 0
     var largest = 0
-    for l in h.frame.layers[..h.frame.count] {
+    for l in p.layers(&h.frame) {
         if l.fresh {
             let size = l.width * l.height * 4
             if size > largest { largest = size }
@@ -185,6 +189,7 @@ pub fn dispatch(h: *Host, now: i64) -> i64 {
         h.bytes = 0
     }
     for i, name in h.frame.wallpapers {
+        if name.len > h.names[i].len { return -1 }
         h.lengths[i] = name.len
         for j in 0..name.len { h.names[i][j] = name[j] }
     }
@@ -203,7 +208,7 @@ fn slot(h: *Host, key: i64) -> i64 {
 }
 
 fn retained(f: *p.Frame, key: i64) -> bool {
-    for i in 0..f.count { if f.layers[i].key == key { return true } }
+    for layer in p.layers(f) { if layer.key == key { return true } }
     false
 }
 
@@ -241,27 +246,31 @@ pub fn apply(h: *Host, w: *g.Window) -> bool {
         }
     }
     var offset = 0
-    for i in 0..f.count {
-        let l = &f.layers[i]
+    let stack = p.layers(f)
+    if stack.len > h.images.len { return false }
+    for i in 0..stack.len {
+        let l = &stack[i]
         var index = slot(h, l.key)
         if index < 0 && l.fresh { index = slot(h, 0) }
-        if index < 0 { return false }
-        h.order[i] = index
+        if index < 0 || index >= h.textures.len { return false }
         let t = &h.textures[index]
         if l.fresh {
             if !upload(h, w, &t.image, l, offset) { return false }
             t.key = l.key
             offset += l.width * l.height * 4
         } else if t.image.width != l.width || t.image.height != l.height { return false }
+        h.images[i] = t.image
     }
     if h.pool >= 0 { os.os_close(h.pool); h.pool = -1 }
     true
 }
 
 pub fn draw(h: *Host, w: *g.Window, level: p.Level) -> bool {
-    for i in 0..h.frame.count {
-        let l = &h.frame.layers[i]
-        if l.level == level && !g.image(w, h.textures[h.order[i]].image, p.place(l, w.width, w.height)) { return false }
+    let stack = p.layers(&h.frame)
+    if stack.len > h.images.len { return false }
+    for i in 0..stack.len {
+        let l = &stack[i]
+        if l.level == level && !g.image(w, h.images[i], p.place(l, w.width, w.height)) { return false }
     }
     true
 }
@@ -269,10 +278,12 @@ pub fn draw(h: *Host, w: *g.Window, level: p.Level) -> bool {
 // A vertical stretch row preserves the two ends of a decoration, including
 // text and shadows, without transferring a window-sized transparent middle.
 pub fn decorate(h: *Host, w: *g.Window, it: *p.Item) -> bool {
-    for i in 0..h.frame.count {
-        let l = &h.frame.layers[i]
+    let stack = p.layers(&h.frame)
+    if stack.len > h.images.len { return false }
+    for i in 0..stack.len {
+        let l = &stack[i]
         if l.level != p.Decoration || l.owner != it.id { continue }
-        let img = h.textures[h.order[i]].image
+        let img = h.images[i]
         let d = l.margin
         let r = g.rect(it.frame.x - d, it.frame.y - d, it.frame.width + d * 2, it.frame.height + d * 2)
         if l.stretch == 0 || r.height <= l.box.height {
@@ -280,9 +291,11 @@ pub fn decorate(h: *Host, w: *g.Window, it: *p.Item) -> bool {
             continue
         }
         let y = l.stretch
-        let tail = l.box.height - y - 1
-        let a = (y * l.height + l.box.height / 2) / l.box.height
-        let b = ((y + 1) * l.height + l.box.height / 2) / l.box.height
+        let height = l.box.height
+        if height <= 0 { return false }
+        let tail = height - y - 1
+        let a = (y * l.height + height / 2) / height
+        let b = ((y + 1) * l.height + height / 2) / height
         if a < 1 || b <= a || b >= l.height || tail < 1 {
             if !g.image(w, img, r) { return false }
             continue
@@ -298,5 +311,7 @@ pub fn decorate(h: *Host, w: *g.Window, it: *p.Item) -> bool {
 
 pub fn wallpaper(h: *Host, index: i64) -> str {
     if index < 0 || index >= h.names.len { return "" }
-    str(h.names[index][..h.lengths[index]])
+    let count = h.lengths[index]
+    if count < 0 || count > h.names[index].len { return "" }
+    str(h.names[index][..count])
 }

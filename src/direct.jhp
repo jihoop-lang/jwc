@@ -8,6 +8,7 @@ import jway.output.scanout as scanout
 import std.arena as mem
 import std.io { put, put_int, print, print_int, println }
 import std.string { to_c }
+import std.text { starts_with }
 import std.time { millis }
 import libjihoop.linux { PollFd, poll_fd, poll_events, os_poll_fds, POLLIN, os_close,
     os_read, os_dup, os_fd_info, os_open_flags, os_open_private }
@@ -127,7 +128,9 @@ pub fn outputs(o: *Options, a: *mem.Arena) -> i64 {
     var d = zeroed(kms.Display)
     let ok = if o.by_fd { kms.probe_fd(&d, o.fd) } else { kms.probe(&d, to_c(a, o.card)) }
     if !ok { report(&d); return 1 }
-    for i in 0..d.count {
+    let count = d.count
+    if count < 0 || count > d.connectors.len { kms.close(&d); return 1 }
+    for i in 0..count {
         let c = &d.connectors[i]
         print_int(c.id)
         print(" ")
@@ -148,7 +151,7 @@ pub fn outputs(o: *Options, a: *mem.Arena) -> i64 {
 
 pub fn close(m: *Monitor) -> bool {
     if m == null { return true }
-    for i in 0..m.count { ev.close(&m.devices[i]) }
+    for i in 0..m.devices.len { ev.close(&m.devices[i]) }
     let restored = !m.borrowed_stdin || os_dup(m.display.fd, 0) == 0
     if !restored { put(2, "jwc: cannot restore the borrowed DRM descriptor\n") }
     let ok = kms.close(&m.display) || report(&m.display)
@@ -177,7 +180,9 @@ fn initialize(m: *Monitor, o: *Options, w: *g.Window, a: *mem.Arena) -> bool {
         put(2, "jwc: cannot isolate the inherited DRM descriptor\n")
         return false
     }
-    for i in 0..o.count {
+    let count = o.count
+    if count < 0 || count > m.devices.len { return false }
+    for i in 0..count {
         let path = to_c(a, o.inputs[i])
         if !ev.open(&m.devices[i], path) {
             put(2, "jwc: cannot open input device\n")
@@ -212,8 +217,8 @@ pub fn open(m: *Monitor, o: *Options, w: *g.Window, a: *mem.Arena) -> bool {
     if m.mode != scanout.Unavailable || m.count != 0 || w.arena != null ||
         !source(o, false) || o.connector < 0 || o.connector > 0xffffffff ||
         o.count < 0 || o.count > o.inputs.len { return false }
-    for i in 0..o.count {
-        if o.inputs[i].len == 0 || o.inputs[i][0] != '/' { return false }
+    for path in o.inputs[..o.count] {
+        if !starts_with(path, "/") { return false }
     }
     if initialize(m, o, w, a) { return true }
     close(m)
@@ -263,13 +268,14 @@ pub fn present(m: *Monitor, w: *g.Window, full: bool) -> bool {
 // headless. The caller dispatches way.poll(..., 0, -1) after every event,
 // keeping clients responsive even under a continuous input stream.
 pub fn poll(m: *Monitor, sig: *Signals, w: *g.Window, set: *way.Watches, timeout: i64) -> g.Event {
-    if !sig.active || set.count < 0 || set.count > set.fds.len { return g.Failed }
+    let watched = set.count
+    if !sig.active || watched < 0 || watched > set.fds.len { return g.Failed }
     var wait = if set.pending { 0 } else { timeout }
     // signalfd, up to 32 caller watches and up to eight evdev streams.
     var fds = zeroed([41]PollFd)
     fds[0] = poll_fd(sig.fd, POLLIN)
-    for i in 0..set.count { fds[i + 1] = set.fds[i] }
-    let base = set.count + 1
+    for i in 0..watched { fds[i + 1] = set.fds[i] }
+    let base = watched + 1
     var count = base
     if m == null && w != null {
         if count > 32 { return g.Failed }
@@ -293,35 +299,48 @@ pub fn poll(m: *Monitor, sig: *Signals, w: *g.Window, set: *way.Watches, timeout
         }
         wait = monitor_wait(m, wait)
         if wait == -2 { return g.Failed }
-        for i in 0..m.count { fds[base + i] = poll_fd(m.devices[i].fd, POLLIN) }
-        count += m.count
+        let devices = m.count
+        if devices < 0 || devices > m.devices.len { return g.Failed }
+        for i in 0..devices { fds[base + i] = poll_fd(m.devices[i].fd, POLLIN) }
+        count += devices
     }
     let ready = os_poll_fds(&fds[0], count, wait)
     if ready == -4 { return g.Timeout }
     if ready < 0 { return g.Failed }
     if poll_events(fds[0]) != 0 { return signal_event(sig) }
     if m != null {
-        // Rotate across devices. One keyboard's packets must not starve a
-        // second keyboard's release or a mouse move.
-        for j in 0..m.count {
-            let i = (m.next + j) % m.count
-            let d = &m.devices[i]
-            if d.fd < 0 || (poll_events(fds[base + i]) == 0 && !ev.pending(d)) { continue }
-            let event = input(m, sig, d)
-            match event {
-                g.Timeout => {}
-                _ => { m.next = i + 1; return event }
-            }
-        }
+        let event = next_input(m, sig, fds[base..count])
+        match event { g.Timeout => {}, _ => { return event } }
         if m.due != 0 && millis() >= m.due {
             let mask = modifiers(&m.keys)
             m.due = millis() + 40
             return g.Stroke(symbol(&m.layout, m.repeat, mask), mask)
         }
     }
-    for i in 0..set.count {
+    for i in 0..watched {
         let mask = poll_events(fds[1 + i])
         if mask != 0 { return g.Wake(i, mask) }
+    }
+    g.Timeout
+}
+
+// Rotate across devices. One keyboard's packets must not starve a
+// second keyboard's release or a mouse move.
+fn next_input(m: *Monitor, sig: *Signals, fds: []PollFd) -> g.Event {
+    if fds.len == 0 { return g.Timeout }
+    if fds.len > m.devices.len { return g.Failed }
+    var i = m.next
+    for j in 0..fds.len {
+        if i < 0 || i >= fds.len { i = 0 }
+        let d = &m.devices[i]
+        let ready = d.fd >= 0 && (poll_events(fds[i]) != 0 || ev.pending(d))
+        i += 1
+        if !ready { continue }
+        let event = input(m, sig, d)
+        match event {
+            g.Timeout => {}
+            _ => { m.next = i; return event }
+        }
     }
     g.Timeout
 }

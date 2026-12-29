@@ -99,9 +99,10 @@ pub fn open(c: *Control, path: *u8) -> bool {
 
 fn add(c: *Control, set: *way.Watches, fd: i64, events: i64) {
     // direct.poll also needs one descriptor for session termination.
-    if set.count >= set.fds.len - 1 { c.partial = true; return }
-    set.fds[set.count] = os.poll_fd(fd, events)
-    set.count += 1
+    let n = set.count
+    if n < 0 || n >= set.fds.len - 1 { c.partial = true; return }
+    set.fds[n] = os.poll_fd(fd, events)
+    set.count = n + 1
 }
 
 pub fn watches(c: *Control, set: *way.Watches) -> bool {
@@ -143,14 +144,16 @@ fn reply(p: *Peer, text: str) {
 
 fn advance(p: *Peer, a: *mem.Arena, context: *u8, comptime handler: fn(*u8, Request, *mem.Arena) -> str) {
     if p.reply == null {
-        let got = os.os_read(p.fd, &p.line[p.used], LIMIT - p.used)
-        if os.os_retryable_io(got) { return }
-        if got <= 0 { retire(p); return }
         let before = p.used
-        p.used += got
-        for i in before..p.used {
+        if before < 0 || before >= LIMIT { retire(p); return }
+        let got = os.os_read(p.fd, &p.line[before], LIMIT - before)
+        if os.os_retryable_io(got) { return }
+        let end = before + got
+        if end <= before || end > LIMIT { retire(p); return }
+        p.used = end
+        for i in before..end {
             if p.line[i] != '\n' { continue }
-            if i + 1 != p.used { reply(p, "error: expected one command"); break }
+            if i + 1 != end { reply(p, "error: expected one command"); break }
             match parse(collect(a, split(str(p.line[..i]), " "))) {
                 Some(request) => { reply(p, handler(context, request, a)) }
                 None => { reply(p, "error: invalid command") }
@@ -198,8 +201,11 @@ fn exchange(ctx: *task.Context, s: *stream.Stream, line: str) -> i64 {
     if !stream.send(s, to_c(ctx.mem, line), line.len, -1) { return -1 }
     let until = stream.deadline(LIFETIME + 1000)
     while millis() < until && stream.need(s, s.end + 1, until) == 1 {
-        if s.data[s.end - 1] != 0 { continue }
-        let text = str(slice_from(s.data, s.end - 1))
+        let data = s.data
+        let end = s.end
+        if data == null || end <= 0 || end > s.capacity { return -1 }
+        if data[end - 1] != 0 { continue }
+        let text = str(slice_from(data, end - 1))
         let failed = starts_with(text, "error")
         let out = if failed { 2 } else { 1 }
         if !write_all(out, s.data, text.len) { return 1 }

@@ -83,6 +83,7 @@ fn launcher(a: *App) -> bool {
         14, false, palette.SECONDARY, p.Left) { return false }
     for j in 0..min(rows, r.count) {
         let index = first + j
+        if index < 0 || index >= r.items.len { return false }
         let entry = &r.items[index]
         let box = g.rect(b.x + 1, top + j * ROW, width - 2, ROW)
         let checked = match entry.icon {
@@ -99,14 +100,17 @@ fn launcher(a: *App) -> bool {
             (checked && !icons.draw(w, icons.Check, hint, a.style.accent)) ||
             (!checked && !p.text(draw, entry.hint, hint, 13, false, palette.SECONDARY, p.Right)) { return false }
         // A click refers to the result actually drawn for this serial.
-        a.zones.list[a.zones.count - 1].selected = match entry.action {
-            act.Run(name) => act.Run(str(to_c(a.zones.arena, name)))
+        let slot = a.zones.count - 1
+        if slot < 0 || slot >= a.zones.list.len { return false }
+        a.zones.list[slot].selected = match entry.action {
+            act.Run(name) => act.Run(str(clone(u8, a.zones.arena, name)))
             _ => entry.action
         }
     }
-    if rows < r.count {
+    let count = r.count
+    if count > 0 && rows < count {
         let h = rows * ROW
-        let thumb = g.rect(b.x + width - 5, top + first * h / r.count, 2, rows * h / r.count)
+        let thumb = g.rect(b.x + width - 5, top + first * h / count, 2, rows * h / count)
         if !g.fill(w, thumb, palette.QUIET) { return false }
     }
     let foot = b.y + b.height - 36

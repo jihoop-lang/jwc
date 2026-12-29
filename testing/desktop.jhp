@@ -4,6 +4,7 @@ import jway.automation as way
 import "../src/profile.jhp" as jwc
 import std.arena as mem
 import std.json
+import std.string { from_c }
 import std.task as task
 import std.testing { fail }
 import std.text
@@ -69,7 +70,14 @@ pub fn num(value: *json.Value, name: *u8) -> i64 { json.integer(json.field(value
 pub fn coord(value: *json.Value, name: *u8, pos: i64) -> i64 {
     json.integer(json.at(json.field(value, name), pos))
 }
-pub fn title(value: *json.Value) -> str { str(json.get(value, "title")) }
+pub fn field(value: *json.Value, name: *u8) -> str { str(from_c(json.get(value, name))) }
+pub fn title(value: *json.Value) -> str { field(value, "title") }
+
+pub fn channel(image: str, offset: i64) -> u8 {
+    if offset < 0 || offset >= image.len { fail("pixel outside the captured image") }
+    image[offset]
+}
+
 pub fn find(d: *Desktop, reply: str, name: str) -> *json.Value {
     for row in text.lines(reply) {
         if row.len == 0 { continue }
@@ -110,9 +118,10 @@ pub fn status(d: *Desktop) -> *json.Value { json.decode(d.ctx.mem, ctl(d, ["stat
 pub fn space(d: *Desktop, n: i64) -> *json.Value {
     let reply = until(d, "spaces", fn raw => {
             let rows = text.collect(d.ctx.mem, text.lines(raw))
-            rows.len >= n && json.enabled(json.decode(d.ctx.mem, rows[n - 1]), "current")
+            n > 0 && n <= rows.len && json.enabled(json.decode(d.ctx.mem, rows[n - 1]), "current")
         })
     let rows = text.collect(d.ctx.mem, text.lines(reply))
+    if n <= 0 || n > rows.len { fail("missing workspace") }
     json.decode(d.ctx.mem, rows[n - 1])
 }
 

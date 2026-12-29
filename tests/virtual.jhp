@@ -20,7 +20,7 @@ fn virtual_card(ctx: *task.Context) -> str {
     if fd < 0 { fail("mount debugfs inside the dedicated guest") }
     let n = os.os_read(fd, &target[0], 256)
     os.os_close(fd)
-    if n <= 0 || !text.starts_with(str(target[..n]), "vkms ") {
+    if n <= 0 || n > target.len || !text.starts_with(str(target[..n]), "vkms ") {
         fail("refusing to change the mode of a non-vkms device")
     }
     card

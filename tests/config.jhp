@@ -60,11 +60,12 @@ pub fn test_arguments(ctx: *Context) {
     let raw: str = "{\"apps\":[{\"name\":\"작업 목록\",\"argv\":[\"a path\",\"\",\"$* -d\",\"\\n\"]}]}"
     expect_equal(cfg.parse(ctx.mem, &c, raw), "")
     let e = &c.apps[0]
-    expect_equal(e.argv.len, 4)
-    expect_equal(e.argv[0], "a path")
-    expect_equal(e.argv[1], "")
-    expect_equal(e.argv[2], "$* -d")
-    expect_equal(e.argv[3], "\n")
+    let args = e.argv
+    expect(args.len == 4)
+    expect_equal(args[0], "a path")
+    expect_equal(args[1], "")
+    expect_equal(args[2], "$* -d")
+    expect_equal(args[3], "\n")
     expect(!e.autostart && e.space == 0)
 }
 
@@ -105,11 +106,15 @@ pub fn test_jihoop(ctx: *Context) {
     expect_equal(config.plugin, setup.plugin)
     expect_equal(config.count, 1)
     expect_equal(config.spaces[0].master, 67)
-    expect_equal(config.shortcuts[keys.code("n")], 1)
+    let code = keys.code("n")
+    expect(code > 0 && code < config.shortcuts.len)
+    expect_equal(config.shortcuts[code], 1)
     expect_equal(config.apps[0].space, 2)
     expect_equal(config.apps[0].name, entry.name)
-    expect_equal(config.apps[0].argv.len, entry.argv.len)
-    for i, arg in entry.argv { expect_equal(config.apps[0].argv[i], arg) }
+    let args = config.apps[0].argv
+    let expected = entry.argv
+    expect(args.len == expected.len)
+    for i in 0..args.len { expect(i < expected.len && args[i] == expected[i]) }
 }
 
 // Reject duplicate or unreachable shortcuts and invalid programs without changing an existing profile.

@@ -6,6 +6,7 @@ fn wallpapers(a: *App, b: g.Rect) -> bool {
         return false
     }
     let count = a.gallery.count
+    if count <= 0 || count > a.gallery.items.len { return false }
     for i in 0..count {
         let left = x + i * (width + 10) / count
         let right = x + (i + 1) * (width + 10) / count - 10

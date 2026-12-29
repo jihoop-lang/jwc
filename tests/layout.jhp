@@ -23,6 +23,30 @@ pub fn test_focus() {
 import canvas as g
 import jway as way
 
+fn client_id(m: *desk.Model, index: i64) -> i64 {
+    expect(index >= 0 && index < m.windows.len)
+    m.windows[index].id
+}
+
+// Reuse the order buffer after a window closes and leave short slot buffers intact past the end.
+pub fn test_order() {
+    var m = zeroed(desk.Model)
+    var storage = zeroed(desk.Order)
+    desk.size(&m, 1280, 800)
+    expect(desk.ordered(&m, 0, false, false, &storage).len == 0)
+    expect(desk.add(&m, 21, 0, 300, 200) && desk.add(&m, 22, 0, 400, 240))
+    desk.focus(&m, 21)
+    let stack = desk.ordered(&m, 0, true, false, &storage)
+    expect(stack.len == 2 && stack[0].window.id == 22 && stack[1].window.id == 21)
+    var slots: [2]i64 = [-1, -1]
+    expect_equal(desk.slots(&m, 0, false, true, slots[..1]), 1)
+    expect_equal(client_id(&m, slots[0]), 21)
+    expect_equal(slots[1], -1)
+    desk.remove(&m, 21)
+    let after = desk.ordered(&m, 0, false, false, &storage)
+    expect(after.len == 1 && after[0].window.id == 22)
+}
+
 // Pinned windows leave the tiles and stay over the focused client except during fullscreen.
 pub fn test_pin() {
     var m = zeroed(desk.Model)
@@ -40,15 +64,15 @@ pub fn test_pin() {
     expect_equal(desk.divider(&m, 580).width, 0)
     var slots = zeroed([way.MAX_WINDOWS]i64)
     expect_equal(desk.slots(&m, 0, true, false, slots[..]), 2)
-    expect_equal(m.windows[slots[1]].id, 2)
+    expect_equal(client_id(&m, slots[1]), 2)
     main.fullscreen = true
     desk.slots(&m, 0, true, false, slots[..])
-    expect_equal(m.windows[slots[1]].id, 1)
+    expect_equal(client_id(&m, slots[1]), 1)
     main.fullscreen = false
     timer.pinned = false
     expect_equal(desk.area(&m, main).width, tiled.width)
     desk.slots(&m, 0, true, false, slots[..])
-    expect_equal(m.windows[slots[1]].id, 1)
+    expect_equal(client_id(&m, slots[1]), 1)
 }
 
 // The master divider fills the gap, rounds to whole percentages and ignores hidden or floating peers.
@@ -249,7 +273,8 @@ pub fn test_tiles() {
             for mode in [desk.Grid, desk.Stack] {
                 m.spaces[0].mode = mode
                 var placed = zeroed([way.MAX_WINDOWS]g.Rect)
-                for j in 0..=i {
+                for j in 0..placed.len {
+                    if j > i { break }
                     let r = desk.area(&m, &m.windows[j])
                     expect(inside(r, box) && r.height > 36)
                     for other in placed[..j] {
