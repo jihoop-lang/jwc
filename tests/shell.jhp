@@ -225,6 +225,53 @@ pub fn test_edit(ctx: *task.Context) {
     desk.close(d)
 }
 
+// The launcher must not run a partial command while an IME syllable is still visible.
+pub fn test_composing(ctx: *task.Context) {
+    let exe = desk.fixture(ctx)
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    expect_equal(desk.field(ready(d), "panel"), "launcher")
+    way.text(d.w, format(ctx.mem, f"> {exe}"), "가", 3, 3)
+    key(d, "Return")
+    expect_equal(desk.field(ready(d), "panel"), "launcher")
+    // Click the only result on the default 1280 × 800 display.
+    way.motion(d.w, 640, 216)
+    way.click(d.w)
+    way.sync(d.w)
+    let state = ready(d)
+    expect_equal(desk.field(state, "panel"), "launcher")
+    expect_equal(num(state, "windows"), 0)
+    way.text(d.w, "", "", -1, -1)
+    key(d, "Return")
+    active(d, "External client")
+    desk.close(d)
+}
+
+// Deliver paste and Enter in one batch. The old layout result must never be activated.
+pub fn test_paste_enter(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    ready(d)
+    way.type_text(d.w, "grid")
+    key(d, "Ctrl+a")
+    way.clipboard_set(d.display, "calendar")
+    way.sync(d.w)
+    ready(d)
+    let old = way.pixels(d.w)
+    let frame = way.info(d.w).frame
+    key(d, "Ctrl+v+Return")
+    expect_equal(desk.field(ready(d), "panel"), "launcher")
+    // Wait for the search text to change, independently of any footer status.
+    let start = 149 * 1280 * 4
+    let end = 189 * 1280 * 4
+    way.wait_pixels_after(d.w, frame, 4000, fn img => {
+        start >= 0 && end > start && end <= img.len && end <= old.len &&
+            str(img[start..end]) != str(old[start..end])
+    })
+    expect_equal(desk.field(space(d, 1), "layout"), "float")
+    key(d, "Return")
+    expect_equal(desk.field(ready(d), "panel"), "calendar")
+    desk.close(d)
+}
+
 // Both terminal entry points resolve an external client on the compositor's PATH.
 pub fn test_terminal(ctx: *task.Context) {
     let exe = format(ctx.mem, f"{ctx.tmp}/jterm")

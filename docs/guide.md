@@ -33,6 +33,8 @@ After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complet
 
 Start typing in the overview or press Super+Space. The launcher keeps the first keystroke or input method composition. Search window titles, app IDs, configured programs and desktop actions. Use arrows or Tab to select and Enter to activate. Typing `>jem` treats everything after `>` as one executable name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
 
+While the input method is composing text or the clipboard is loading, the launcher keeps the previous results visible. Wait for the new query to appear, then press Enter or click a result. Early presses and clicks are ignored.
+
 **Super+Enter** starts `jterm` from PATH. The top bar lists the current workspace's windows. Click an active title to minimize it, or another title to focus or restore it. If there are more windows than fit in the bar, click `+N` for the overview.
 
 In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.

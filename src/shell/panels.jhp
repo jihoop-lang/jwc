@@ -115,8 +115,11 @@ fn launcher(a: *App) -> bool {
     }
     let foot = b.y + b.height - 36
     // Keep the error alongside the query, even on a short display.
-    let alert = a.state.toast.len > 0
+    let ready = query_ready(a)
+    let alert = ready && a.state.toast.len > 0
     let help = if alert { tr(a, a.state.toast) }
+    else if !ready && a.search.pending.len > 0 { tr(a, "Finish composing to choose a result") }
+    else if !ready { tr(a, "Waiting for clipboard text") }
     else if r.literal { if draw.ko { "Enter   실행      Esc   취소" } else { "Enter   Run      Esc   Cancel" } }
     else if draw.ko { "↑ ↓   이동      Enter   열기      >   프로그램 실행" }
     else { "↑ ↓   Navigate      Enter   Open      >   Run a program" }
