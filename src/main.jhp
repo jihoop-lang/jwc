@@ -15,7 +15,6 @@ import "../core/project.jhp" { project }
 import "protocol.jhp" as act
 import "protocol.jhp" { Item, View, Menu }
 import "protocol/host.jhp" as host
-import "capture.jhp" { capture }
 import "config.jhp" as cfg
 import "control.jhp" as ctl
 import "direct.jhp" as direct
@@ -158,7 +157,7 @@ fn loop(a: *App) -> i64 {
         }
         if snapshot {
             if snapshot_ready(a, now, start) {
-                if !capture(a.ctx, &a.win, o.snapshot) { return fail("cannot save screenshot") }
+                if !g.capture(&a.win, to_c(a.ctx.mem, o.snapshot)) { return fail("cannot save screenshot") }
                 return 0
             }
             if now - start > 10000 || a.session.done {

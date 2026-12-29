@@ -6,6 +6,7 @@ import std.string { to_c }
 import std.json
 import std.task as task
 import std.task { Context }
+import std.build { mkdir }
 import std.testing { expect, expect_equal }
 import std.text
 
@@ -108,6 +109,26 @@ pub fn test_snapshot(ctx: *Context) {
     let bad = task.output(ctx, [exe, "--snapshot", missing, "--", "/usr/bin/true"])
     expect(bad.code != 0 && text.contains(bad.stderr, "did not present"))
     expect_equal(task.output(ctx, ["/usr/bin/test", "!", "-e", missing]).code, 0)
+}
+
+// Replace a 255-byte leaf and remove the temporary image after a failed rename.
+pub fn test_snapshot_paths(ctx: *Context) {
+    let exe = desk.binary(ctx)
+    let dir = format(ctx.mem, f"{ctx.tmp}/사진")
+    mkdir(ctx, dir)
+    let stem = text.repeat(ctx.mem, "한", 83)
+    let file = format(ctx.mem, f"{dir}/{stem}12.bmp")
+    task.write(ctx, file, "previous")
+    let result = task.output(ctx, [exe, "--size", "640", "400", "--empty", "--snapshot", file])
+    expect_equal(result.code, 0)
+    let saved = task.read(ctx, file)
+    expect(text.starts_with(saved, "BM") && saved.len == 54 + 640 * 400 * 4)
+    let folder = format(ctx.mem, f"{dir}/folder.bmp")
+    mkdir(ctx, folder)
+    let bad = task.output(ctx, [exe, "--size", "640", "400", "--empty", "--snapshot", folder])
+    expect(bad.code != 0 && text.contains(bad.stderr, "cannot save screenshot"))
+    expect_equal(task.read(ctx, file), saved)
+    expect_equal(task.entries(ctx, dir).len, 2)
 }
 
 // A wrapper can be the primary process while a child owns the only visible window.
