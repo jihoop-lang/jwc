@@ -260,16 +260,23 @@ pub fn slots(m: *Model, space: i64, paint: bool, hidden: bool, ids: [var]i64) ->
     list.len
 }
 
-pub fn cycle(m: *Model, step: i64) -> i64 {
+// Overview previews and Alt+Tab share the tiling order, including minimized
+// windows. Starting without an ID enters at the first or last preview.
+pub fn cycle_in(m: *Model, space: i64, id: i64, step: i64) -> i64 {
+    if space < 0 || space >= SPACES { return 0 }
     var order = zeroed(Order)
-    let list = ordered(m, m.current, false, true, &order)
+    let list = ordered(m, space, false, true, &order)
     let count = list.len
     if count == 0 { return 0 }
     var pos = if step > 0 { -1 } else { 0 }
-    for i, slot in list { if slot.window.id == active(m) { pos = i } }
+    for i, slot in list { if slot.window.id == id { pos = i; break } }
     let index = (pos + count + step % count) % count
     if index < 0 || index >= list.len { return 0 }
     list[index].window.id
+}
+
+pub fn cycle(m: *Model, step: i64) -> i64 {
+    cycle_in(m, m.current, active(m), step)
 }
 
 pub fn step_mode(mode: Mode, step: i64) -> Mode {

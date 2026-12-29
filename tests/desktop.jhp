@@ -539,6 +539,93 @@ pub fn test_overview(ctx: *Context) {
     desk.close(d)
 }
 
+// Overview can restore a minimized window by keyboard without focusing it during navigation.
+pub fn test_overview_keys(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+-")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    active(d, "Beta")
+    key(d, "Super+Tab")
+    key(d, "PageDown")
+    // Sample the title strips independently of the client buffers.
+    let alpha = (1280 * 172 + 270) * 4
+    let beta = (1280 * 123 + 520) * 4
+    way.wait_pixels(d.w, fn img => desk.channel(img, alpha + 2) == 255 && desk.channel(img, beta + 2) < 80)
+    key(d, "PageUp")
+    way.wait_pixels(d.w, fn img => desk.channel(img, beta + 2) == 255 && desk.channel(img, alpha + 2) < 80)
+    active(d, "Beta")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    key(d, "PageDown")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect(!json.enabled(active(d, "Alpha"), "hidden"))
+    key(d, "Ctrl+Alt+Tab")
+    key(d, "End")
+    key(d, "Escape")
+    panel(d, "desktop")
+    active(d, "Alpha")
+    key(d, "Super+Tab")
+    key(d, "Return")
+    panel(d, "desktop")
+    active(d, "Alpha")
+    desk.close(d)
+}
+
+// Browsing another card leaves the current viewport untouched until Enter reveals the chosen column.
+pub fn test_overview_columns(ctx: *Context) {
+    let d = desk.columns(ctx)
+    expect_equal(num(space(d, 1), "offset"), 626)
+    key(d, "Super+Tab")
+    key(d, "Home")
+    panel(d, "overview")
+    expect_equal(num(space(d, 1), "offset"), 626)
+    key(d, "Return")
+    active(d, "Alpha")
+    expect_equal(num(space(d, 1), "offset"), 0)
+    key(d, "Super+Tab")
+    key(d, "End")
+    key(d, "Right")
+    key(d, "PageDown")
+    key(d, "Return")
+    expect_equal(num(space(d, 2), "windows"), 0)
+    key(d, "Ctrl+Alt+Tab")
+    key(d, "Shift+Tab")
+    key(d, "PageUp")
+    panel(d, "overview")
+    expect_equal(num(desk.status(d), "space"), 2)
+    key(d, "Return")
+    active(d, "Gamma")
+    expect_equal(num(space(d, 1), "offset"), 626)
+    desk.close(d)
+}
+
+// A live transfer or close clears the selected window without following it to another card.
+pub fn test_overview_changes(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let id = num(active(d, "Alpha"), "id")
+    let name = format(ctx.mem, f"{id}")
+    key(d, "Super+Tab")
+    key(d, "PageDown")
+    panel(d, "overview")
+    desk.ctl(d, ["send", name, "2"])
+    window(d, "Alpha", fn n => num(n, "space") == 2)
+    panel(d, "overview")
+    key(d, "Return")
+    panel(d, "desktop")
+    active(d, "Beta")
+    key(d, "Super+Tab")
+    key(d, "Tab")
+    key(d, "PageUp")
+    panel(d, "overview")
+    desk.ctl(d, ["close", name])
+    desk.until(d, "list", fn raw => !text.contains(raw, "Alpha"))
+    panel(d, "overview")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect_equal(num(space(d, 2), "windows"), 0)
+    desk.close(d)
+}
+
 // Typing from the overview keeps queued keys and Hangul composition as the launcher opens.
 pub fn test_typeahead(ctx: *Context) {
     let d = desk.open(ctx, ["--empty", "--no-motion", "--overview"])

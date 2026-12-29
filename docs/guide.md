@@ -29,6 +29,12 @@ After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complet
 ./out/jwc --snapshot out/desktop.bmp --overview
 ```
 
+## Find a window in the overview
+
+Open the overview with **Super+Tab** or **Ctrl+Alt+Tab**. Use the arrow keys, Tab or Shift+Tab to highlight a workspace. Press **PgDn** to start at its first window or **PgUp** to start at its last. Keep pressing to cycle through the previews, including minimized windows. Home and End jump to the first and last window. The header shows the selected title even if the preview is too small to read.
+
+**Enter** focuses the selected window, restoring it or bringing its column into view if needed. Changing cards clears the window selection. With no window selected, Enter switches to the highlighted workspace. Press **1–4** to switch directly or **Esc** to leave focus and scroll positions unchanged.
+
 ## Launcher and clients
 
 Start typing in the overview or press Super+Space. The launcher keeps the first keystroke or input method composition. Search window titles, app IDs, configured programs and desktop actions. Use arrows or Tab to select and Enter to activate. Typing `>jem` treats everything after `>` as one executable name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
