@@ -168,6 +168,82 @@ pub fn test_scroll() {
     expect_equal(desk.area(&m, added).width, 300)
 }
 
+// Transient families move together while separately placed and minimized dialogs keep their own state.
+pub fn test_transients() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    m.spaces[0].mode = desk.Grid
+    m.spaces[1].mode = desk.Scroll
+    for id in 1..=6 { expect(desk.add(&m, id, 0, 320, 240)) }
+    expect(desk.reparent(&m, 3, 2) && desk.reparent(&m, 4, 3))
+    expect(desk.reparent(&m, 5, 2) && desk.reparent(&m, 6, 2))
+    expect(!desk.reparent(&m, 2, 4) && !desk.reparent(&m, 2, 2) && !desk.reparent(&m, 2, 109))
+    desk.send(&m, 6, 3)
+    desk.hide(&m, 5)
+    desk.focus(&m, 4)
+    desk.send(&m, 2, 1)
+    expect_equal(desk.active(&m), 1)
+    expect_equal(m.spaces[1].active, 4)
+    expect_equal(desk.members(&m, 1), 4)
+    expect_equal(desk.find(&m, 6).space, 3)
+    expect(desk.find(&m, 5).hidden)
+    let dialog = desk.find(&m, 4)
+    expect(!desk.tiled(&m, dialog) && desk.transient_for(dialog) == 3)
+    desk.remove(&m, 3)
+    expect(desk.transient_for(dialog) == 2 && dialog.dialog)
+    desk.remove(&m, 2)
+    expect(desk.transient_for(dialog) == 0 && desk.tiled(&m, dialog))
+    expect(!desk.find(&m, 6).dialog && desk.find(&m, 5).hidden)
+    expect(desk.add(&m, 81, 1, 320, 240))
+    desk.send(&m, 81, 2)
+    expect_equal(dialog.space, 1)
+}
+
+// A late parent assignment preserves hidden state and updates the layout without a remap.
+pub fn test_reparent() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 980, 640)
+    m.spaces[1].mode = desk.Stack
+    expect(desk.add(&m, 4, 1, 500, 300) && desk.add(&m, 7, 0, 240, 160))
+    let n = desk.find(&m, 7)
+    desk.hide(&m, 7)
+    expect(desk.reparent(&m, 7, 4))
+    expect(n.hidden && n.dialog && n.space == 1 && m.spaces[1].active == 4)
+    desk.focus(&m, 7)
+    let r = desk.area(&m, n)
+    expect(r.x == 370 && r.y == 240 && r.width == 240 && r.height == 160)
+    expect(!desk.reparent(&m, 7, 4))
+    expect(desk.reparent(&m, 7, 0))
+    m.current = n.space
+    expect(desk.tiled(&m, n) && desk.divider(&m, 580).width > 0)
+    desk.send(&m, 4, 2)
+    expect_equal(n.space, 1)
+}
+
+// Keep even a nested dialog above its focused parent without raising unrelated pins over fullscreen.
+pub fn test_dialog_stack() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 980, 640)
+    for id in 1..=4 { expect(desk.add(&m, id, 0, 320, 240)) }
+    expect(desk.reparent(&m, 2, 1) && desk.reparent(&m, 3, 2))
+    desk.find(&m, 4).pinned = true
+    let owner = desk.find(&m, 1)
+    owner.pinned = true
+    desk.focus(&m, 1)
+    var storage = zeroed(desk.Order)
+    for full in [false, true] {
+        owner.fullscreen = full
+        let order = desk.ordered(&m, 0, true, false, &storage)
+        expect_equal(order.len, 4)
+        if order.len != 4 { return }
+        expect_equal(order[0].window.id, 4)
+        expect_equal(order[1].window.id, 1)
+        expect_equal(order[2].window.id, 2)
+        expect_equal(order[3].window.id, 3)
+        expect_equal(desk.active(&m), 1)
+    }
+}
+
 // Panning, sending, hiding and reusing slots leave each workspace with an independent, reachable focus.
 pub fn test_viewport() {
     var m = zeroed(desk.Model)

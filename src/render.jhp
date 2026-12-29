@@ -161,6 +161,22 @@ fn windows(a: *App, v: *View, f: *scene.Frame) -> bool {
     cursor == stack.len
 }
 
+// A fullscreen client covers desktop controls. Keep the window-relative
+// controls on any dialogs that are still visible above it.
+fn hide_bar(areas: *act.Areas) {
+    let count = areas.count
+    if count < 0 || count > areas.list.len { areas.count = 0; return }
+    var keep = 0
+    for i in 0..count {
+        let region = areas.list[i]
+        if region.owner == 0 { continue }
+        if keep < 0 || keep >= areas.list.len { break }
+        areas.list[keep] = region
+        keep += 1
+    }
+    areas.count = keep
+}
+
 fn render(a: *App, now: i64) -> bool {
     let w = &a.win
     let s = &a.server
@@ -213,7 +229,7 @@ fn render(a: *App, now: i64) -> bool {
             a.shell.presented = a.shell.frame.serial
             a.shell.ready = false
         }
-        if cover { a.areas.count = 0 }
+        if cover { hide_bar(&a.areas) }
         a.frames += 1
     }
     a.shown = v

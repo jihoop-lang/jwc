@@ -1,0 +1,61 @@
+// GTK uses a single Wayland connection for both toplevels. The private
+// display test controls mapping, parent assignment and exit independently.
+import std.ffi
+import std.time
+import libjihoop.linux { os_file_info }
+
+struct Gtk {
+    init: cfn(*i32, ***u8) -> i32
+    window: cfn(i32) -> *u8
+    title: cfn(*u8, *u8)
+    size: cfn(*u8, i32, i32)
+    decorate: cfn(*u8, i32)
+    parent: cfn(*u8, *u8)
+    show: cfn(*u8)
+    iterate: cfn(i32) -> i32
+}
+
+fn load(lib: *u8, gtk: *Gtk) -> bool {
+    lib != null && ffi.bind(lib, "gtk_init_check", &gtk.init) &&
+        ffi.bind(lib, "gtk_window_new", &gtk.window) &&
+        ffi.bind(lib, "gtk_window_set_title", &gtk.title) &&
+        ffi.bind(lib, "gtk_window_set_default_size", &gtk.size) &&
+        ffi.bind(lib, "gtk_window_set_decorated", &gtk.decorate) &&
+        ffi.bind(lib, "gtk_window_set_transient_for", &gtk.parent) &&
+        ffi.bind(lib, "gtk_widget_show", &gtk.show) &&
+        ffi.bind(lib, "gtk_main_iteration_do", &gtk.iterate)
+}
+
+fn frame(gtk: *Gtk, title: *u8, width: i32, height: i32) -> *u8 {
+    let w = gtk.window(0)
+    gtk.title(w, title)
+    gtk.size(w, width, height)
+    gtk.decorate(w, 0)
+    w
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var gtk = zeroed(Gtk)
+    if argc != 4 || !load(ffi.open("libgtk-3.so.0"), &gtk) || gtk.init(null, null) == 0 { return 1 }
+    let parent = frame(&gtk, "Document", 584, 314)
+    let dialog = frame(&gtk, "Save changes", 324, 190)
+    gtk.show(parent)
+    var attached = false
+    var shown = false
+    let until = time.millis() + 30000
+    while time.millis() < until {
+        if os_file_info(argv[3], false).status == 0 { return 0 }
+        let open = !shown && os_file_info(argv[2], false).status == 0
+        if !attached && os_file_info(argv[1], false).status == 0 {
+            gtk.parent(dialog, parent)
+            attached = true
+        }
+        if open {
+            gtk.show(dialog)
+            shown = true
+        }
+        gtk.iterate(0)
+        time.sleep_ms(2)
+    }
+    2
+}

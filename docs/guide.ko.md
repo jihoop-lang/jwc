@@ -107,6 +107,8 @@ rmdir "$dir"
 
 `list`에 나온 ID로 `focus ID`, `hide ID`, `close ID`, `send ID N`을 사용할 수 있습니다. `pin ID`로 해당 작업 공간의 다른 창들 위에 고정하고 `unpin ID`로 일반 배치에 돌려놓습니다. 같은 명령을 반복해도 지정한 상태를 유지합니다. `list`의 `pinned` 값으로 확인할 수 있습니다.
 
+앱이 대화상자의 부모 창을 지정하면 `list`의 `transient_for`에 부모 창의 ID가 표시됩니다. 독립된 창은 0입니다. 부모 창이 전체 화면이어도 대화상자는 그 위에 뜹니다. 부모 창을 다른 작업 공간으로 보내면 같은 공간의 대화상자도 함께 이동합니다. 최소화 상태는 유지되며 따로 옮겨 둔 대화상자는 그 자리에 남습니다. 부모 창을 닫으면 그 위의 부모 창이 대화상자를 이어받습니다. 더 이상 부모 창이 없고 고정하지 않은 대화상자는 작업 공간의 일반 배치로 돌아갑니다.
+
 `overview`는 전체 보기를 전환합니다. `wallpaper 5`는 사용자 배경을 불러온 경우에만 가능합니다. `reload-shell`은 비동기로 셸 교체를 시작합니다. `status`의 `shell_pending`, `shell_pid`, `shell_serial`, `insets`(왼쪽, 위, 오른쪽, 아래), `title_height`, `plugin_pid`, `plugin_pending`으로 진행 상황을 확인하세요. PID가 0이면 해당 프로세스가 없습니다. 첫 `quit`은 각 앱에 종료를 요청해 저장 대화상자를 처리할 기회를 줍니다. Esc로 종료 대기를 취소할 수 있고 다시 `quit`을 보내면 연결을 끊습니다.
 
 ## 백엔드와 한계
@@ -130,7 +132,9 @@ jihoop ci display --offline -O3 -- desktop/menu desktop/tasks
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
-`ci display`는 고정된 jway로 테스트 전용 부모를 빌드합니다. `JWAY`로 기존 실행 파일을 지정할 수도 있습니다. `interop/registry`는 wayland-info, `interop/gtk`는 Zenity, `interop/edit`은 Jem(`JEM`으로 실행 파일 지정 가능)이 필요합니다. `virtual/monitor`는 `vkms`가 유일한 DRM 장치인 일회용 게스트에서만 실행합니다. debugfs를 마운트하고 `JWC_VKMS=/dev/dri/card0`을 명시해야 합니다.
+`ci display`는 고정된 jway로 테스트 전용 부모를 빌드합니다. `JWAY`로 기존 실행 파일을 지정할 수도 있습니다. `interop/registry`는 wayland-info, `interop/gtk`는 Zenity, `interop/edit`은 Jem(`JEM`으로 실행 파일 지정 가능)이 필요합니다. GTK 3(`libgtk-3.so.0`)이 설치돼 있다면 `jihoop ci display --offline -O3 -- interop/dialog interop/reparent`로 대화상자를 열기 전후에 부모 창을 지정하는 두 경우를 확인할 수 있습니다.
+
+`virtual/monitor`는 `vkms`가 유일한 DRM 장치인 일회용 게스트에서만 실행합니다. debugfs를 마운트하고 `JWC_VKMS=/dev/dri/card0`을 명시해야 합니다.
 
 인접한 저장소에서 빌드한 Jem의 파일 저장과 jterm 단축키를 확인하려면 JWC 저장소에서 다음 명령을 실행하세요. 터미널 검사는 jterm 안에서 `/usr/bin/cat`을 실행하고 EOF를 보내 종료합니다.
 
