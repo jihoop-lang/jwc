@@ -47,6 +47,8 @@ Use Up, Down or Tab to select a result. Page Up and Page Down move one page at a
 
 Typing `>jem` treats everything after `>` as one executable name, preserving spaces within the name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
 
+When running inside another Wayland desktop, the launcher uses that desktop's clipboard. Select part of the query with Shift+Left or Shift+Right. Copy with Ctrl+C or Ctrl+Insert, cut with Ctrl+X or Shift+Delete, and paste with Ctrl+V or Shift+Insert. Applications inside JWC share a separate clipboard.
+
 While the input method is composing text or the clipboard is loading, the launcher keeps the previous results visible. Wait for the new query to appear, then press Enter or click a result. Early presses and clicks are ignored.
 
 Right-click a title in the top bar to open that window's menu. Use the arrows or Tab and Enter to choose an action. Press **1–4** to send it to a workspace and stay here. **Esc** leaves focus and minimization unchanged. The shortcuts shown in the menu apply to the named window, even when another one has focus. For a minimized window, press **Enter** to restore it at its previous size or **Super+Q** to request a close.

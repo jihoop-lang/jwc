@@ -32,7 +32,7 @@ JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](http
 
 ## 오프스크린 입력 필드의 클립보드
 
-부모 창이 없는 GUI 입력 필드에 `edit(field, null, Stroke(...))`로 복사, 잘라내기, 붙여넣기를 요청하면 `PasteUnavailable`이 반환됩니다. [셸 클라이언트](../src/shell/input.jhp)가 공개된 선택 영역과 붙여넣기 대기 상태를 사용해 부모 입력 장치로 요청을 보냅니다. `gui/widgets/field.jhp`에 클립보드 콜백이 생기면 선택 변경과 지연 응답을 위젯 안에서 처리할 수 있습니다. `shell/edit`과 `shell/terminal`으로 확인하세요.
+[셸 클라이언트](../src/shell/input.jhp)는 GUI의 `edit_with_clipboard`에 콜백을 넘깁니다. 잘라내기 전에 선택한 바이트를 저장하고 붙여넣기 요청을 컴포지터로 전달합니다. 응답은 입력란이 처리합니다. 글자를 조합하거나 붙여넣는 동안에는 런처 검색 결과를 실행하기 전에 `can_submit`을 확인하세요. `shell/clipboard_keys`, `shell/edit`, `shell/paste_enter`, `shell/terminal`로 검증할 수 있습니다.
 
 ## 데스크톱 셸 설치
 

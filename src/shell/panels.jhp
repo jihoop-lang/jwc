@@ -117,7 +117,7 @@ fn launcher(a: *App) -> bool {
     }
     let foot = b.y + b.height - 36
     // Keep the error alongside the query, even on a short display.
-    let ready = query_ready(a)
+    let ready = ui.can_submit(a.search)
     let alert = ready && a.state.toast.len > 0
     let help = if alert { tr(a, a.state.toast) }
     else if !ready && a.search.pending.len > 0 { tr(a, "Finish composing to choose a result") }

@@ -4,6 +4,7 @@
 import "../protocol.jhp" as p
 import "wire.jhp" as wire
 import "../launch.jhp" as app
+import "../options.jhp" as cli
 import canvas as g
 import jway as way
 import jway.launch
@@ -61,6 +62,7 @@ fn spawn(h: *Host, ctx: *task.Context, s: *app.Session, fd: i64) -> bool {
         // Earlier v1 hosts only accept click and pointer capture areas.
         task.set_env(&child, "JWC_WORKSPACE_DROP", "1")
         task.set_env(&child, "JWC_ROOT", app.sibling(h.arena, ".."))
+        task.set_env(&child, "JWC_PARENT_CLIPBOARD", if s.options.backend == cli.Nested { "1" } else { "0" })
         task.set_env(&child, "JWC_WALLPAPER", s.options.wallpaper)
         // Older v1 compositors reject unknown request tags. A separately
         // installed shell must know whether it can send OpenMenu.
