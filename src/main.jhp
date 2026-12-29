@@ -49,7 +49,7 @@ struct App {
     shell: host.Host, replacement: host.Host, plugin: host.Host
     server: way.Server, cache: gpu.Cache(g.Window, g.Image), session: app.Session
     monitor: *direct.Monitor, signals: direct.Signals, control: ctl.Control, listener: endpoint.Listener
-    model: desk.Model, targets: [way.MAX_WINDOWS]Target, pending: i64
+    model: desk.Model, previous_space: i64, targets: [way.MAX_WINDOWS]Target, pending: i64
     seat: Seat, drag: Gesture, panel: cli.Panel, menu: Menu
     areas: act.Areas, epoch: i64, paste_epoch: i64, events: act.Events, queue: *mem.Arena, queued: i64
     toast: str, until: i64, started: bool, dismiss_after_input: bool, composing: bool, retired: bool
@@ -244,6 +244,7 @@ fn start(a: *App, ctx: *task.Context) -> i64 {
     desk.size(&a.model, w.width, w.height)
     cfg.configure(&a.model, &a.session.config, o)
     a.model.current = o.space
+    a.previous_space = -1
     if o.wallpaper.len != 0 { current(a).wallpaper = 4 }
     a.motion = !o.no_motion
     a.panel = o.panel

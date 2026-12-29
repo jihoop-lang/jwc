@@ -176,6 +176,63 @@ pub fn test_shortcuts(ctx: *Context) {
     desk.close(d)
 }
 
+// Relative shortcuts send the selected client and remember the workspace last left by any input path.
+pub fn test_workspace_keys(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+Shift+PageUp")
+    expect_equal(num(active(d, "Alpha"), "space"), 4)
+    key(d, "Super+\x60")
+    active(d, "Beta")
+    key(d, "Ctrl+Alt+Shift+PageDown")
+    expect_equal(num(active(d, "Beta"), "space"), 2)
+    key(d, "Ctrl+Alt+\x60")
+    expect_equal(num(space(d, 1), "windows"), 0)
+    key(d, "Super+PageUp")
+    active(d, "Alpha")
+    key(d, "Super+Shift+\x60")
+    expect_equal(num(active(d, "Alpha"), "space"), 1)
+    key(d, "Super+Tab")
+    key(d, "Right")
+    key(d, "Return")
+    active(d, "Beta")
+    key(d, "Super+\x60")
+    active(d, "Alpha")
+    desk.close(d)
+}
+
+// Back is initially empty, wraps across the desktop and ignores same-space focus changes.
+pub fn test_workspace_history(ctx: *Context) {
+    let d = desk.open(ctx, ["--config", desk.profile(ctx), "--workspace", "3", "--no-motion"])
+    window(d, "Alpha", fn n => num(n, "space") == 1)
+    let beta = window(d, "Beta", fn n => num(n, "space") == 2)
+    let id = num(beta, "id")
+    expect_equal(num(desk.status(d), "previous_space"), 0)
+    key(d, "Super+\x60")
+    desk.ctl(d, ["space", "back"])
+    expect_equal(num(desk.status(d), "space"), 3)
+    desk.ctl(d, ["space", "next"])
+    space(d, 4)
+    key(d, "Ctrl+Alt+PageDown")
+    active(d, "Alpha")
+    expect_equal(num(desk.status(d), "previous_space"), 4)
+    desk.ctl(d, ["space", "prev"])
+    space(d, 4)
+    desk.ctl(d, ["focus", format(ctx.mem, f"{id}")])
+    active(d, "Beta")
+    desk.ctl(d, ["space", "2"])
+    expect_equal(num(desk.status(d), "previous_space"), 4)
+    desk.ctl(d, ["space", "back"])
+    space(d, 4)
+    desk.ctl(d, ["space", "back"])
+    active(d, "Beta")
+    panel(d, "desktop")
+    click(d, 100, 16)
+    active(d, "Alpha")
+    key(d, "Super+\x60")
+    active(d, "Beta")
+    desk.close(d)
+}
+
 // Resizing the host changes fullscreen buffers. Leaving fullscreen restores the frame.
 pub fn test_configure(ctx: *Context) {
     let d = desk.pair(ctx)

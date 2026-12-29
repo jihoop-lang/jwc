@@ -27,6 +27,8 @@ fn record(context: *u8, req: ctl.Request, a: *mem.Arena) -> str {
         ctl.Pin(id, on) => if on { format(a, f"pin {id}") } else { format(a, f"unpin {id}") }
         ctl.Send(id, dest) => format(a, f"send {id} {dest}")
         ctl.Space(n) => format(a, f"space {n}")
+        ctl.StepSpace(step) => format(a, f"step {step}")
+        ctl.Back => "back"
         ctl.Layout(mode) => match mode {
             desk.Float => "float", desk.Stack => "stack", desk.Grid => "grid", desk.Scroll => "scroll"
         }
@@ -86,6 +88,9 @@ pub fn test_commands(ctx: *Context) {
     check(ctx, &s, "unpin 82", "unpin 82")
     check(ctx, &s, "send 4 1", "send 4 0")
     check(ctx, &s, "space 4", "space 3")
+    check(ctx, &s, "space prev", "step -1")
+    check(ctx, &s, "space next", "step 1")
+    check(ctx, &s, "space back", "back")
     check(ctx, &s, "layout float", "float")
     check(ctx, &s, "layout master", "stack")
     check(ctx, &s, "layout grid", "grid")
@@ -96,6 +101,7 @@ pub fn test_commands(ctx: *Context) {
     check(ctx, &s, "wallpaper 5", "wallpaper 4")
     check(ctx, &s, "quit", "quit")
     for invalid in ["", "focus 0", "focus 9223372036854775808", "space +1", "space 5",
+        "space next 2", "space back 1", "space previous", "send 1 prev", "space 0",
         "send 1", "send 1 0", "hide -2", "foo", "quit now", "layout unknown",
         "wallpaper 6", "send 3 4 extra", "pin", "unpin -1", "pin 3 4"] {
         check(ctx, &s, str(invalid), "error: invalid command")
@@ -103,7 +109,7 @@ pub fn test_commands(ctx: *Context) {
     check(ctx, &s, "list\0", "error: invalid command")
     check(ctx, &s, repeat(ctx.mem, "x", 95), "error: invalid command")
     check(ctx, &s, repeat(ctx.mem, "x", 96), "error: command too long")
-    expect_equal(s.calls, 19)
+    expect_equal(s.calls, 22)
     ctl.close(&s.control)
 }
 

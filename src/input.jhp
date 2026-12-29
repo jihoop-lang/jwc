@@ -243,6 +243,13 @@ fn snap_key(a: *App, id: i64, side: desk.Snap) {
     animate(a)
 }
 
+fn space_key(a: *App, dest: i64) {
+    if dest < 0 || dest >= desk.SPACES { return }
+    let id = desk.active(&a.model)
+    if shifted(a) && id != 0 { send_window(a, id, dest, true) }
+    else { switch_to(a, dest) }
+}
+
 fn navigate(a: *App, step: i64, move: bool) -> bool {
     let m = &a.model
     let other = desk.neighbor(m, step)
@@ -285,10 +292,10 @@ fn shortcut(a: *App, code: i64) {
         else if id != 0 { open_menu(a, id, -1, -1) }
     }
     else if code == keys.code("Return") { perform(a, act.Terminal) }
-    else if code >= 2 && code < 2 + desk.SPACES {
-        if shifted(a) && id != 0 { send_window(a, id, code - 2, true) }
-        else { switch_to(a, code - 2) }
-    }
+    else if code >= 2 && code < 2 + desk.SPACES { space_key(a, code - 2) }
+    else if code == keys.code("PageUp") { space_key(a, desk.relative_space(&a.model, -1)) }
+    else if code == keys.code("PageDown") { space_key(a, desk.relative_space(&a.model, 1)) }
+    else if code == keys.code("\x60") { space_key(a, a.previous_space) } // Grave accent.
     else if code == keys.code("t") { layout(a, desk.next(current(a).mode)) }
     else if code == keys.code("d") { panel(a, cli.Desktop); show_desktop(a) }
     else if code == keys.code("q") && shifted(a) {

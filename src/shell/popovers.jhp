@@ -119,8 +119,8 @@ fn shortcuts(a: *App) -> bool {
         if scrolling { "Focus column" } else { "Snap left or right" }, "Maximize or restore", "Toggle maximize",
         "Fullscreen", "Minimize", "Close window", "Desktop settings", "Keyboard shortcuts", "End session",
         if scrolling { "Move column" } else { "" }]
-    let hint = if draw.ko { "Super 또는 Ctrl + Alt를 누른 채 아래 키를 누르세요." }
-    else { "Hold Super or Ctrl + Alt with these keys." }
+    let hint = if draw.ko { "Super 또는 Ctrl + Alt와 함께 누르세요.      PgUp / PgDn   앞뒤 공간      \x60   직전 공간" }
+    else { "Hold Super or Ctrl + Alt.      PgUp / PgDn   Cycle workspaces      \x60   Last workspace" }
     if !p.text(draw, hint, g.rect(b.x + PAD, b.y + 53, width - 2 * PAD, 30), 14, false, palette.SECONDARY, p.Left) { return false }
     let rows = (names.len + 1) / 2
     let dy = (height - 142) / rows

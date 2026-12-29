@@ -35,6 +35,8 @@ Start typing in the overview or press Super+Space. The launcher keeps the first 
 
 **Super+Enter** starts `jterm` from PATH. The top bar lists the current workspace's windows. Click an active title to minimize it, or another title to focus or restore it. If there are more windows than fit in the bar, click `+N` for the overview.
 
+**Super+PgUp** and **Super+PgDn** cycle through all four workspaces in number order. **Super+&#96;** (the grave accent key below Esc on a US keyboard) switches back to the workspace you just left. Press it again to toggle between the same two spaces. Add **Shift** to any of these shortcuts to take the focused window with you.
+
 In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.
 
 ## Scroll layout
@@ -102,6 +104,8 @@ rmdir "$dir"
 ```
 
 `status` returns JSON with output size and device, active space and window, panel, pointer, animation state, pending configures and frame statistics. `list` emits one JSON object per window, back to front. `frame` is [x, y, width, height] including decorations. `size` is the committed client [width, height]. `spaces` emits one object per workspace.
+
+Use `space N` to switch by number or `space prev` and `space next` to step in either direction. `space back` switches to the last workspace you left, shown in `status` as `previous_space`. This starts at 0 and Back has no effect until the first switch. Focusing another window on the same workspace preserves this history.
 
 For `scroll`, `spaces` includes the default `column_width` and horizontal `offset` in logical pixels. In `list`, each tile has its own `column_width` percentage. The frame's x coordinate can be negative or beyond the output. Only minimized windows have `hidden` set to true.
 

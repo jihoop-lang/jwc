@@ -46,6 +46,7 @@ jihoop build --offline -O3
 | Super+Space / Enter | 실행기 열기 / 새 터미널 |
 | Super+Tab / 1–4 / 휠 | 전체 보기 / 공간 선택 / 앞뒤 공간으로 이동 |
 | Super+Shift+1–4 | 활성 창을 옮기고 함께 이동 |
+| Super+PgUp / PgDn / 백틱(&#96;) | 앞 공간 / 뒤 공간 / 직전에 쓰던 공간으로 전환. Shift를 함께 누르면 활성 창도 이동 |
 | Alt+Tab / Alt+Shift+Tab | 현재 공간에서 창 전환 |
 | Super+T / [ / ] | 배치 순환 / 주 창 또는 선택한 열의 너비를 5%포인트씩 조절 |
 | Super+← / → | 스크롤 배치에서 이전·다음 열 선택, 다른 배치에서 왼쪽·오른쪽에 붙이기 |
