@@ -7,4 +7,4 @@ pin "gui/compress" git "https://github.com/jihoop-lang/compress.git" rev "34a294
 pin "gui/image" git "https://github.com/jihoop-lang/image.git" rev "c2a7a57444fba0f385d9d7320ce38cd7cec1a52a" commit "c2a7a57444fba0f385d9d7320ce38cd7cec1a52a"
 pin "gui/image/compress" git "https://github.com/jihoop-lang/compress.git" rev "34a294a027458eeb2aaab16fde5c87b7211af7ef" commit "34a294a027458eeb2aaab16fde5c87b7211af7ef"
 pin "gui/tui" git "https://github.com/jihoop-lang/tui.git" rev "c4afd986644064145b087bafcd83bac17f6baf56" commit "c4afd986644064145b087bafcd83bac17f6baf56"
-pin "jway" git "https://github.com/jihoop-lang/jway.git" rev "4a18602ed3fc980d4fc81a44322f38795a5fdeed" commit "4a18602ed3fc980d4fc81a44322f38795a5fdeed"
+pin "jway" git "https://github.com/jihoop-lang/jway.git" rev "74f3825f3083ec2c8562a2913726bb034bd0a79a" commit "74f3825f3083ec2c8562a2913726bb034bd0a79a"
