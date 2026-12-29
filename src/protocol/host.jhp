@@ -58,6 +58,8 @@ fn spawn(h: *Host, ctx: *task.Context, s: *app.Session, fd: i64) -> bool {
     var path = if h.policy { s.options.plugin } else { s.options.shell }
     if !h.policy {
         if path.len == 0 { path = app.sibling(h.arena, "jwc-shell") }
+        // Earlier v1 hosts only accept click and pointer capture areas.
+        task.set_env(&child, "JWC_WORKSPACE_DROP", "1")
         task.set_env(&child, "JWC_ROOT", app.sibling(h.arena, ".."))
         task.set_env(&child, "JWC_WALLPAPER", s.options.wallpaper)
         // Older v1 compositors reject unknown request tags. A separately

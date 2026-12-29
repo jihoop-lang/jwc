@@ -13,6 +13,16 @@ fn tip(a: *App, box: g.Rect, title: str) -> bool {
         p.text(&a.paint, title, g.rect(x + 10, y, width - 20, 28), 13, false, palette.TEXT, p.Left)
 }
 
+fn drop_tip(a: *App, i: i64) -> str {
+    let name = space_title(a, i)
+    if a.state.model.current == i {
+        if a.paint.ko { return format(a.paint.temp, f"{name}에 그대로 두기") }
+        return format(a.paint.temp, f"Keep on {name}")
+    }
+    if a.paint.ko { return format(a.paint.temp, f"{name}에 창 보내기   ·   Shift로 함께 이동") }
+    format(a.paint.temp, f"Move to {name}   ·   Shift to follow")
+}
+
 fn spaces(a: *App, left: i64, step: i64) -> bool {
     let w = &a.win
     let launcher = g.rect(0, 0, left - 6, BAR)
@@ -25,12 +35,15 @@ fn spaces(a: *App, left: i64, step: i64) -> bool {
         let current = a.state.model.current == i
         let occupied = desk.members(&a.state.model, i) > 0
         let hover = hot(a, box)
-        let ink = if current { a.style.accent } else if occupied || hover { palette.TEXT } else { palette.QUIET }
-        if (hover && !g.fill(w, box, palette.HOVER)) ||
-            (current && !g.fill(w, g.rect(box.x + 6, BAR - 2, step - 12, 2), a.style.accent)) ||
+        let drop = a.state.drag.started && a.state.drag.dest == i
+        let ink = if drop { palette.ON_ACCENT } else if current { a.style.accent }
+            else if occupied || hover { palette.TEXT } else { palette.QUIET }
+        if ((hover || drop) && !g.fill(w, box, if drop { a.style.accent } else { palette.HOVER })) ||
+            (current && !drop && !g.fill(w, g.rect(box.x + 6, BAR - 2, step - 12, 2), a.style.accent)) ||
             !p.mono(&a.paint, format(a.paint.temp, f"0{i+1}"), box, 13, current || occupied, ink, p.Center) ||
             !zone(a, box, act.Command(proto.Space(i))) ||
-            (hover && !tip(a, box, space_title(a, i))) { return false }
+            (hover && !tip(a, box, space_title(a, i))) ||
+            (drop && !tip(a, box, drop_tip(a, i))) { return false }
     }
     true
 }

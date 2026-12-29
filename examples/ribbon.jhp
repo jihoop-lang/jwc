@@ -16,9 +16,11 @@ fn margins(width: i64, height: i64) -> jwc.Insets {
 
 fn tab(a: *ui.App, box: g.Rect, name: str, selected: bool, action: jwc.Request) -> bool {
     let hover = ui.hovered(a, box)
-    let bg = if selected { d.CANVAS } else if hover { d.SECONDARY } else { d.TEXT }
+    let drop = match action { jwc.Space(i) => a.state.drag.started && a.state.drag.dest == i, _ => false }
+    let bg = if drop { a.style.accent } else if selected { d.CANVAS } else if hover { d.SECONDARY } else { d.TEXT }
+    let ink = if drop { d.ON_ACCENT } else if selected { d.TEXT } else { d.CANVAS }
     return g.rounded(&a.win, box, 2, bg) &&
-        paint.text(&a.paint, name, paint.expand(box, -3), 13, true, if selected { d.TEXT } else { d.CANVAS }, paint.Center) &&
+        paint.text(&a.paint, name, paint.expand(box, -3), 13, true, ink, paint.Center) &&
         ui.button(a, 0, box, action)
 }
 

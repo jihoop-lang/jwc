@@ -516,6 +516,100 @@ pub fn test_scroll(ctx: *Context) {
     desk.close(d)
 }
 
+// Drop a title on the workspace button without following or snapping the window.
+pub fn test_space_drop(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let initial = active(d, "Alpha")
+    let x = coord(initial, "frame", 0)
+    let y = coord(initial, "frame", 1)
+    let red = (1280 * 10 + 125) * 4 + 2
+    way.key_down(w, "Super")
+    way.motion(w, x + 100, y + 80)
+    way.button(w, "left", true)
+    way.motion(w, 140, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, red) == 255)
+    expect_equal(num(active(d, "Alpha"), "space"), 1)
+    key(d, "Escape")
+    way.button(w, "left", false)
+    way.key_up(w, "Super")
+    way.wait_pixels(w, fn img => desk.channel(img, red) < 90)
+    let kept = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(kept, "frame", i), coord(initial, "frame", i)) }
+    // The current workspace is a safe place to drop a drag that started
+    // by mistake. Neither a corner snap nor a client resize should follow.
+    way.drag(w, x + 130, y + 16, 101, 16, 5)
+    way.sync(w)
+    panel(d, "desktop")
+    let same = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(same, "frame", i), coord(initial, "frame", i)) }
+    way.drag(w, x + 130, y + 16, 140, 16, 5)
+    window(d, "Alpha", fn n => num(n, "space") == 2)
+    expect_equal(num(space(d, 1), "windows"), 1)
+    active(d, "Beta")
+    panel(d, "desktop")
+    click(d, 140, 16)
+    space(d, 2)
+    let restored = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(restored, "frame", i), coord(initial, "frame", i)) }
+    desk.close(d)
+}
+
+// Drag an inactive column and hold Shift on release to follow it. Keep its peers focused until then.
+pub fn test_column_drop(ctx: *Context) {
+    let d = desk.columns(ctx)
+    let w = d.w
+    panel(d, "desktop")
+    let beta = window(d, "Beta", fn n => coord(n, "frame", 0) == 20)
+    let offset = num(space(d, 1), "offset")
+    way.motion(w, 132, coord(beta, "frame", 1) + 16)
+    way.button(w, "left", true)
+    way.motion(w, 140, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, (1280 * 10 + 125) * 4 + 2) == 255)
+    // Pass through one workspace and release on a different one.
+    way.motion(w, 216, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, (1280 * 10 + 201) * 4 + 2) == 255)
+    expect_equal(num(space(d, 1), "offset"), offset)
+    active(d, "Gamma")
+    way.key_down(w, "Shift")
+    way.button(w, "left", false)
+    way.key_up(w, "Shift")
+    expect_equal(num(space(d, 4), "windows"), 1)
+    expect_equal(num(active(d, "Beta"), "id"), num(beta, "id"))
+    key(d, "Super+1")
+    expect_equal(num(space(d, 1), "windows"), 2)
+    active(d, "Gamma")
+    desk.close(d)
+}
+
+// Leaving a compact workspace button resumes edge snapping. A subsequent drop preserves the snap.
+pub fn test_compact_drop(ctx: *Context) {
+    let d = desk.open(ctx, ["--size", "640", "400", "--lang", "ko", "--no-motion",
+            "--", desk.fixture(ctx), "Alpha", "420", "180"])
+    let w = d.w
+    let initial = active(d, "Alpha")
+    panel(d, "desktop")
+    way.motion(w, coord(initial, "frame", 0) + 100, coord(initial, "frame", 1) + 16)
+    way.button(w, "left", true)
+    way.motion(w, 163, 16)
+    let red = (640 * 10 + 151) * 4 + 2
+    way.wait_pixels(w, fn img => desk.channel(img, red) == 255)
+    way.motion(w, 2, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, red) < 90)
+    way.button(w, "left", false)
+    let snapped = window(d, "Alpha", fn n => coord(n, "frame", 2) == 304 && coord(n, "frame", 3) == 166)
+    expect_equal(num(snapped, "space"), 1)
+    panel(d, "desktop")
+    way.drag(w, 110, 62, 131, 16, 4)
+    window(d, "Alpha", fn n => num(n, "space") == 3)
+    panel(d, "desktop")
+    click(d, 131, 16)
+    space(d, 3)
+    let moved = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(moved, "frame", i), coord(snapped, "frame", i)) }
+    desk.close(d)
+}
+
 // A pan changes pixels before release, Escape cancels it, and modified wheel input keeps workspace navigation.
 pub fn test_pan(ctx: *Context) {
     let d = desk.columns(ctx)

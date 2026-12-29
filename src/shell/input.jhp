@@ -3,9 +3,19 @@
 fn target(a: *App, owner: i64, box: g.Rect, action: act.Action) -> bool {
     if a.behind_panel { return true }
     let z = a.zones
-    let capture = match action { act.Search => true, _ => false }
     let count = z.count
-    if count < 0 || count >= z.list.len || !proto.area(&a.connection.frame, box, owner, count + 1, capture) { return false }
+    if count < 0 || count >= z.list.len { return false }
+    let f = &a.connection.frame
+    let destination = match action {
+        act.Command(req) => match req { proto.Space(i) => i, _ => -1 }
+        _ => -1
+    }
+    if a.can_drop && owner == 0 && a.panel == cli.Desktop && destination >= 0 {
+        if !proto.workspace_area(f, box, count + 1, destination) { return false }
+    } else {
+        let capture = match action { act.Search => true, _ => false }
+        if !proto.area(f, box, owner, count + 1, capture) { return false }
+    }
     z.list[count] = Zone { box, owner, action, selected: act.Ignore }
     z.count = count + 1
     true
