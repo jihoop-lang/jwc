@@ -1,4 +1,5 @@
 import "../testing/desktop.jhp" as desk
+import "../src/profile.jhp" as jwc
 import jway.automation as way
 import jway.launch
 import std.task as task
@@ -87,21 +88,26 @@ pub fn test_terminal(ctx: *task.Context) {
     desk.close(d)
 }
 
-fn dialog(ctx: *task.Context, late: bool) {
+struct GtkDialog { exe: str, attach: str, show: str, done: str }
+
+fn gtk_client(ctx: *task.Context) -> GtkDialog {
     task.set_env(ctx, "GDK_BACKEND", "wayland")
     task.set_env(ctx, "GSETTINGS_BACKEND", "memory")
     task.set_env(ctx, "NO_AT_BRIDGE", "1")
     let exe = format(ctx.mem, f"{ctx.tmp}/gtk client")
     task.jihoop(ctx, ["build", "--offline", "testing/dialog.jhp", "-o", exe])
-    let attach = format(ctx.mem, f"{ctx.tmp}/attach")
-    let show = format(ctx.mem, f"{ctx.tmp}/show")
-    let done = format(ctx.mem, f"{ctx.tmp}/done")
-    let d = desk.open(ctx, ["--no-motion", "--layout", "grid", "--", exe, attach, show, done])
+    GtkDialog { exe, attach: format(ctx.mem, f"{ctx.tmp}/attach"),
+                show: format(ctx.mem, f"{ctx.tmp}/show"), done: format(ctx.mem, f"{ctx.tmp}/done") }
+}
+
+fn dialog(ctx: *task.Context, late: bool) {
+    let g = gtk_client(ctx)
+    let d = desk.open(ctx, ["--no-motion", "--layout", "grid", "--", g.exe, g.attach, g.show, g.done])
     let parent = desk.active(d, "Document")
     let id = desk.num(parent, "id")
     let name = format(ctx.mem, f"{id}")
-    if !late { task.write(ctx, attach, "1") }
-    task.write(ctx, show, "1")
+    if !late { task.write(ctx, g.attach, "1") }
+    task.write(ctx, g.show, "1")
     let child = desk.active(d, "Save changes")
     let child_id = desk.num(child, "id")
     let child_name = format(ctx.mem, f"{child_id}")
@@ -109,7 +115,7 @@ fn dialog(ctx: *task.Context, late: bool) {
         expect_equal(desk.coord(child, "frame", 2), 614)
         desk.ctl(d, ["send", name, "2"])
         expect_equal(desk.num(desk.active(d, "Save changes"), "space"), 1)
-        task.write(ctx, attach, "1")
+        task.write(ctx, g.attach, "1")
     } else {
         expect_equal(desk.coord(child, "frame", 2), 324)
         desk.ctl(d, ["send", name, "2"]);
@@ -138,7 +144,7 @@ fn dialog(ctx: *task.Context, late: bool) {
     expect_equal(desk.num(remaining, "id"), child_id)
     desk.ctl(d, ["close", child_name])
     desk.until(d, "list", fn raw => raw.len == 0)
-    task.write(ctx, done, "1")
+    task.write(ctx, g.done, "1")
     desk.close(d)
 }
 
@@ -147,6 +153,40 @@ pub fn test_dialog(ctx: *task.Context) { dialog(ctx, false) }
 
 // GTK can turn a visible tile into a transient for a document already on another workspace.
 pub fn test_reparent(ctx: *task.Context) { dialog(ctx, true) }
+
+// A GTK client can exit during presentation without taking the other tile's input or frames with it.
+pub fn test_disconnect(ctx: *task.Context) {
+    let g = gtk_client(ctx)
+    var doc = jwc.app("Document", [g.exe, g.attach, g.show, g.done])
+    var other = jwc.app("Beta", [desk.fixture(ctx), "Beta"])
+    doc.autostart = true
+    other.autostart = true
+    let config = format(ctx.mem, f"{ctx.tmp}/pair.json")
+    task.write(ctx, config, jwc.encode(ctx.mem, jwc.profile(zeroed([]jwc.Workspace), [doc, other])))
+    let d = desk.open(ctx, ["--no-motion", "--layout", "grid", "--config", config])
+    let parent = desk.window(d, "Document", fn n => desk.coord(n, "size", 0) == 614)
+    let id = desk.num(parent, "id")
+    let beta = desk.window(d, "Beta", fn n => desk.coord(n, "size", 0) == 614)
+    task.write(ctx, g.attach, "1")
+    task.write(ctx, g.show, "1")
+    desk.active(d, "Save changes")
+    desk.ctl(d, ["close", format(ctx.mem, f"{id}")])
+    // Exit as soon as the dialog commits its new tiled size, without
+    // waiting for the compositor to finish delivering frame callbacks.
+    desk.window(d, "Save changes", fn n => desk.coord(n, "size", 0) == 614)
+    task.write(ctx, g.done, "1")
+    let live = desk.window(d, "Beta", fn n => json.enabled(n, "active") && desk.coord(n, "size", 0) == 1240)
+    expect_equal(desk.num(live, "id"), desk.num(beta, "id"))
+    expect_equal(desk.num(desk.status(d), "windows"), 1)
+    let p = (300 * 1280 + 280) * 4
+    way.wait_pixels(d.w, fn img => desk.channel(img, p + 2) == 223 && desk.channel(img, p + 1) == 181)
+    let before = way.info(d.w).frame
+    desk.key(d, "Space")
+    way.wait_pixels_after(d.w, before, 4000, fn img => desk.channel(img, p + 2) == 37 && desk.channel(img, p + 1) == 48)
+    desk.key(d, "Space")
+    way.wait_pixels(d.w, fn img => desk.channel(img, p + 2) == 223 && desk.channel(img, p + 1) == 181)
+    desk.close(d)
+}
 
 // A GTK client with client-side decorations maps and paints into a headless output.
 pub fn test_gtk(ctx: *task.Context) {
