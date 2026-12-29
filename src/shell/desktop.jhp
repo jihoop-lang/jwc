@@ -55,6 +55,7 @@ pub struct App {
     private history: [3]Zones, private zones: *Zones
     private previous: proto.Layer, private shade: proto.Layer, private wallpaper: i64
     private popup: g.Rect, private bar_height: i64
+    private can_drop: bool
     private failed: bool, private behind_panel: bool
 }
 
@@ -80,6 +81,7 @@ include "panels.jhp"
 include "render.jhp"
 
 fn setup(a: *App, ctx: *task.Context) -> bool {
+    a.can_drop = task.getenv(ctx, "JWC_WORKSPACE_DROP") == "1"
     let s = a.state
     // A prebuilt shell can live in a separate installation. Source
     // entries run from a temporary directory and borrow the desktop tree.

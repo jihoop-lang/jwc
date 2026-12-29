@@ -187,6 +187,12 @@ fn update_drag(a: *App) {
         if w == null { cancel(a); return }
         d.box = desk.resized(box, m.insets.title, d.origin, d.edge, dx, dy, w.min_w, w.min_h, w.max_w, w.max_h)
     }
+    if d.kind == Move || d.kind == Swap {
+        // Prefer the workspace the shell actually drew to a snap or
+        // swap underneath it. Leaving the button resumes the preview.
+        d.dest = act.workspace_at(&a.areas, x, y)
+        if d.dest >= 0 { d.snap = desk.Free; d.other = 0 }
+    }
     // The compositor can move an existing layer at input speed. Only
     // changes to its decoration or drop affordance require a new commit.
     a.full = true
@@ -214,6 +220,15 @@ fn finish_drag(a: *App) {
     }
     let n = desk.find(&a.model, d.id)
     if n == null { return }
+    if d.started && (d.kind == Move || d.kind == Swap) && d.dest >= 0 {
+        // A new shell frame can replace the target under a stationary
+        // pointer. Cancel a stale drop instead of redirecting the client.
+        a.seat.last_id = 0
+        if d.dest != n.space && d.dest == act.workspace_at(&a.areas, a.seat.x, a.seat.y) {
+            send_window(a, d.id, d.dest, shifted(a))
+        } else { animate(a) }
+        return
+    }
     if d.kind == Swap && current(a).mode == desk.Scroll { desk.focus(&a.model, d.id) }
     if d.kind == Transfer {
         if !d.started { choose(a, d.id); return }

@@ -32,7 +32,7 @@ To install from this checkout after fetching, run `jihoop install . --offline`. 
 The default backend opens an empty desktop in the current Wayland session. It leaves the login session and physical display modes alone.
 
 1. Press **Super+Enter** to start [jterm](https://github.com/jihoop-lang/jterm) from PATH. To start another program, click **jwc** and type `>jem`, replacing `jem` with the executable name.
-2. Click the four squares at the top right. Drag a live window preview to another workspace, then choose that workspace.
+2. Drag a title bar onto **02** in the top bar. Release to send the window to workspace 2, or hold **Shift** as you release to follow it. Click the four squares at the top right to see live previews of all workspaces.
 3. Click **Floating** to cycle through master, grid and scroll layouts. Right-click the desktop to choose a wallpaper for this workspace or turn off motion.
 
 ![Live overview with Ridge, Beacon, Mesa and Signal](docs/overview.jpg)

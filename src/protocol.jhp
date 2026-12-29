@@ -85,8 +85,10 @@ pub fn place(layer: *Layer, width: i64, height: i64) -> g.Rect {
 }
 
 // Areas are in output coordinates, or relative to their window when owner
-// is nonzero. Only the shell knows what a token in a given commit means.
-pub struct Area { box: g.Rect, owner: i64, token: i64, capture: bool }
+// is nonzero. Tokens are opaque. A drop destination is an explicit part
+// of an output area, independent of the shell's ordinary click handling.
+pub type Drop = NoDrop | SpaceDrop(i64)
+pub struct Area { box: g.Rect, owner: i64, token: i64, capture: bool, drop: Drop }
 pub struct Areas { list: [MAX_AREAS]Area, count: i64 }
 pub fn hit(areas: *Areas, owner: i64, x: i64, y: i64) -> i64 {
     var i = areas.count
@@ -97,6 +99,15 @@ pub fn hit(areas: *Areas, owner: i64, x: i64, y: i64) -> i64 {
         if area.owner == owner && g.contains(area.box, x, y) { return i + 1 }
     }
     0
+}
+
+pub fn workspace_at(areas: *Areas, x: i64, y: i64) -> i64 {
+    let index = hit(areas, 0, x, y) - 1
+    if index < 0 || index >= areas.list.len { return -1 }
+    match areas.list[index].drop {
+        SpaceDrop(i) => i
+        NoDrop => -1
+    }
 }
 
 // Requests are applied by the compositor after re-resolving their IDs.
@@ -133,13 +144,29 @@ pub fn request(f: *Frame, r: Request) -> bool {
     true
 }
 
-pub fn area(f: *Frame, box: g.Rect, owner: i64, token: i64, capture: bool) -> bool {
+pub fn valid_area(a: Area) -> bool {
+    if !g.bounded(a.box) || a.owner < 0 || a.token <= 0 { return false }
+    match a.drop {
+        NoDrop => true
+        SpaceDrop(i) => a.owner == 0 && !a.capture && i >= 0 && i < desk.SPACES
+    }
+}
+
+fn register(f: *Frame, region: Area) -> bool {
     let a = &f.areas
     let count = a.count
-    if count < 0 || count >= a.list.len || !g.bounded(box) || owner < 0 || token <= 0 { return false }
-    a.list[count] = Area { box, owner, token, capture }
+    if count < 0 || count >= a.list.len || !valid_area(region) { return false }
+    a.list[count] = region
     a.count = count + 1
     true
+}
+
+pub fn area(f: *Frame, box: g.Rect, owner: i64, token: i64, capture: bool) -> bool {
+    register(f, Area { box, owner, token, capture, drop: NoDrop })
+}
+
+pub fn workspace_area(f: *Frame, box: g.Rect, token: i64, space: i64) -> bool {
+    register(f, Area { box, owner: 0, token, capture: false, drop: SpaceDrop(space) })
 }
 
 // The policy connection accepts only initial placements. In particular
@@ -194,8 +221,7 @@ pub fn valid(f: *Frame, width: i64, height: i64) -> bool {
         if bytes > MAX_BYTES { return false }
     }
     for i in 0..regions {
-        let a = &f.areas.list[i]
-        if !g.bounded(a.box) || a.owner < 0 || a.token <= 0 { return false }
+        if !valid_area(f.areas.list[i]) { return false }
     }
     true
 }

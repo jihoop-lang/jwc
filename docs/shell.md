@@ -56,6 +56,8 @@ Start with `ui.defaults()` in [ribbon.jhp](../examples/ribbon.jhp). Override `ba
 
 Draw a clickable region and register `ui.button(a, owner, box, request)`. Use owner 0 for output coordinates and a window ID for title controls relative to its frame. A protocol workspace index starts at **0**, so `jwc.Space(2)` selects the third workspace. The compositor retains the hit map for the frame actually presented. A pure drag translates existing layers. A client resize is committed on release.
 
+An output button registered with `ui.button(a, 0, box, jwc.Space(i))` also accepts window drops on the desktop. To highlight it during a drag, check `a.state.drag.started && a.state.drag.dest == i`. The [ribbon](../examples/ribbon.jhp) uses this with named workspaces. The host checks the topmost area again on release and cancels a drop if the destination has changed.
+
 For complete control over surfaces, run `./out/jwc --empty --shell examples/panel.jhp`. This client needs no desktop theme or fonts. It draws four workspace tabs with Canvas, reserves 48 logical pixels at the top and leaves windows undecorated. Right-click a tab to request keyboard focus with `jwc.Show(jwc.Custom)`. The bar changes color. Press 1–4 to select a workspace or Escape to return focus to the application.
 
 ## jwc-shell-v1
@@ -70,5 +72,7 @@ JWC opens a private Unix stream socket pair per selected peer. The child inherit
 4. The last matching input area wins. A press contains the presented serial and an opaque token. Modal panels take keyboard focus until dismissed. A policy peer receives newly mapped windows without seat events or application launch arguments. It can only propose placements for the IDs in its own configure.
 
 The [value types](../src/protocol.jhp) and [codec](../src/protocol/wire.jhp) define the wire order. Four little-endian 64-bit words hold the `JWC1` magic, message type (1 configure or 2 commit), total byte length and positive serial. Strings are byte-counted and padded to eight bytes. New layer pixels travel in one descriptor containing tightly packed premultiplied BGRA8 buffers in layer order. The default shell uses a memfd. The compositor copies these buffers into textures. This transfer is separate from direct DMA-BUF sampling of application content.
+
+Independent clients can use `jwc.workspace_area(frame, box, token, i)` when the host sets `JWC_WORKSPACE_DROP=1`. The final word of an area keeps tags 0 and 1 for ordinary and capturing areas. Tag `2 + i` marks workspace `i` on an output area. The click token is independent of the destination. With an older host, use `jwc.area(frame, box, 0, token, false)` for clicks alone.
 
 Each packet is limited to 1 MiB, 48 layers, 192 hit areas, 128 queued inputs and 32 requests. The layer budget is 768 MiB in total. The response deadline is six seconds for the first configure and 2.5 seconds thereafter. A malformed or stalled peer loses its connection. See [protocol tests](../tests/protocol.jhp) and [private display tests](../tests/shell.jhp).

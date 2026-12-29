@@ -96,6 +96,21 @@ pub fn test_profile(ctx: *task.Context) {
     desk.close(d)
 }
 
+// The ribbon's wider second button wins where the default bar would send a window to workspace four.
+pub fn test_ribbon_drop(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--config", desk.ribbon(ctx), "--no-motion"])
+    let initial = active(d, "Alpha")
+    ready(d)
+    way.drag(d.w, 340, coord(initial, "frame", 1) + 16, 206, 25, 4)
+    window(d, "Alpha", fn n => num(n, "space") == 2)
+    expect_equal(num(space(d, 1), "windows"), 0)
+    ready(d)
+    way.click(d.w)
+    expect_equal(desk.field(space(d, 2), "name"), "Files")
+    expect_equal(num(active(d, "Alpha"), "id"), num(initial, "id"))
+    desk.close(d)
+}
+
 // A placement plugin works without a desktop or a connection to its input.
 pub fn test_policy(ctx: *task.Context) {
     let d = desk.open(ctx, ["--no-shell", "--plugin", "examples/rules.jhp", "--no-motion",

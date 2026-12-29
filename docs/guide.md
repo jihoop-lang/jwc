@@ -56,6 +56,12 @@ Each workspace remembers its own position. The top bar arrows step between colum
 
 The width is a percentage of the work area including a share of the gap. With no tile focused, changing the width sets the default for new columns. A window keeps its width when you move it or change layouts. To snap a tiled window to one side in floating mode, use **Tile left** or **Tile right** from its title menu.
 
+## Move a window between workspaces
+
+Drag a title bar onto a workspace number in the top bar. You can also hold **Super** and drag with the left button from anywhere in the window. The destination lights up as you pass over it. Release to send just the window, or hold **Shift** when you release to follow it. This works with tiles and scroll columns as well as floating windows.
+
+Press **Esc** or drop on the current workspace to keep the original placement. Move away from the button to resume snapping or swapping. To see the other windows first, press **Super+Tab** and drag a live preview to another workspace.
+
 ## Configuration
 
 The [example profile](../examples/studio.json) adds Jem, jterm and Firefox to the launcher. It starts no applications automatically. Adjust each `argv` to match the programs installed on your PATH.

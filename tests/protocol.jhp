@@ -179,6 +179,40 @@ pub fn test_bounds() {
     expect_equal(p.hit(&f.areas, 9, 60, 24), 0)
 }
 
+// Workspace drops use the topmost output area. A token remains independent of its destination.
+pub fn test_workspace_area(ctx: *Context) {
+    let data = mem.alloc(ctx.mem, wire.CAPACITY)
+    var f = zeroed(p.Frame)
+    f.serial = 5
+    let box = g.rect(20, 4, 40, 24)
+    expect(!p.workspace_area(&f, box, 307, -1))
+    expect(!p.workspace_area(&f, box, 307, desk.SPACES))
+    expect_equal(f.areas.count, 0)
+    expect(p.workspace_area(&f, box, 307, 0))
+    expect(p.area(&f, box, 15, 2, false))
+    expect(p.area(&f, g.rect(38, 4, 8, 24), 0, 1, true))
+    expect(p.workspace_area(&f, g.rect(46, 4, 20, 24), 901, desk.SPACES - 1))
+    expect(p.permitted(&f, false) && !p.permitted(&f, true))
+    let len = wire.encode_frame(data, &f)
+    var got = zeroed(p.Frame)
+    expect(wire.decode_frame(data, len, &got) && p.valid(&got, 640, 400))
+    expect_equal(got.areas.list[0].token, 307)
+    expect(got.areas.list[2].capture && !got.areas.list[3].capture)
+    expect_equal(p.workspace_at(&got.areas, 20, 20), 0)
+    expect_equal(p.workspace_at(&got.areas, 38, 20), -1)
+    expect_equal(p.workspace_at(&got.areas, 55, 20), desk.SPACES - 1)
+    expect_equal(p.workspace_at(&got.areas, 66, 20), -1)
+    if len < 16 || len > wire.CAPACITY { fail("invalid area packet") }
+    data[len - 16] = (desk.SPACES + 2) as u8
+    expect(!wire.decode_frame(data, len, &got))
+    let target = &f.areas.list[0]
+    target.owner = 8
+    expect(!p.valid(&f, 640, 400) && wire.encode_frame(data, &f) == 0)
+    target.owner = 0
+    target.capture = true
+    expect(!p.valid(&f, 640, 400) && wire.encode_frame(data, &f) == 0)
+}
+
 // Only the policy peer may return a placement. It cannot draw layers or borrow the shell's actions.
 pub fn test_policy(ctx: *Context) {
     let data = mem.alloc(ctx.mem, wire.CAPACITY)
