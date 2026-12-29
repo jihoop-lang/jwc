@@ -82,6 +82,7 @@ fn zoom(a: *App, id: i64, on: bool, full: bool) {
     if w.requested_serial == before { way.respond(w) }
     let n = desk.find(&a.model, id)
     if !ok || n == null { return }
+    cancel_preview(a, n)
     n.maximized = w.maximized
     n.fullscreen = w.fullscreen
     let t = target(a, id)

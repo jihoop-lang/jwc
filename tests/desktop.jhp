@@ -518,6 +518,79 @@ pub fn test_drag(ctx: *Context) {
     desk.close(d)
 }
 
+// Show desktop discards a live move before the button comes up.
+pub fn test_drag_desktop(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    let width = coord(alpha, "frame", 2)
+    let sample = (1280 * (y + 160) + x + width + 80) * 4 + 2
+    let before = way.pixels(w)
+    let wallpaper = desk.channel(before, sample)
+    expect(wallpaper != 0x21)
+    way.motion(w, x + 120, y + 16)
+    way.button(w, "left", true)
+    way.motion(w, x + 260, y + 46)
+    way.wait_pixels(w, fn img => desk.channel(img, sample) == 0x21)
+    key(d, "Super+d")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    way.wait_pixels(w, fn img => desk.channel(img, sample) == wallpaper)
+    way.button(w, "left", false)
+    key(d, "Super+d")
+    let restored = active(d, "Alpha")
+    expect_equal(coord(restored, "frame", 0), x)
+    expect_equal(coord(restored, "frame", 1), y)
+    desk.close(d)
+}
+
+// A maximize shortcut interrupts a resize. Release cannot undo the shortcut.
+pub fn test_drag_maximize(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let width = coord(alpha, "frame", 2)
+    let height = coord(alpha, "frame", 3)
+    let x = coord(alpha, "frame", 0) + width - 1
+    let y = coord(alpha, "frame", 1) + height - 1
+    way.motion(w, x, y)
+    way.button(w, "left", true)
+    way.motion(w, x + 70, y + 30)
+    key(d, "Super+Up")
+    window(d, "Alpha", fn n => json.enabled(n, "maximized"))
+    way.button(w, "left", false)
+    way.sync(w)
+    expect(json.enabled(active(d, "Alpha"), "maximized"))
+    key(d, "Super+Down")
+    let restored = window(d, "Alpha", fn n => !json.enabled(n, "maximized"))
+    expect_equal(coord(restored, "frame", 2), width)
+    expect_equal(coord(restored, "frame", 3), height)
+    desk.close(d)
+}
+
+// The keyboard snap takes precedence over an unfinished title drag.
+pub fn test_drag_snap(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    way.motion(w, x + 120, y + 16)
+    way.button(w, "left", true)
+    way.motion(w, x + 180, y + 46)
+    key(d, "Super+Left")
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == 20)
+    way.button(w, "left", false)
+    way.sync(w)
+    expect_equal(coord(active(d, "Alpha"), "frame", 0), 20)
+    key(d, "Super+Down")
+    let restored = window(d, "Alpha", fn n => coord(n, "frame", 2) == coord(alpha, "frame", 2))
+    expect_equal(coord(restored, "frame", 0), x)
+    expect_equal(coord(restored, "frame", 1), y)
+    desk.close(d)
+}
+
 // A live thumbnail can be dropped onto an empty workspace without losing focus.
 pub fn test_overview(ctx: *Context) {
     let d = desk.pair(ctx)

@@ -59,7 +59,7 @@ fn choose(a: *App, id: i64) {
 fn minimize(a: *App, id: i64) {
     let n = desk.find(&a.model, id)
     if n == null || n.hidden { return }
-    if a.drag.id == id || a.drag.kind == Pan { cancel(a) }
+    cancel_preview(a, n)
     if a.seat.grab.root == id { release_pointer(a) }
     if desk.active(&a.model) == id { dismiss(a) }
     target(a, id).tucked = false
@@ -69,6 +69,7 @@ fn minimize(a: *App, id: i64) {
 
 // Only restore windows that Show desktop itself minimized.
 fn show_desktop(a: *App) {
+    cancel(a)
     let m = &a.model
     var storage = zeroed(desk.Order)
     let order = desk.ordered(m, m.current, true, true, &storage)
