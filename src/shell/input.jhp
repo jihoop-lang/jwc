@@ -14,10 +14,11 @@ fn target(a: *App, owner: i64, box: g.Rect, action: act.Action) -> bool {
 fn zone(a: *App, box: g.Rect, action: act.Action) -> bool { target(a, 0, box, action) }
 
 fn send(a: *App, req: proto.Request) {
-    // Later strokes in this batch can change the edit buffer before
-    // commit. Snapshot a literal executable name at activation time.
+    // A cut or another keystroke can change the field before the frame
+    // is sent. Retain borrowed text at the time of the request.
     let command = match req {
         proto.Execute(name) => proto.Execute(str(clone(u8, a.paint.temp, name)))
+        proto.Copy(text) => proto.Copy(str(clone(u8, a.paint.temp, text)))
         _ => req
     }
     if !proto.request(&a.connection.frame, command) { a.failed = true }
@@ -49,43 +50,22 @@ fn results(a: *App, r: *act.Result) {
 }
 
 fn edit(a: *App, e: g.Event) {
-    let f = a.search
-    match ui.edit(f, null, e) {
-        ui.Changed => { a.selection = 0; a.first_row = 0 }
-        ui.PasteUnavailable => {
-            // Offscreen fields have no connection to the parent seat.
-            // Only an explicit copy, cut or paste gesture requests access.
-            match e {
-                g.Stroke(code, mods) => {
-                    if code == ('v' as i64) || code == ('V' as i64) || code == g.INSERT {
-                        f.paste = true
-                        f.discard = false
-                        send(a, proto.Paste)
-                    } else if f.cursor != f.anchor {
-                        let start = min(f.cursor, f.anchor)
-                        let end = max(f.cursor, f.anchor)
-                        let value = ui.value(f)
-                        if start < 0 || end < start || end > value.len { return }
-                        send(a, proto.Copy(str(clone(u8, a.paint.temp, value[start..end]))))
-                        if code == ('x' as i64) || code == ('X' as i64) { edit(a, g.Stroke(g.DELETE, 0)) }
-                    }
-                }
-                _ => {}
-            }
+    let result = ui.edit_with_clipboard(a.search, e, fn request => {
+        if !a.parent_clipboard { return false }
+        match request {
+            ui.CopyText(text) => { send(a, proto.Copy(text)) }
+            ui.RequestPaste => { send(a, proto.Paste) }
         }
+        !a.failed
+    })
+    match result {
+        ui.Changed => { a.selection = 0; a.first_row = 0 }
         _ => {}
     }
 }
 
-// The visible results still describe the committed query. Enter can arrive
-// with a paste request, before the compositor has even received the request.
-fn query_ready(a: *App) -> bool {
-    let f = a.search
-    f.pending.len == 0 && (!f.paste || f.discard)
-}
-
 fn activate(a: *App, action: act.Action) {
-    if !query_ready(a) { return }
+    if !ui.can_submit(a.search) { return }
     match action {
         act.Run(name) => { send(a, proto.Execute(name)) }
         _ => { panel(a, cli.Desktop); perform(a, action) }
@@ -132,7 +112,7 @@ fn stroke(a: *App, code: i64, mods: i64) {
         if code == 13 { select_entry(a, a.selection); return }
         let page = mods == 0 && (code == g.PAGE_UP || code == g.PAGE_DOWN)
         if page || code == 9 || code == g.UP || code == g.DOWN || code == g.BACK_TAB {
-            if !query_ready(a) { return }
+            if !ui.can_submit(a.search) { return }
             var r = zeroed(act.Result)
             results(a, &r)
             if page {

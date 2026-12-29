@@ -41,6 +41,8 @@ Use Up, Down or Tab to select a result. Page Up and Page Down move one page at a
 
 Typing `>jem` treats everything after `>` as one executable name, preserving spaces within the name. Use a configured `argv`, the `--` delimiter or a terminal for arguments.
 
+When running inside another Wayland desktop, the launcher uses that desktop's clipboard. Select part of the query with Shift+Left or Shift+Right. Copy with Ctrl+C or Ctrl+Insert, cut with Ctrl+X or Shift+Delete, and paste with Ctrl+V or Shift+Insert. Applications inside JWC share a separate clipboard.
+
 While the input method is composing text or the clipboard is loading, the launcher keeps the previous results visible. Wait for the new query to appear, then press Enter or click a result. Early presses and clicks are ignored.
 
 **Super+Enter** starts `jterm` from PATH. The top bar lists the current workspace's windows. Click an active title to minimize it, or another title to focus or restore it. If there are more windows than fit in the bar, click `+N` for the overview.

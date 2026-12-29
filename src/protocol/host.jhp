@@ -4,6 +4,7 @@
 import "../protocol.jhp" as p
 import "wire.jhp" as wire
 import "../launch.jhp" as app
+import "../options.jhp" as cli
 import canvas as g
 import jway as way
 import jway.launch
@@ -59,6 +60,7 @@ fn spawn(h: *Host, ctx: *task.Context, s: *app.Session, fd: i64) -> bool {
     if !h.policy {
         if path.len == 0 { path = app.sibling(h.arena, "jwc-shell") }
         task.set_env(&child, "JWC_ROOT", app.sibling(h.arena, ".."))
+        task.set_env(&child, "JWC_PARENT_CLIPBOARD", if s.options.backend == cli.Nested { "1" } else { "0" })
         task.set_env(&child, "JWC_WALLPAPER", s.options.wallpaper)
     }
     if path.len == 0 { return false }

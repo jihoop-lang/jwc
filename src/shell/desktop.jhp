@@ -56,6 +56,7 @@ pub struct App {
     private previous: proto.Layer, private shade: proto.Layer, private wallpaper: i64
     private popup: g.Rect, private bar_height: i64
     private failed: bool, private behind_panel: bool
+    private parent_clipboard: bool
 }
 
 fn screen(a: *App) -> g.Rect { g.rect(0, 0, a.win.width, a.win.height) }
@@ -99,6 +100,8 @@ fn setup(a: *App, ctx: *task.Context) -> bool {
         return false
     }
     a.search = ui.field(ctx.mem, 512)
+    // Keep the v1 behavior when an older host omits the hint.
+    a.parent_clipboard = task.getenv(ctx, "JWC_PARENT_CLIPBOARD") != "0"
     if !art.open(&a.win, &a.gallery, ctx.mem, wallpapers, task.getenv(ctx, "JWC_WALLPAPER")) {
         put(2, "jwc-shell: cannot load wallpaper\n")
         return false

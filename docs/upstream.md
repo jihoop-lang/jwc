@@ -32,7 +32,7 @@ GUI provides the BMP writer in `gui/src/capture.jhp`. A program with only Canvas
 
 ## Clipboard access from an offscreen field
 
-With a GUI field and no parent window, `edit(field, null, Stroke(...))` returns `PasteUnavailable` for copy, cut and paste. [The desktop client](../src/shell/input.jhp) uses the field's public selection and pending-paste state to route these operations to the parent seat. A clipboard callback in `gui/widgets/field.jhp` could keep selection changes and delayed replies entirely in the widget. Check `shell/edit` and `shell/terminal`.
+[The desktop client](../src/shell/input.jhp) passes a callback to GUI's `edit_with_clipboard`. It saves the selected bytes before a cut and forwards paste requests to the compositor. The field handles the reply. Use `can_submit` before accepting a launcher result while composing or pasting. Check `shell/clipboard_keys`, `shell/edit`, `shell/paste_enter` and `shell/terminal`.
 
 ## Installing the desktop shell
 
