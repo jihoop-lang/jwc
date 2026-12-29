@@ -52,6 +52,8 @@ Each tiled window gets its own full-height column. Open three terminals with **S
 | Super+Shift+wheel or Super+horizontal wheel | Step through columns. Super+vertical wheel still switches workspaces. |
 | Super+middle button drag | Pan the strip. Release to apply or press Esc to cancel. |
 
+With **Super** held, a wheel event can span several workspaces or columns. Smaller movements add up until they reach a full step. Releasing Super clears any partial step.
+
 Each workspace remembers its own position. The top bar arrows step between columns. Choosing a title, a launcher result or a preview in the overview brings the whole column into view. **Alt+Tab** still wraps around and includes minimized windows.
 
 The width is a percentage of the work area including a share of the gap. With no tile focused, changing the width sets the default for new columns. A window keeps its width when you move it or change layouts. To snap a tiled window to one side in floating mode, use **Tile left** or **Tile right** from its title menu.

@@ -243,13 +243,15 @@ fn snap_key(a: *App, id: i64, side: desk.Snap) {
     animate(a)
 }
 
-fn navigate(a: *App, step: i64, move: bool) {
+fn navigate(a: *App, step: i64, move: bool) -> bool {
     let m = &a.model
     let other = desk.neighbor(m, step)
-    if other == 0 { return }
-    if !move { choose(a, other); return }
+    if other == 0 { return false }
+    if !move { choose(a, other); return true }
     switch_to(a, m.current)
-    if desk.swap(m, desk.active(m), other) { animate(a) }
+    if !desk.swap(m, desk.active(m), other) { return false }
+    animate(a)
+    true
 }
 
 fn shortcut(a: *App, code: i64) {

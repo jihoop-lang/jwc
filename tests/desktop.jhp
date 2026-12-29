@@ -308,6 +308,79 @@ pub fn test_pan(ctx: *Context) {
     desk.close(d)
 }
 
+// A single multi-step wheel event wraps workspaces and carries its fraction into the next event.
+pub fn test_workspace_wheel(ctx: *Context) {
+    let d = desk.open(ctx, ["--empty", "--no-motion"])
+    let w = d.w
+    way.motion(w, 240, 260)
+    way.key_down(w, "Super")
+    way.scroll(w, 25, 0)
+    space(d, 3)
+    way.scroll(w, 5, 0)
+    space(d, 4)
+    way.scroll(w, -45, 0)
+    way.scroll(w, -5, 0)
+    space(d, 3)
+    way.scroll(w, -30, 0)
+    space(d, 4)
+    way.scroll(w, 6, 0)
+    way.key_up(w, "Super")
+    way.key_down(w, "Super")
+    way.scroll(w, 4, 0)
+    way.sync(w)
+    expect_equal(num(desk.status(d), "space"), 4)
+    way.scroll(w, 6, 0)
+    way.key_up(w, "Super")
+    space(d, 1)
+    desk.close(d)
+}
+
+// Both axes preserve partial column steps, stop at the ends and leave vertical navigation independent.
+pub fn test_column_wheel(ctx: *Context) {
+    let d = desk.columns(ctx)
+    let w = d.w
+    way.motion(w, 240, 260)
+    way.key_down(w, "Super")
+    way.key_down(w, "Shift")
+    way.scroll(w, -20, 0)
+    active(d, "Alpha")
+    expect_equal(num(space(d, 1), "offset"), 0)
+    way.scroll(w, 15, 0)
+    active(d, "Beta")
+    way.scroll(w, 5, 0)
+    active(d, "Gamma")
+    way.key_up(w, "Shift")
+    way.scroll(w, 0, -15)
+    active(d, "Beta")
+    way.scroll(w, 0, -5)
+    active(d, "Alpha")
+    way.scroll(w, 0, 500)
+    active(d, "Gamma")
+    expect_equal(num(space(d, 1), "offset"), 626)
+    way.scroll(w, 0, 5)
+    way.scroll(w, 5, 0)
+    way.sync(w)
+    expect_equal(num(desk.status(d), "space"), 1)
+    way.scroll(w, 5, 0)
+    way.key_up(w, "Super")
+    space(d, 2)
+    desk.close(d)
+}
+
+// A partial wheel step survives a menu selection change.
+pub fn test_menu_wheel(ctx: *Context) {
+    let d = desk.pair(ctx)
+    way.motion(d.w, 40, 80)
+    key(d, "Super+w")
+    panel(d, "window")
+    way.scroll(d.w, 15, 0)
+    way.scroll(d.w, 5, 0)
+    key(d, "Return")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    active(d, "Beta")
+    desk.close(d)
+}
+
 // A clipped column can be picked or used as a drop target without scrolling underneath a held button.
 pub fn test_scroll_drag(ctx: *Context) {
     let d = desk.columns(ctx)

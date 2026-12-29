@@ -152,34 +152,43 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
     }
 }
 
+// One wheel detent is ten logical pixels, each in 1/256 units.
+const WHEEL_STEP = 2560
+
 fn scroll(a: *App, dx: i64, dy: i64) {
     let b = &a.seat
     if a.drag.kind != Idle || (!b.inside && b.buttons == 0) { return }
-    if a.panel != cli.Desktop || modifier(a) {
-        if a.panel == cli.Desktop && current(a).mode == desk.Scroll &&
-            (shifted(a) || (dx != 0 && dy == 0)) {
-            b.dy = 0
-            b.dx += if dx != 0 { dx } else { dy }
-            if b.dx >= 2560 || b.dx <= -2560 {
-                let step = if b.dx > 0 { 1 } else { -1 }
-                b.dx = 0
-                navigate(a, step, false)
-            }
-            return
-        }
+    if a.panel != cli.Desktop {
         b.dx = 0
         b.dy += dy
-        if b.dy >= 2560 || b.dy <= -2560 {
-            let step = if b.dy > 0 { 1 } else { -1 }
+        if b.dy >= WHEEL_STEP || b.dy <= -WHEEL_STEP {
+            enqueue(a, act.Wheel(if b.dy > 0 { 1 } else { -1 }))
+            b.dy = b.dy % WHEEL_STEP
+        }
+        return
+    }
+    if modifier(a) {
+        // A single axis event may contain several steps. Changing focus
+        // releases the pointer, so restore the fraction after navigation.
+        if current(a).mode == desk.Scroll && (shifted(a) || (dx != 0 && dy == 0)) {
             b.dy = 0
-            if a.panel != cli.Desktop { enqueue(a, act.Wheel(step)) }
-            else { switch_to(a, (a.model.current + desk.SPACES + step) % desk.SPACES) }
+            let total = b.dx + (if dx != 0 { dx } else { dy })
+            let step = if total > 0 { 1 } else { -1 }
+            var remaining = limit(total / WHEEL_STEP, -way.MAX_WINDOWS, way.MAX_WINDOWS)
+            while remaining != 0 && navigate(a, step, false) { remaining -= step }
+            b.dx = total % WHEEL_STEP
+        } else {
+            b.dx = 0
+            let total = b.dy + dy
+            let steps = total / WHEEL_STEP
+            if steps != 0 { switch_to(a, desk.relative_space(&a.model, steps)) }
+            b.dy = total % WHEEL_STEP
         }
         return
     }
     b.dx += dx
     b.dy += dy
-    if a.panel == cli.Desktop && (b.dx / 256 != 0 || b.dy / 256 != 0) {
+    if b.dx / 256 != 0 || b.dy / 256 != 0 {
         // A shortcut may have moved a client underneath a stationary
         // pointer since the last motion. Scroll the presented occurrence.
         if b.buttons == 0 { hover(a, b.x, b.y) }
@@ -274,6 +283,8 @@ fn handle(a: *App, e: g.Event) {
             b.over_divider = false
             b.hover = 0
             b.over_button = 0
+            b.dx = 0
+            b.dy = 0
             if b.buttons == 0 { way.clear_pointer(&a.server) }
             refresh_shell(a)
         }

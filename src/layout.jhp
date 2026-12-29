@@ -45,6 +45,10 @@ pub fn current(m: *Model) -> *Space {
 
 pub fn active(m: *Model) -> i64 { current(m).active }
 
+pub fn relative_space(m: *Model, steps: i64) -> i64 {
+    (m.current + SPACES + steps % SPACES) % SPACES
+}
+
 pub fn find(m: *Model, id: i64) -> *Window {
     if id <= 0 { return null }
     for i in 0..way.MAX_WINDOWS { if m.windows[i].id == id { return &m.windows[i] } }
