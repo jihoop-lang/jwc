@@ -37,6 +37,16 @@ Start typing in the overview or press Super+Space. The launcher keeps the first 
 
 In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.
 
+## Move or resize with the keyboard
+
+Press **Super+G** to move the focused floating window or **Super+R** to resize it. You can release Super after pressing the shortcut. **Ctrl+Alt** also works in place of Super. A configured application shortcut takes priority.
+
+1. Use the arrows to move by 16 logical pixels. Hold **Shift** for one pixel at a time. When resizing, the upper-left corner stays fixed and the arrows adjust the right or bottom edge.
+2. Press **Tab** to switch between moving and resizing the same preview. The bottom of the screen shows the window position or client size. The preview stays inside the work area and respects the app's size limits.
+3. Press **Enter** to apply both changes together or **Esc** to discard them. Clicking or losing focus also cancels the preview.
+
+For a tiled window, use **Super+P** first to float it above the tiles. For a snapped, maximized or fullscreen window, use **Super+↓** to restore it first.
+
 ## Scroll layout
 
 Start with `./out/jwc --layout scroll`. In a running session choose **Scroll** in Settings, search for **Scroll layout** in the launcher, or run `jwc ctl /path/to/control layout scroll` for the current workspace.

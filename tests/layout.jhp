@@ -302,6 +302,49 @@ pub fn test_resize() {
     expect(big.height + big.y == start.height + start.y)
 }
 
+// A saved snap does not block pinning a tile. Restoring zoom takes priority.
+pub fn test_placement() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 1, 0, 400, 300))
+    let n = desk.find(&m, 1)
+    expect(desk.placement(&m, n) == desk.Adjustable)
+    n.snap = desk.West
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    desk.current(&m).mode = desk.Scroll
+    expect(desk.placement(&m, n) == desk.PinFirst)
+    n.maximized = true
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    n.maximized = false
+    n.fullscreen = true
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    n.fullscreen = false
+    n.pinned = true
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    n.snap = desk.Free
+    expect(desk.placement(&m, n) == desk.Adjustable)
+}
+
+// Keyboard steps stay in the work area and constrain only the edited dimension.
+pub fn test_keyboard() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 640, 400)
+    expect(desk.reserve(&m, desk.Insets { left: 10, top: 40, right: 10, bottom: 20, title: 32 }))
+    let start = g.rect(125, 80, 320, 240)
+    let edge = desk.nudge(&m, start, false, 999, 999, 0, 0, 0, 0)
+    expect(edge.x == 310 && edge.y == 140)
+    let step = desk.nudge(&m, edge, false, -1, 0, 0, 0, 0, 0)
+    expect(step.x == 309 && step.y == edge.y)
+    let wide = desk.nudge(&m, step, true, 16, 0, 0, 0, 0, 0)
+    expect(wide.width == 321 && wide.x == step.x && wide.height == step.height)
+    let narrow = desk.nudge(&m, wide, true, -999, 0, 180, 0, 400, 144)
+    expect(narrow.width == 180 && narrow.height == wide.height)
+    let short = desk.nudge(&m, narrow, true, 0, -999, 0, 100, 0, 144)
+    expect(short.height == 132 && short.y == narrow.y)
+    let tall = desk.nudge(&m, short, true, 0, 999, 0, 100, 0, 144)
+    expect(tall.height == 176 && tall.width == narrow.width)
+}
+
 // Layout changes, ordering and snapping leave a window's saved floating size intact.
 pub fn test_restore() {
     var m = zeroed(desk.Model)

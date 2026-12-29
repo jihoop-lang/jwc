@@ -252,6 +252,8 @@ fn navigate(a: *App, step: i64, move: bool) {
     if desk.swap(m, desk.active(m), other) { animate(a) }
 }
 
+include "placement.jhp"
+
 fn shortcut(a: *App, code: i64) {
     if code < 0 || code >= a.session.config.shortcuts.len { return }
     let entry = a.session.config.shortcuts[code]
@@ -261,6 +263,10 @@ fn shortcut(a: *App, code: i64) {
         return
     }
     let id = desk.active(&a.model)
+    if code == keys.code("g") || code == keys.code("r") {
+        begin_placement(a, if code == keys.code("g") { Move } else { Resize })
+        return
+    }
     if current(a).mode == desk.Scroll {
         if code == keys.code("c") {
             cancel(a)
@@ -332,6 +338,14 @@ fn raw(a: *App, code: i64, down: bool) {
         }
         if a.closing { a.closing = false; invalidate(a); return }
         if a.server.popup_grab != 0 { dismiss(a); return }
+    }
+    if a.drag.keyboard {
+        if code == keys.code("Return") || code == 96 { finish_drag(a) } // Enter or keypad Enter.
+        else if code == 15 {
+            a.drag.kind = if a.drag.kind == Move { Resize } else { Move }
+            refresh_shell(a)
+        }
+        return
     }
     if modifier(a) { shortcut(a, code); return }
     if alt(a) && code == 15 {

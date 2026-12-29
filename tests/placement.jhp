@@ -1,0 +1,175 @@
+import "../testing/desktop.jhp" as desk
+import "../testing/desktop.jhp" { num, coord, key, active, space, window, panel, click }
+import jway.automation as way
+import std.json
+import std.task { Context }
+import std.testing { expect_equal }
+
+// Move with Super still held, switch to resize and apply both changes once.
+pub fn test_move(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    let width = coord(alpha, "size", 0)
+    let right = (1280 * (y + 120) + x + width + 8) * 4 + 2
+    way.key_down(d.w, "Super")
+    key(d, "g")
+    key(d, "Right")
+    way.key_up(d.w, "Super")
+    way.motion(d.w, 90, 120)
+    key(d, "Shift+Down")
+    key(d, "Tab")
+    key(d, "Right")
+    key(d, "Space")
+    let preview = active(d, "Alpha")
+    expect_equal(coord(preview, "frame", 0), x)
+    expect_equal(coord(preview, "size", 0), width)
+    way.wait_pixels(d.w, fn img => desk.channel(img, right) == 0x21)
+    key(d, "Return")
+    let moved = window(d, "Alpha", fn n => coord(n, "size", 0) == width + 16)
+    expect_equal(coord(moved, "frame", 0), x + 16)
+    expect_equal(coord(moved, "frame", 1), y + 1)
+    expect_equal(coord(moved, "size", 1), coord(alpha, "size", 1))
+    // Space belongs to the client again after committing the preview.
+    key(d, "Space")
+    way.wait_pixels(d.w, fn img => desk.channel(img, right) == 0x25)
+    desk.close(d)
+}
+
+// The alternate modifier can start a resize without a mouse or a Super key.
+pub fn test_resize(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let alpha = active(d, "Alpha")
+    let width = coord(alpha, "size", 0)
+    let height = coord(alpha, "size", 1)
+    key(d, "Ctrl+Alt+r")
+    key(d, "Left")
+    key(d, "Shift+Up")
+    key(d, "Return")
+    let resized = window(d, "Alpha", fn n => coord(n, "size", 0) == width - 16 &&
+        coord(n, "size", 1) == height - 1)
+    expect_equal(coord(resized, "frame", 0), coord(alpha, "frame", 0))
+    expect_equal(coord(resized, "frame", 1), coord(alpha, "frame", 1))
+    desk.close(d)
+}
+
+// Escape, focus loss and a click cancel the preview and consume the click.
+pub fn test_cancel(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    let width = coord(alpha, "size", 0)
+    let right = (1280 * (y + 120) + x + width + 8) * 4 + 2
+    for exit in 0..3 {
+        key(d, "Super+r")
+        key(d, "Right")
+        way.wait_pixels(w, fn img => desk.channel(img, right) == 0x21)
+        if exit == 0 { key(d, "Escape") }
+        else if exit == 1 { way.blur(w); way.sync(w); way.focus(w) }
+        else { click(d, 1026, 16) }
+        key(d, "Return")
+        panel(d, "desktop")
+        way.wait_pixels(w, fn img => desk.channel(img, right) != 0x21)
+        expect_equal(coord(active(d, "Alpha"), "size", 0), width)
+    }
+    desk.close(d)
+}
+
+// Configured applications, open panels and existing drags take precedence.
+pub fn test_priority(ctx: *Context) {
+    let d = desk.pair_with_key(ctx, "r")
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    key(d, "Super+/")
+    panel(d, "shortcuts")
+    key(d, "Super+g")
+    key(d, "Escape")
+    panel(d, "desktop")
+    way.motion(d.w, x + 120, y + 16)
+    way.button(d.w, "left", true)
+    key(d, "Super+g")
+    way.motion(d.w, x + 180, y + 16)
+    way.button(d.w, "left", false)
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == x + 60)
+    key(d, "Super+g")
+    key(d, "Left")
+    key(d, "Super+q")
+    key(d, "Super+r")
+    key(d, "Return")
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == x + 44)
+    expect_equal(num(desk.status(d), "windows"), 2)
+    desk.close(d)
+}
+
+// A placement shortcut alone cannot change layout or discard a snap.
+pub fn test_floating(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+Left")
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == 20)
+    key(d, "Super+g")
+    key(d, "Right")
+    key(d, "Return")
+    expect_equal(coord(active(d, "Alpha"), "frame", 0), 20)
+    key(d, "Super+Down")
+    key(d, "Super+t")
+    let tile = window(d, "Alpha", fn n => coord(n, "size", 0) == 712)
+    key(d, "Super+r")
+    key(d, "Left")
+    key(d, "Return")
+    expect_equal(coord(active(d, "Alpha"), "size", 0), coord(tile, "size", 0))
+    expect_equal(desk.field(space(d, 1), "layout"), "master")
+    key(d, "Super+p")
+    let pinned = window(d, "Alpha", fn n => json.enabled(n, "pinned"))
+    let x = coord(pinned, "frame", 0)
+    key(d, "Super+g")
+    key(d, "Shift+Left")
+    key(d, "Return")
+    window(d, "Alpha", fn n => json.enabled(n, "pinned") && coord(n, "frame", 0) == x - 1)
+    expect_equal(desk.field(space(d, 1), "layout"), "master")
+    desk.close(d)
+}
+
+fn feedback_strip(img: str) -> str {
+    let from = 640 * 340 * 4
+    if img.len <= from { return "" }
+    str(img[from..])
+}
+
+// A one-pixel step updates the Korean readout before the frame changes.
+pub fn test_feedback(ctx: *Context) {
+    let d = desk.open(ctx, ["--size", "640", "400", "--no-motion", "--lang", "ko",
+            "--", desk.fixture(ctx), "Alpha", "340", "176"])
+    let alpha = active(d, "Alpha")
+    panel(d, "desktop")
+    let before = feedback_strip(way.pixels(d.w))
+    key(d, "Super+g")
+    let move = way.wait_pixels(d.w, fn img => feedback_strip(img) != before)
+    key(d, "Shift+Right")
+    let step = way.wait_pixels(d.w, fn img => feedback_strip(img) != feedback_strip(move))
+    key(d, "Tab")
+    way.wait_pixels(d.w, fn img => feedback_strip(img) != feedback_strip(step))
+    expect_equal(coord(active(d, "Alpha"), "frame", 0), coord(alpha, "frame", 0))
+    key(d, "Escape")
+    way.wait_pixels(d.w, fn img => feedback_strip(img) == before)
+    desk.close(d)
+}
+
+// Without a shell, hold an arrow to the edge and reverse by one pixel.
+pub fn test_repeat(ctx: *Context) {
+    let d = desk.open(ctx, ["--no-shell", "--no-motion", "--", desk.fixture(ctx), "Alpha", "1184", "260"])
+    let before = active(d, "Alpha")
+    let pixel = (1280 * 400 + 1274) * 4 + 2
+    expect_equal(coord(before, "frame", 0), 48)
+    key(d, "Super+g")
+    way.key_down(d.w, "Right")
+    way.wait_pixels(d.w, fn img => desk.channel(img, pixel) == 0x21)
+    way.key_up(d.w, "Right")
+    key(d, "Shift+Left")
+    key(d, "Return")
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == 95)
+    desk.close(d)
+}

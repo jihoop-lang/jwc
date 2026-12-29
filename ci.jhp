@@ -27,7 +27,7 @@ pub fn display(ctx: *Context) {
         targets.display(ctx)
         set_env(ctx, "JWAY", format(ctx.mem, f"{ctx.root}/out/jway"))
     } else { build(ctx) }
-    let groups = ["desktop", "shell", "clients"]
+    let groups = ["desktop", "placement", "shell", "clients"]
     let cases = if ctx.args.len == 0 { groups[..] } else { ctx.args }
     let flags = ["test", ctx.opt, "--offline"]
     jihoop(ctx, arguments(ctx, flags[..if ctx.offline { 3 } else { 2 }], cases))

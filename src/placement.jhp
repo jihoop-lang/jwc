@@ -1,0 +1,35 @@
+// Keyboard placement shares the pointer preview and single commit.
+fn begin_placement(a: *App, kind: Drag) {
+    if a.panel != cli.Desktop || a.closing || a.drag.kind != Idle || a.server.popup_grab != 0 ||
+        a.seat.field || a.seat.buttons != 0 { return }
+    let n = desk.find(&a.model, desk.active(&a.model))
+    if n == null || n.hidden { return }
+    match desk.placement(&a.model, n) {
+        desk.PinFirst => { notify(a, "Pin the window first with Super + P"); return }
+        desk.RestoreFirst => { notify(a, "Restore the window first with Super + ↓"); return }
+        desk.Adjustable => {}
+    }
+    release_pointer(a)
+    a.seat.last_id = 0
+    gesture(a, kind, desk.area(&a.model, n), 0)
+    a.drag.id = n.id
+    a.drag.keyboard = true
+}
+
+// The parent emits one translated stroke per repeat. Tab, Escape and
+// Enter use the physical scan so repeating them cannot toggle twice.
+fn adjust_placement(a: *App, code: i64, mods: i64) {
+    let step = if (mods & g.SHIFT) != 0 { 1 } else { 16 }
+    let dx = if code == g.LEFT { -step } else if code == g.RIGHT { step } else { 0 }
+    let dy = if code == g.UP { -step } else if code == g.DOWN { step } else { 0 }
+    if dx == 0 && dy == 0 { return }
+    let d = &a.drag
+    let w = way.window(&a.server, d.id)
+    if !way.mapped(w) { cancel(a); return }
+    let b = d.box
+    let r = desk.nudge(&a.model, b, d.kind == Resize, dx, dy, w.min_w, w.min_h, w.max_w, w.max_h)
+    if r.x == b.x && r.y == b.y && r.width == b.width && r.height == b.height { return }
+    d.box = r
+    d.started = true
+    invalidate(a)
+}

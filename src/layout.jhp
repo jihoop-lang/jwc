@@ -585,6 +585,28 @@ pub fn resized(box: g.Rect, title: i64, origin: g.Rect, edge: i64, dx: i64, dy: 
     b
 }
 
+// A tile's snap belongs to its saved floating frame. Pin the tile before
+// considering that snap, but always restore a zoomed window first.
+pub type Placement = Adjustable | PinFirst | RestoreFirst
+
+pub fn placement(m: *Model, n: *Window) -> Placement {
+    if n.fullscreen || n.maximized { return RestoreFirst }
+    if tiled(m, n) { return PinFirst }
+    if n.snap != Free { return RestoreFirst }
+    Adjustable
+}
+
+// Each step starts at the visible preview. Reversing direction at a
+// boundary takes effect immediately, even after many repeated arrows.
+pub fn nudge(m: *Model, frame: g.Rect, resize: bool, dx: i64, dy: i64,
+    min_w: i64, min_h: i64, max_w: i64, max_h: i64) -> g.Rect {
+    let box = work(m)
+    if !resize { return fit(box, g.rect(frame.x + dx, frame.y + dy, frame.width, frame.height)) }
+    // Keep the top-left corner fixed and constrain only the selected axis.
+    let edge = (if dx == 0 { 0 } else { 8 }) | (if dy == 0 { 0 } else { 2 })
+    resized(box, m.insets.title, frame, edge, dx, dy, min_w, min_h, max_w, max_h)
+}
+
 pub fn mix(a: g.Rect, b: g.Rect, t: i64) -> g.Rect {
     if t == 1000 { return b }
     let u = 1000 - t
