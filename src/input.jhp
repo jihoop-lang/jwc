@@ -224,7 +224,7 @@ fn finish_drag(a: *App) {
         else {
             if n.maximized { zoom(a, d.id, false, false) }
             n.snap = d.snap
-            if d.snap == desk.Free { n.loose = d.box }
+            if d.snap == desk.Free { desk.place(n, d.box) }
         }
     }
     if d.started { a.seat.last_id = 0 }
