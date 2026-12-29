@@ -1,4 +1,5 @@
 pub import "layout.jhp" as layout
+pub import "launcher.jhp" as launcher
 pub import "direct.jhp" as direct
 pub import "options.jhp" as options
 pub import "date.jhp" as date

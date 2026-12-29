@@ -111,6 +111,44 @@ pub fn test_launcher(ctx: *Context) {
     desk.close(d)
 }
 
+// A minimized window on a different workspace is searchable beyond the title bar's display limit.
+pub fn test_long_title(ctx: *Context) {
+    let prefix = text.repeat(ctx.mem, "한", 60)
+    let name = format(ctx.mem, f"{prefix} Straße Café")
+    let d = desk.open(ctx, ["--no-motion", "--", desk.fixture(ctx), name])
+    let id = num(active(d, name), "id")
+    key(d, "Super+-")
+    window(d, name, fn n => json.enabled(n, "hidden"))
+    key(d, "Super+2")
+    space(d, 2)
+    key(d, "Super+Space")
+    way.text(d.w, "café　STRASSE", "", -1, -1)
+    key(d, "Return")
+    expect_equal(num(active(d, name), "id"), id)
+    expect_equal(num(space(d, 1), "windows"), 1)
+    desk.close(d)
+}
+
+// Page keys use the visible row count and stop at either end of a short launcher.
+pub fn test_launcher_pages(ctx: *Context) {
+    let d = desk.open(ctx, ["--size", "640", "400", "--launcher", "--no-motion"])
+    panel(d, "launcher")
+    // Seven rows fit. Move from Workspaces to Scroll layout.
+    key(d, "PageUp")
+    key(d, "Down")
+    key(d, "PageDown")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect_equal(desk.field(space(d, 1), "layout"), "scroll")
+    key(d, "Super+Space")
+    key(d, "PageDown")
+    key(d, "PageDown")
+    key(d, "PageUp")
+    key(d, "Return")
+    panel(d, "shortcuts")
+    desk.close(d)
+}
+
 // Overflow remains reachable after a narrow resize, including from the last task.
 pub fn test_overflow(ctx: *Context) {
     let d = desk.pair(ctx)

@@ -51,12 +51,14 @@ fn overlay(a: *App) -> bool {
     }
 }
 
+fn launcher_rows(a: *App) -> i64 { limit((a.win.height - BAR - 120) / ROW, 3, 10) }
+
 fn launcher(a: *App) -> bool {
     let w = &a.win
     let draw = &a.paint
     var r = zeroed(act.Result)
     results(a, &r)
-    let capacity = limit((w.height - BAR - 120) / ROW, 3, 10)
+    let capacity = launcher_rows(a)
     let rows = limit(r.count, 1, capacity)
     let width = min(536, w.width - 32)
     // Keep the field stationary as filtering shortens the result list.
@@ -115,8 +117,11 @@ fn launcher(a: *App) -> bool {
     }
     let foot = b.y + b.height - 36
     // Keep the error alongside the query, even on a short display.
-    let alert = a.state.toast.len > 0
+    let ready = query_ready(a)
+    let alert = ready && a.state.toast.len > 0
     let help = if alert { tr(a, a.state.toast) }
+    else if !ready && a.search.pending.len > 0 { tr(a, "Finish composing to choose a result") }
+    else if !ready { tr(a, "Waiting for clipboard text") }
     else if r.literal { if draw.ko { "Enter   실행      Esc   취소" } else { "Enter   Run      Esc   Cancel" } }
     else if draw.ko { "↑ ↓   이동      Enter   열기      >   프로그램 실행" }
     else { "↑ ↓   Navigate      Enter   Open      >   Run a program" }
