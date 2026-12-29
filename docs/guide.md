@@ -51,6 +51,8 @@ While the input method is composing text or the clipboard is loading, the launch
 
 **Super+Enter** starts `jterm` from PATH. The top bar lists the current workspace's windows. Click an active title to minimize it, or another title to focus or restore it. If there are more windows than fit in the bar, click `+N` for the overview.
 
+**Super+PgUp** and **Super+PgDn** cycle through all four workspaces in number order. **Super+&#96;** (the grave accent key below Esc on a US keyboard) switches back to the workspace you just left. Press it again to toggle between the same two spaces. Add **Shift** to any of these shortcuts to take the focused window with you.
+
 In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.
 
 ## Move or resize with the keyboard
@@ -77,6 +79,8 @@ Each tiled window gets its own full-height column. Open three terminals with **S
 | Super+[ or Super+] | Narrow or widen the selected column by five percentage points. |
 | Super+Shift+wheel or Super+horizontal wheel | Step through columns. Super+vertical wheel still switches workspaces. |
 | Super+middle button drag | Pan the strip. Release to apply or press Esc to cancel. |
+
+With **Super** held, a wheel event can span several workspaces or columns. Smaller movements add up until they reach a full step. Releasing Super clears any partial step.
 
 Each workspace remembers its own position. The top bar arrows step between columns. Choosing a title, a launcher result or a preview in the overview brings the whole column into view. **Alt+Tab** still wraps around and includes minimized windows.
 
@@ -126,6 +130,8 @@ rmdir "$dir"
 ```
 
 `status` returns JSON with output size and device, active space and window, panel, pointer, animation state, pending configures and frame statistics. `list` emits one JSON object per window, back to front. `frame` is [x, y, width, height] including decorations. `size` is the committed client [width, height]. `spaces` emits one object per workspace.
+
+Use `space N` to switch by number or `space prev` and `space next` to step in either direction. `space back` switches to the last workspace you left, shown in `status` as `previous_space`. This starts at 0 and Back has no effect until the first switch. Focusing another window on the same workspace preserves this history.
 
 For `scroll`, `spaces` includes the default `column_width` and horizontal `offset` in logical pixels. In `list`, each tile has its own `column_width` percentage. The frame's x coordinate can be negative or beyond the output. Only minimized windows have `hidden` set to true.
 

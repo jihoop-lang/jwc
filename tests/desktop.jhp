@@ -201,6 +201,63 @@ pub fn test_shortcuts(ctx: *Context) {
     desk.close(d)
 }
 
+// Relative shortcuts send the selected client and remember the workspace last left by any input path.
+pub fn test_workspace_keys(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+Shift+PageUp")
+    expect_equal(num(active(d, "Alpha"), "space"), 4)
+    key(d, "Super+\x60")
+    active(d, "Beta")
+    key(d, "Ctrl+Alt+Shift+PageDown")
+    expect_equal(num(active(d, "Beta"), "space"), 2)
+    key(d, "Ctrl+Alt+\x60")
+    expect_equal(num(space(d, 1), "windows"), 0)
+    key(d, "Super+PageUp")
+    active(d, "Alpha")
+    key(d, "Super+Shift+\x60")
+    expect_equal(num(active(d, "Alpha"), "space"), 1)
+    key(d, "Super+Tab")
+    key(d, "Right")
+    key(d, "Return")
+    active(d, "Beta")
+    key(d, "Super+\x60")
+    active(d, "Alpha")
+    desk.close(d)
+}
+
+// Back is initially empty, wraps across the desktop and ignores same-space focus changes.
+pub fn test_workspace_history(ctx: *Context) {
+    let d = desk.open(ctx, ["--config", desk.profile(ctx), "--workspace", "3", "--no-motion"])
+    window(d, "Alpha", fn n => num(n, "space") == 1)
+    let beta = window(d, "Beta", fn n => num(n, "space") == 2)
+    let id = num(beta, "id")
+    expect_equal(num(desk.status(d), "previous_space"), 0)
+    key(d, "Super+\x60")
+    desk.ctl(d, ["space", "back"])
+    expect_equal(num(desk.status(d), "space"), 3)
+    desk.ctl(d, ["space", "next"])
+    space(d, 4)
+    key(d, "Ctrl+Alt+PageDown")
+    active(d, "Alpha")
+    expect_equal(num(desk.status(d), "previous_space"), 4)
+    desk.ctl(d, ["space", "prev"])
+    space(d, 4)
+    desk.ctl(d, ["focus", format(ctx.mem, f"{id}")])
+    active(d, "Beta")
+    desk.ctl(d, ["space", "2"])
+    expect_equal(num(desk.status(d), "previous_space"), 4)
+    desk.ctl(d, ["space", "back"])
+    space(d, 4)
+    desk.ctl(d, ["space", "back"])
+    active(d, "Beta")
+    panel(d, "desktop")
+    click(d, 100, 16)
+    active(d, "Alpha")
+    key(d, "Super+\x60")
+    active(d, "Beta")
+    desk.close(d)
+}
+
 // Resizing the host changes fullscreen buffers. Leaving fullscreen restores the frame.
 pub fn test_configure(ctx: *Context) {
     let d = desk.pair(ctx)
@@ -383,6 +440,79 @@ pub fn test_pan(ctx: *Context) {
     space(d, 2)
     key(d, "Super+1")
     expect_equal(num(space(d, 1), "offset"), 626)
+    desk.close(d)
+}
+
+// A single multi-step wheel event wraps workspaces and carries its fraction into the next event.
+pub fn test_workspace_wheel(ctx: *Context) {
+    let d = desk.open(ctx, ["--empty", "--no-motion"])
+    let w = d.w
+    way.motion(w, 240, 260)
+    way.key_down(w, "Super")
+    way.scroll(w, 25, 0)
+    space(d, 3)
+    way.scroll(w, 5, 0)
+    space(d, 4)
+    way.scroll(w, -45, 0)
+    way.scroll(w, -5, 0)
+    space(d, 3)
+    way.scroll(w, -30, 0)
+    space(d, 4)
+    way.scroll(w, 6, 0)
+    way.key_up(w, "Super")
+    way.key_down(w, "Super")
+    way.scroll(w, 4, 0)
+    way.sync(w)
+    expect_equal(num(desk.status(d), "space"), 4)
+    way.scroll(w, 6, 0)
+    way.key_up(w, "Super")
+    space(d, 1)
+    desk.close(d)
+}
+
+// Both axes preserve partial column steps, stop at the ends and leave vertical navigation independent.
+pub fn test_column_wheel(ctx: *Context) {
+    let d = desk.columns(ctx)
+    let w = d.w
+    way.motion(w, 240, 260)
+    way.key_down(w, "Super")
+    way.key_down(w, "Shift")
+    way.scroll(w, -20, 0)
+    active(d, "Alpha")
+    expect_equal(num(space(d, 1), "offset"), 0)
+    way.scroll(w, 15, 0)
+    active(d, "Beta")
+    way.scroll(w, 5, 0)
+    active(d, "Gamma")
+    way.key_up(w, "Shift")
+    way.scroll(w, 0, -15)
+    active(d, "Beta")
+    way.scroll(w, 0, -5)
+    active(d, "Alpha")
+    way.scroll(w, 0, 500)
+    active(d, "Gamma")
+    expect_equal(num(space(d, 1), "offset"), 626)
+    way.scroll(w, 0, 5)
+    way.scroll(w, 5, 0)
+    way.sync(w)
+    expect_equal(num(desk.status(d), "space"), 1)
+    way.scroll(w, 5, 0)
+    way.key_up(w, "Super")
+    space(d, 2)
+    desk.close(d)
+}
+
+// A partial wheel step survives a menu selection change.
+pub fn test_menu_wheel(ctx: *Context) {
+    let d = desk.pair(ctx)
+    way.motion(d.w, 40, 80)
+    key(d, "Super+w")
+    panel(d, "window")
+    way.scroll(d.w, 15, 0)
+    way.scroll(d.w, 5, 0)
+    key(d, "Return")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    active(d, "Beta")
     desk.close(d)
 }
 

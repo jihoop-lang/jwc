@@ -1,5 +1,6 @@
 import "../testing/desktop.jhp" as desk
 import "../testing/desktop.jhp" { active, coord, key, num, space, window }
+import "../src/profile.jhp" as jwc
 import jway.automation as way
 import std.json
 import std.process as proc
@@ -30,6 +31,24 @@ pub fn test_bare(ctx: *task.Context) {
     let alpha = window(d, "Alpha", fn w => coord(w, "size", 0) == 1280 && coord(w, "size", 1) == 800)
     expect_equal(coord(alpha, "frame", 1), 0)
     expect_equal(coord(alpha, "frame", 3), 800)
+    desk.close(d)
+}
+
+// The standalone compositor can revisit a workspace and still honors configured shortcuts.
+pub fn test_workspace_keys(ctx: *task.Context) {
+    var entry = jwc.app("Custom", [desk.fixture(ctx), "Custom"])
+    entry.key = "PageDown"
+    let config = desk.write_profile(ctx, jwc.profile(zeroed([]jwc.Workspace), [entry]))
+    let d = desk.open(ctx, ["--config", config, "--no-motion", "--no-shell"])
+    key(d, "Super+PageDown")
+    expect_equal(num(active(d, "Custom"), "space"), 1)
+    key(d, "Super+Shift+PageDown")
+    expect_equal(num(active(d, "Custom"), "space"), 2)
+    key(d, "Super+\x60")
+    expect_equal(num(space(d, 1), "windows"), 0)
+    desk.ctl(d, ["space", "back"])
+    active(d, "Custom")
+    expect_equal(num(desk.status(d), "shell_pid"), 0)
     desk.close(d)
 }
 

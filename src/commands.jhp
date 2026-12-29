@@ -39,6 +39,9 @@ fn switch_to(a: *App, space: i64) {
     release_pointer(a)
     panel(a, cli.Desktop)
     if a.model.current != space {
+        // Only real switches advance history. Re-focusing a window or
+        // dismissing an overlay on this workspace leaves Back intact.
+        a.previous_space = a.model.current
         a.model.current = space
         animate(a)
     }
@@ -250,6 +253,7 @@ fn status(a: *App, arena: *mem.Arena) -> str {
     append(b, format(arena, f"\"insets\":[{insets.left},{insets.top},{insets.right},{insets.bottom}],\"title_height\":{insets.title},"))
     append(b, format(arena, f"\"backend\":\"{mode}\",\"device\":{device},\"size\":[{a.win.width},{a.win.height}],"))
     append(b, format(arena, f"\"space\":{a.model.current+1},\"active\":{desk.active(&a.model)},\"windows\":{a.model.count},"))
+    append(b, format(arena, f"\"previous_space\":{a.previous_space+1},"))
     append(b, format(arena, f"\"panel\":\"{overlay}\",\"motion\":{boolean(a.motion)},\"moving\":{boolean(a.moving)},"))
     append(b, format(arena, f"\"pointer\":[{a.seat.x},{a.seat.y}],\"inside\":{boolean(a.seat.inside)},\"pending\":{a.pending},"))
     append(b, format(arena, f"\"frames\":{a.frames},\"damage_pixels\":{render.damage_pixels},\"frame_ns\":{render.frame_ns}"))
@@ -322,6 +326,8 @@ fn command(context: *u8, req: ctl.Request, arena: *mem.Arena) -> str {
         ctl.Pin(n, on) => { pin(a, n, on) }
         ctl.Send(n, dest) => { send_window(a, n, dest, false) }
         ctl.Space(n) => { switch_to(a, n) }
+        ctl.StepSpace(step) => { switch_to(a, desk.relative_space(&a.model, step)) }
+        ctl.Back => { switch_to(a, a.previous_space) }
         ctl.Layout(mode) => { layout(a, mode) }
         ctl.Overview => {
             if !host.live(&a.shell) { return "error: no shell" }

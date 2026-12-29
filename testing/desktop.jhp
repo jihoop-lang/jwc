@@ -151,7 +151,7 @@ pub fn fixture(ctx: *task.Context) -> str {
     exe
 }
 
-fn write_profile(ctx: *task.Context, p: jwc.Profile) -> str {
+pub fn write_profile(ctx: *task.Context, p: jwc.Profile) -> str {
     let path = format(ctx.mem, f"{ctx.tmp}/test profile.json")
     task.write(ctx, path, jwc.encode(ctx.mem, p))
     path

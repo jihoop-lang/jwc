@@ -1,6 +1,19 @@
 import "../src/layout.jhp" as desk
 import std.testing { expect, expect_equal }
 
+// Relative navigation wraps by the whole signed displacement without mutating focus.
+pub fn test_relative_space() {
+    var m = zeroed(desk.Model)
+    m.current = 2
+    expect_equal(desk.relative_space(&m, 0), 2)
+    expect_equal(desk.relative_space(&m, 1), 3)
+    expect_equal(desk.relative_space(&m, 6), 0)
+    expect_equal(desk.relative_space(&m, -7), 3)
+    expect_equal(desk.relative_space(&m, 9223372036854775807), 1)
+    expect_equal(desk.relative_space(&m, -9223372036854775807), 3)
+    expect_equal(m.current, 2)
+}
+
 // A focused window follows its workspace and falls back to its last visible peer.
 pub fn test_focus() {
     var m = zeroed(desk.Model)
