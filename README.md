@@ -1,4 +1,4 @@
-# jwc 0.2.0
+# jwc 0.3.0
 
 [Korean](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
 

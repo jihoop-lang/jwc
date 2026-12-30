@@ -1,4 +1,4 @@
-# jwc 0.2.0
+# jwc 0.3.0
 
 [English](README.md) · [실행 영상](docs/jwc.mp4) · [명령과 설정](docs/guide.ko.md) · [배경화면](docs/artwork.ko.md)
 

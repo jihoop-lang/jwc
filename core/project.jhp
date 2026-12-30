@@ -3,11 +3,11 @@ import std.package *
 // Standalone build and dependency check for the compositor.
 pub fn project() = Package {
     name: "jwc",
-    version: "0.2.0",
+    version: "0.3.0",
     entry: "main.jhp",
 }
 
 pub fn dependencies() = [
-    git("canvas", "https://github.com/jihoop-lang/canvas.git", rev("1916d65d6842db7780b772b4157a8be8bc85c821")),
-    git("jway", "https://github.com/jihoop-lang/jway.git", rev("b54b57564c0fe882581b7e3f9e2f59b7ca65a35a")),
+    git("canvas", "https://github.com/jihoop-lang/canvas.git", rev("73a88fd06b97b0017452bdbc18bc7a2989d91b19")),
+    git("jway", "https://github.com/jihoop-lang/jway.git", rev("bba5fe1ed1b441d44b01962f766baa8efe212cb3")),
 ]
