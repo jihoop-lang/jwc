@@ -1,6 +1,19 @@
 import "../src/layout.jhp" as desk
 import std.testing { expect, expect_equal }
 
+// Relative navigation wraps by the whole signed displacement without mutating focus.
+pub fn test_relative_space() {
+    var m = zeroed(desk.Model)
+    m.current = 2
+    expect_equal(desk.relative_space(&m, 0), 2)
+    expect_equal(desk.relative_space(&m, 1), 3)
+    expect_equal(desk.relative_space(&m, 6), 0)
+    expect_equal(desk.relative_space(&m, -7), 3)
+    expect_equal(desk.relative_space(&m, 9223372036854775807), 1)
+    expect_equal(desk.relative_space(&m, -9223372036854775807), 3)
+    expect_equal(m.current, 2)
+}
+
 // A focused window follows its workspace and falls back to its last visible peer.
 pub fn test_focus() {
     var m = zeroed(desk.Model)
@@ -45,6 +58,29 @@ pub fn test_order() {
     desk.remove(&m, 21)
     let after = desk.ordered(&m, 0, false, false, &storage)
     expect(after.len == 1 && after[0].window.id == 22)
+}
+
+// Preview traversal on another workspace wraps independently of focus, stacking and slot reuse.
+pub fn test_cycle_in() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 101, 0, 600, 320))
+    expect(desk.add(&m, 102, 1, 600, 320) && desk.add(&m, 103, 1, 320, 340))
+    desk.hide(&m, 102)
+    expect_equal(desk.cycle_in(&m, 1, 0, 1), 102)
+    expect_equal(desk.cycle_in(&m, 1, 0, -1), 103)
+    expect_equal(desk.cycle_in(&m, 1, 103, 1), 102)
+    expect_equal(desk.cycle_in(&m, 1, 102, -1), 103)
+    expect(desk.find(&m, 102).hidden)
+    expect_equal(desk.active(&m), 101)
+    expect_equal(m.spaces[1].active, 103)
+    desk.remove(&m, 102)
+    expect(desk.add(&m, 104, 1, 400, 300))
+    expect_equal(desk.cycle_in(&m, 1, 102, 1), 103)
+    expect_equal(desk.cycle_in(&m, 1, 102, -1), 104)
+    expect_equal(desk.cycle_in(&m, 2, 0, 1), 0)
+    expect_equal(desk.cycle_in(&m, -1, 0, 1), 0)
+    expect_equal(desk.cycle_in(&m, desk.SPACES, 0, -1), 0)
 }
 
 // Pinned windows leave the tiles and stay over the focused client except during fullscreen.
@@ -166,6 +202,82 @@ pub fn test_scroll() {
     expect_equal(desk.column_percent(&m), 55)
     d.mode = desk.Float
     expect_equal(desk.area(&m, added).width, 300)
+}
+
+// Transient families move together while separately placed and minimized dialogs keep their own state.
+pub fn test_transients() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    m.spaces[0].mode = desk.Grid
+    m.spaces[1].mode = desk.Scroll
+    for id in 1..=6 { expect(desk.add(&m, id, 0, 320, 240)) }
+    expect(desk.reparent(&m, 3, 2) && desk.reparent(&m, 4, 3))
+    expect(desk.reparent(&m, 5, 2) && desk.reparent(&m, 6, 2))
+    expect(!desk.reparent(&m, 2, 4) && !desk.reparent(&m, 2, 2) && !desk.reparent(&m, 2, 109))
+    desk.send(&m, 6, 3)
+    desk.hide(&m, 5)
+    desk.focus(&m, 4)
+    desk.send(&m, 2, 1)
+    expect_equal(desk.active(&m), 1)
+    expect_equal(m.spaces[1].active, 4)
+    expect_equal(desk.members(&m, 1), 4)
+    expect_equal(desk.find(&m, 6).space, 3)
+    expect(desk.find(&m, 5).hidden)
+    let dialog = desk.find(&m, 4)
+    expect(!desk.tiled(&m, dialog) && desk.transient_for(dialog) == 3)
+    desk.remove(&m, 3)
+    expect(desk.transient_for(dialog) == 2 && dialog.dialog)
+    desk.remove(&m, 2)
+    expect(desk.transient_for(dialog) == 0 && desk.tiled(&m, dialog))
+    expect(!desk.find(&m, 6).dialog && desk.find(&m, 5).hidden)
+    expect(desk.add(&m, 81, 1, 320, 240))
+    desk.send(&m, 81, 2)
+    expect_equal(dialog.space, 1)
+}
+
+// A late parent assignment preserves hidden state and updates the layout without a remap.
+pub fn test_reparent() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 980, 640)
+    m.spaces[1].mode = desk.Stack
+    expect(desk.add(&m, 4, 1, 500, 300) && desk.add(&m, 7, 0, 240, 160))
+    let n = desk.find(&m, 7)
+    desk.hide(&m, 7)
+    expect(desk.reparent(&m, 7, 4))
+    expect(n.hidden && n.dialog && n.space == 1 && m.spaces[1].active == 4)
+    desk.focus(&m, 7)
+    let r = desk.area(&m, n)
+    expect(r.x == 370 && r.y == 240 && r.width == 240 && r.height == 160)
+    expect(!desk.reparent(&m, 7, 4))
+    expect(desk.reparent(&m, 7, 0))
+    m.current = n.space
+    expect(desk.tiled(&m, n) && desk.divider(&m, 580).width > 0)
+    desk.send(&m, 4, 2)
+    expect_equal(n.space, 1)
+}
+
+// Keep even a nested dialog above its focused parent without raising unrelated pins over fullscreen.
+pub fn test_dialog_stack() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 980, 640)
+    for id in 1..=4 { expect(desk.add(&m, id, 0, 320, 240)) }
+    expect(desk.reparent(&m, 2, 1) && desk.reparent(&m, 3, 2))
+    desk.find(&m, 4).pinned = true
+    let owner = desk.find(&m, 1)
+    owner.pinned = true
+    desk.focus(&m, 1)
+    var storage = zeroed(desk.Order)
+    for full in [false, true] {
+        owner.fullscreen = full
+        let order = desk.ordered(&m, 0, true, false, &storage)
+        expect_equal(order.len, 4)
+        if order.len != 4 { return }
+        expect_equal(order[0].window.id, 4)
+        expect_equal(order[1].window.id, 1)
+        expect_equal(order[2].window.id, 2)
+        expect_equal(order[3].window.id, 3)
+        expect_equal(desk.active(&m), 1)
+    }
 }
 
 // Panning, sending, hiding and reusing slots leave each workspace with an independent, reachable focus.
@@ -302,6 +414,49 @@ pub fn test_resize() {
     expect(big.height + big.y == start.height + start.y)
 }
 
+// A saved snap does not block pinning a tile. Restoring zoom takes priority.
+pub fn test_placement() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 1, 0, 400, 300))
+    let n = desk.find(&m, 1)
+    expect(desk.placement(&m, n) == desk.Adjustable)
+    n.snap = desk.West
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    desk.current(&m).mode = desk.Scroll
+    expect(desk.placement(&m, n) == desk.PinFirst)
+    n.maximized = true
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    n.maximized = false
+    n.fullscreen = true
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    n.fullscreen = false
+    n.pinned = true
+    expect(desk.placement(&m, n) == desk.RestoreFirst)
+    n.snap = desk.Free
+    expect(desk.placement(&m, n) == desk.Adjustable)
+}
+
+// Keyboard steps stay in the work area and constrain only the edited dimension.
+pub fn test_keyboard() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 640, 400)
+    expect(desk.reserve(&m, desk.Insets { left: 10, top: 40, right: 10, bottom: 20, title: 32 }))
+    let start = g.rect(125, 80, 320, 240)
+    let edge = desk.nudge(&m, start, false, 999, 999, 0, 0, 0, 0)
+    expect(edge.x == 310 && edge.y == 140)
+    let step = desk.nudge(&m, edge, false, -1, 0, 0, 0, 0, 0)
+    expect(step.x == 309 && step.y == edge.y)
+    let wide = desk.nudge(&m, step, true, 16, 0, 0, 0, 0, 0)
+    expect(wide.width == 321 && wide.x == step.x && wide.height == step.height)
+    let narrow = desk.nudge(&m, wide, true, -999, 0, 180, 0, 400, 144)
+    expect(narrow.width == 180 && narrow.height == wide.height)
+    let short = desk.nudge(&m, narrow, true, 0, -999, 0, 100, 0, 144)
+    expect(short.height == 132 && short.y == narrow.y)
+    let tall = desk.nudge(&m, short, true, 0, 999, 0, 100, 0, 144)
+    expect(tall.height == 176 && tall.width == narrow.width)
+}
+
 // Layout changes, ordering and snapping leave a window's saved floating size intact.
 pub fn test_restore() {
     var m = zeroed(desk.Model)
@@ -322,6 +477,61 @@ pub fn test_restore() {
     expect(desk.area(&m, n).width == was.width && desk.area(&m, n).x == was.x)
     expect_equal(desk.at_card(&m, 900, 600), 3)
     expect_equal(desk.at_card(&m, 2, 200), -1)
+}
+
+// Fitting to a smaller output must not replace the floating frame saved under a tile or snap.
+pub fn test_refit() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    let shell = desk.Insets { left: 20, top: 56, right: 20, bottom: 20, title: 32 }
+    expect(desk.reserve(&m, shell))
+    expect(desk.add(&m, 21, 0, 980, 600) && desk.add(&m, 22, 1, 324, 240))
+    let tile = desk.find(&m, 21)
+    let peer = desk.find(&m, 22)
+    let first = tile.loose
+    let second = peer.loose
+    tile.snap = desk.East
+    m.spaces[0].mode = desk.Grid
+    desk.hide(&m, peer.id)
+    desk.size(&m, 640, 400)
+    expect(inside(tile.loose, desk.work(&m)) && inside(peer.loose, desk.work(&m)))
+    expect(tile.loose.width < first.width && peer.loose.x < second.x)
+    expect(desk.reserve(&m, zeroed(desk.Insets)))
+    desk.size(&m, 940, 612)
+    expect(desk.reserve(&m, shell))
+    expect(inside(tile.loose, desk.work(&m)))
+    desk.size(&m, 1280, 800)
+    expect(tile.snap == desk.East && peer.hidden)
+    m.spaces[0].mode = desk.Float
+    tile.snap = desk.Free
+    desk.focus(&m, peer.id)
+    expect_equal(desk.area(&m, tile), first)
+    expect_equal(desk.area(&m, peer), second)
+}
+
+// A real change at the smaller size replaces the saved frame. Reusing a slot forgets it.
+pub fn test_reposition() {
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1280, 800)
+    expect(desk.add(&m, 21, 0, 880, 540))
+    let n = desk.find(&m, 21)
+    let first = n.loose
+    desk.size(&m, 640, 400)
+    desk.place(n, n.loose)
+    desk.size(&m, 1280, 800)
+    expect_equal(n.loose, first)
+    desk.size(&m, 640, 400)
+    let next = g.rect(44, 35, 510, 310)
+    desk.place(n, next)
+    desk.size(&m, 1280, 800)
+    expect_equal(n.loose, next)
+    desk.remove(&m, 21)
+    expect(desk.add(&m, 47, 0, 690, 440))
+    let other = desk.find(&m, 47)
+    let fresh = other.loose
+    desk.size(&m, 640, 400)
+    desk.size(&m, 1280, 800)
+    expect_equal(other.loose, fresh)
 }
 
 // A shell reserves the edges while leaving floating client geometry intact through detach and reload.

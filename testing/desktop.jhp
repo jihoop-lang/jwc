@@ -125,6 +125,19 @@ pub fn space(d: *Desktop, n: i64) -> *json.Value {
     json.decode(d.ctx.mem, rows[n - 1])
 }
 
+pub fn panel(d: *Desktop, name: str) {
+    until(d, "status", fn raw => {
+            let state = json.decode(d.ctx.mem, raw)
+            field(state, "panel") == name && !json.enabled(state, "shell_pending")
+        })
+}
+
+pub fn click(d: *Desktop, x: i64, y: i64) {
+    way.motion(d.w, x, y)
+    way.click(d.w)
+    way.sync(d.w)
+}
+
 pub fn key(d: *Desktop, chord: str) {
     way.key(d.w, chord)
     way.sync(d.w)
@@ -138,7 +151,7 @@ pub fn fixture(ctx: *task.Context) -> str {
     exe
 }
 
-fn write_profile(ctx: *task.Context, p: jwc.Profile) -> str {
+pub fn write_profile(ctx: *task.Context, p: jwc.Profile) -> str {
     let path = format(ctx.mem, f"{ctx.tmp}/test profile.json")
     task.write(ctx, path, jwc.encode(ctx.mem, p))
     path
@@ -195,15 +208,19 @@ pub fn quartet(ctx: *task.Context) -> str {
 // Map in a fixed order, independently of process scheduling, then return
 // focus to the first client without changing its tiling position.
 pub fn pair(ctx: *task.Context) -> *Desktop {
+    pair_with_key(ctx, "F8")
+}
+
+pub fn pair_with_key(ctx: *task.Context, shortcut: str) -> *Desktop {
     let exe = fixture(ctx)
     var alpha = jwc.app("Alpha", [exe, "Alpha"])
     alpha.autostart = true
     var beta = jwc.app("Beta", [exe, "Beta", "324", "340"])
-    beta.key = "F8"
+    beta.key = shortcut
     let path = write_profile(ctx, jwc.profile(zeroed([]jwc.Workspace), [alpha, beta]))
     let d = open(ctx, ["--config", path, "--no-motion"])
     let id = num(active(d, "Alpha"), "id")
-    key(d, "Super+F8")
+    key(d, format(ctx.mem, f"Super+{shortcut}"))
     active(d, "Beta")
     ctl(d, ["focus", format(ctx.mem, f"{id}")])
     active(d, "Alpha")

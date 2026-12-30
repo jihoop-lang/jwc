@@ -3,9 +3,19 @@
 fn target(a: *App, owner: i64, box: g.Rect, action: act.Action) -> bool {
     if a.behind_panel { return true }
     let z = a.zones
-    let capture = match action { act.Search => true, _ => false }
     let count = z.count
-    if count < 0 || count >= z.list.len || !proto.area(&a.connection.frame, box, owner, count + 1, capture) { return false }
+    if count < 0 || count >= z.list.len { return false }
+    let f = &a.connection.frame
+    let destination = match action {
+        act.Command(req) => match req { proto.Space(i) => i, _ => -1 }
+        _ => -1
+    }
+    if a.can_drop && owner == 0 && a.panel == cli.Desktop && destination >= 0 {
+        if !proto.workspace_area(f, box, count + 1, destination) { return false }
+    } else {
+        let capture = match action { act.Search => true, _ => false }
+        if !proto.area(f, box, owner, count + 1, capture) { return false }
+    }
     z.list[count] = Zone { box, owner, action, selected: act.Ignore }
     z.count = count + 1
     true
@@ -14,10 +24,11 @@ fn target(a: *App, owner: i64, box: g.Rect, action: act.Action) -> bool {
 fn zone(a: *App, box: g.Rect, action: act.Action) -> bool { target(a, 0, box, action) }
 
 fn send(a: *App, req: proto.Request) {
-    // Later strokes in this batch can change the edit buffer before
-    // commit. Snapshot a literal executable name at activation time.
+    // A cut or another keystroke can change the field before the frame
+    // is sent. Retain borrowed text at the time of the request.
     let command = match req {
         proto.Execute(name) => proto.Execute(str(clone(u8, a.paint.temp, name)))
+        proto.Copy(text) => proto.Copy(str(clone(u8, a.paint.temp, text)))
         _ => req
     }
     if !proto.request(&a.connection.frame, command) { a.failed = true }
@@ -32,6 +43,7 @@ fn reset(a: *App, next: cli.Panel) {
     }
     a.panel = next
     a.selection = if next == cli.Overview { a.state.model.current } else { 0 }
+    a.preview_id = 0
     a.first_row = 0
     a.current_month = 0
 }
@@ -49,35 +61,22 @@ fn results(a: *App, r: *act.Result) {
 }
 
 fn edit(a: *App, e: g.Event) {
-    let f = a.search
-    match ui.edit(f, null, e) {
-        ui.Changed => { a.selection = 0; a.first_row = 0 }
-        ui.PasteUnavailable => {
-            // Offscreen fields have no connection to the parent seat.
-            // Only an explicit copy, cut or paste gesture requests access.
-            match e {
-                g.Stroke(code, mods) => {
-                    if code == ('v' as i64) || code == ('V' as i64) || code == g.INSERT {
-                        f.paste = true
-                        f.discard = false
-                        send(a, proto.Paste)
-                    } else if f.cursor != f.anchor {
-                        let start = min(f.cursor, f.anchor)
-                        let end = max(f.cursor, f.anchor)
-                        let value = ui.value(f)
-                        if start < 0 || end < start || end > value.len { return }
-                        send(a, proto.Copy(str(clone(u8, a.paint.temp, value[start..end]))))
-                        if code == ('x' as i64) || code == ('X' as i64) { edit(a, g.Stroke(g.DELETE, 0)) }
-                    }
-                }
-                _ => {}
-            }
+    let result = ui.edit_with_clipboard(a.search, e, fn request => {
+        if !a.parent_clipboard { return false }
+        match request {
+            ui.CopyText(text) => { send(a, proto.Copy(text)) }
+            ui.RequestPaste => { send(a, proto.Paste) }
         }
+        !a.failed
+    })
+    match result {
+        ui.Changed => { a.selection = 0; a.first_row = 0 }
         _ => {}
     }
 }
 
 fn activate(a: *App, action: act.Action) {
+    if !ui.can_submit(a.search) { return }
     match action {
         act.Run(name) => { send(a, proto.Execute(name)) }
         _ => { panel(a, cli.Desktop); perform(a, action) }
@@ -93,6 +92,7 @@ fn select_entry(a: *App, i: i64) {
 fn perform(a: *App, action: act.Action) {
     match action {
         act.Ignore => {}
+        act.Task(id, active) => { send(a, if active { proto.Hide(id) } else { proto.Activate(id) }) }
         act.Show(next) => { panel(a, if next == a.panel { cli.Desktop } else { next }) }
         act.Command(req) => { send(a, req) }
         act.Month(delta) => {
@@ -107,31 +107,52 @@ fn perform(a: *App, action: act.Action) {
     }
 }
 
+fn select_space(a: *App, space: i64) {
+    a.selection = space
+    a.preview_id = 0
+}
+
 fn stroke(a: *App, code: i64, mods: i64) {
     let back = code == g.UP || code == g.LEFT || code == g.BACK_TAB || (code == 9 && (mods & g.SHIFT) != 0)
     let step = if back { -1 } else { 1 }
     if a.panel == cli.Overview {
-        if code == 13 { send(a, proto.Space(a.selection)); return }
+        if code == 13 {
+            if a.preview_id != 0 { send(a, proto.Activate(a.preview_id)) }
+            else { send(a, proto.Space(a.selection)) }
+            return
+        }
         if code >= 49 && code < 49 + desk.SPACES { send(a, proto.Space(code - 49)); return }
-        if code == g.UP || code == g.DOWN { a.selection = (a.selection + 2) % desk.SPACES }
+        if code == g.PAGE_UP || code == g.PAGE_DOWN || code == g.HOME || code == g.END {
+            if a.state.drag.busy { return }
+            let start = if code == g.HOME || code == g.END { 0 } else { a.preview_id }
+            let delta = if code == g.PAGE_UP || code == g.END { -1 } else { 1 }
+            a.preview_id = desk.cycle_in(&a.state.model, a.selection, start, delta)
+        } else if code == g.UP || code == g.DOWN { select_space(a, (a.selection + 2) % desk.SPACES) }
         else if code == 9 || code == g.LEFT || code == g.RIGHT || code == g.BACK_TAB {
-            a.selection = (a.selection + desk.SPACES + step) % desk.SPACES
+            select_space(a, (a.selection + desk.SPACES + step) % desk.SPACES)
         } else if code >= 32 && code < 0x110000 {
             panel(a, cli.Launcher)
             edit(a, g.Stroke(code, mods))
         }
     } else if a.panel == cli.Launcher {
         if code == 13 { select_entry(a, a.selection); return }
-        if code == 9 || code == g.UP || code == g.DOWN || code == g.BACK_TAB {
+        let page = mods == 0 && (code == g.PAGE_UP || code == g.PAGE_DOWN)
+        if page || code == 9 || code == g.UP || code == g.DOWN || code == g.BACK_TAB {
+            if !ui.can_submit(a.search) { return }
             var r = zeroed(act.Result)
             results(a, &r)
-            a.selection = act.selected(a.selection, r.count, step)
+            if page {
+                let rows = launcher_rows(a)
+                let delta = if code == g.PAGE_UP { -rows } else { rows }
+                a.selection = limit(a.selection + delta, 0, max(0, r.count - 1))
+            } else { a.selection = act.selected(a.selection, r.count, step) }
         } else { edit(a, g.Stroke(code, mods)) }
     } else if a.panel == cli.WindowMenu {
         if code == 13 || code == 32 { menu_choice(a, a.selection); return }
-        if code >= 49 && code < 49 + desk.SPACES { menu_choice(a, MENU_ROWS + code - 49); return }
+        let rows = menu_rows(a)
+        if code >= 49 && code < 49 + desk.SPACES { menu_choice(a, rows + code - 49); return }
         if code == 9 || code == g.BACK_TAB || code == g.UP || code == g.DOWN || code == g.LEFT || code == g.RIGHT {
-            a.selection = act.selected(a.selection, MENU_ROWS + desk.SPACES, step)
+            a.selection = act.selected(a.selection, rows + desk.SPACES, step)
         }
     } else if a.panel == cli.Calendar {
         if code == g.LEFT || code == g.RIGHT { perform(a, act.Month(step)) }
@@ -156,6 +177,12 @@ fn press(a: *App, serial: i64, token: i64, button: i64, x: i64, y: i64) {
     if map.serial != serial || token <= 0 || token > map.count || token > map.list.len { return }
     let entry = &map.list[token - 1]
     match entry.action {
+        act.Task(id, _) => {
+            if button == 0x111 && a.panel == cli.Desktop && a.can_open_menu {
+                send(a, proto.OpenMenu(id, entry.box.x, entry.box.y + entry.box.height + 6))
+                return
+            }
+        }
         act.Search => { if button == 0x110 { edit(a, g.Click(x, y)) }; return }
         act.Select(_) => {
             if button == 0x110 && a.panel == cli.Launcher { activate(a, entry.selected); return }
@@ -174,6 +201,12 @@ fn input(a: *App) {
         a.epoch = s.epoch
     }
     if a.focused != b.focused { edit(a, g.Focus(b.focused)); a.focused = b.focused }
+    // A live client may move or close between strokes. Never let its
+    // former position select the next client in the grid.
+    if a.preview_id != 0 {
+        let n = desk.find(&s.model, a.preview_id)
+        if n == null || n.space != a.selection || s.drag.busy { a.preview_id = 0 }
+    }
     if same && b.inside && (a.x != b.x || a.y != b.y) && a.zones != null {
         let count = a.zones.count
         if count < 0 || count > a.zones.list.len { a.failed = true; return }
@@ -189,7 +222,7 @@ fn input(a: *App) {
     for event in proto.inputs(&s.events) {
         match event {
             proto.Stroke(code, mods) => { stroke(a, code, mods) }
-            proto.Highlight(i) => { if a.panel == cli.Overview { a.selection = i } }
+            proto.Highlight(i) => { if a.panel == cli.Overview { select_space(a, i) } }
             proto.Press(serial, token, btn, x, y, _) => { press(a, serial, token, btn, x, y) }
             proto.Motion(x, y) => { edit(a, g.Motion(x, y)) }
             proto.Release(x, y) => { edit(a, g.Release(x, y)) }

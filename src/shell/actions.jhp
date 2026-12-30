@@ -10,7 +10,7 @@ import std.arena as mem
 import std.text
 import std.utf8
 
-pub type Action = Ignore | Show(cli.Panel) | Month(i64) |
+pub type Action = Ignore | Show(cli.Panel) | Month(i64) | Task(i64, bool) |
     Search | Select(i64) | Run(str) | Command(shell.Request)
 
 pub struct Entry { title: str, hint: str, icon: marks.Mark, action: Action }
@@ -28,36 +28,46 @@ pub fn caption(w: *shell.Window) -> str {
     if end <= 0 || end > name.len { "Untitled" } else { str(name[..end]) }
 }
 
-fn matches(a: *mem.Arena, query: str, value: str) -> bool {
-    query.len == 0 || text.contains(text.casefold_nfc(a, value), query)
+// A search can span a name and its aliases in either order. Normalize
+// each field once per result, regardless of the number of search terms.
+fn matches(a: *mem.Arena, query: []str, title: str, alias: str, alternate: str) -> bool {
+    if query.len == 0 { return true }
+    let name = text.casefold_nfc(a, title)
+    let keywords = text.casefold_nfc(a, alias)
+    let other = if title == alternate { "" } else { text.casefold_nfc(a, alternate) }
+    for term in query {
+        if !text.contains(name, term) && !text.contains(keywords, term) && !text.contains(other, term) {
+            return false
+        }
+    }
+    true
 }
 
-fn offer(a: *mem.Arena, r: *Result, query: str, title: str, alias: str, hint: str, glyph: marks.Mark, action: Action) {
-    let owned = match action {
-        Command(req) => match req { shell.Activate(_) => false, shell.Configured(_) => false, _ => true }
-        Run(_) => false
-        _ => true
-    }
-    let translated = if owned { lang.label(true, title) } else { title }
+fn add(r: *Result, title: str, hint: str, glyph: marks.Mark, action: Action) {
     let count = r.count
-    if count < 0 || count >= r.items.len || (!matches(a, query, title) && !matches(a, query, alias) &&
-        (translated == title || !matches(a, query, translated))) { return }
-    let shown = if r.ko { translated } else { title }
-    r.items[count] = Entry { title: shown, hint: lang.label(r.ko, hint), icon: glyph, action }
+    if count < 0 || count >= r.items.len { return }
+    r.items[count] = Entry { title, hint: lang.label(r.ko, hint), icon: glyph, action }
     r.count = count + 1
+}
+
+fn offer(a: *mem.Arena, r: *Result, query: []str, title: str, alias: str, hint: str, glyph: marks.Mark, action: Action) {
+    let translated = lang.label(true, title)
+    if matches(a, query, title, alias, translated) {
+        add(r, if r.ko { translated } else { title }, hint, glyph, action)
+    }
 }
 
 // Rebuild from one snapshot both for painting and for activation.
 pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
     r.count = 0
     let m = &s.model
-    let query = text.casefold_nfc(a, text.trim(raw))
-    r.literal = text.starts_with(query, ">")
+    r.literal = text.starts_with(text.trim(raw), ">")
     if r.literal {
         let name = executable(raw)
-        if name.len > 0 { offer(a, r, "", name, "", "Run executable", marks.Shared(icons.Terminal), Run(name)) }
+        if name.len > 0 { add(r, name, "Run executable", marks.Shared(icons.Terminal), Run(name)) }
         return
     }
+    let query = text.collect(a, text.unicode_words(text.casefold_nfc(a, raw)))
     var storage = zeroed(desk.Order)
     let order = desk.ordered(m, -1, true, true, &storage)
     // During search put open matches first, including minimized clients.
@@ -68,10 +78,11 @@ pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
     if count < 0 || count > s.apps.len { return }
     for i in 0..count {
         let entry = &s.apps[i]
+        if !matches(a, query, entry.name, entry.keywords, "") { continue }
         let hint = if entry.space == 0 { "Open application" }
         else if r.ko { format(a, f"{entry.space}번 공간에서 열기") }
         else { format(a, f"Open on workspace {entry.space}") }
-        offer(a, r, query, entry.name, entry.keywords, hint, marks.Shared(icons.Window), Command(shell.Configured(i)))
+        add(r, entry.name, hint, marks.Shared(icons.Window), Command(shell.Configured(i)))
     }
     offer(a, r, query, "New terminal", "shell jterm 터미널", "Super + Enter", marks.Shared(icons.Terminal), Command(shell.Terminal))
     if query.len == 0 {
@@ -90,15 +101,18 @@ pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
     offer(a, r, query, "End session", "exit quit power 종료", "", marks.Shared(icons.Power), Show(cli.Power))
 }
 
-fn window(a: *mem.Arena, r: *Result, s: *shell.State, slot: desk.Slot, query: str) {
+fn window(a: *mem.Arena, r: *Result, s: *shell.State, slot: desk.Slot, query: []str) {
     let n = slot.window
     let index = slot.index
     if index < 0 || index >= s.titles.len { return }
     let w = &s.titles[index]
+    let shown = caption(w)
+    // The byte limit on the title bar must not hide matches in a long path.
+    if !matches(a, query, shown, w.app_id, w.title) { return }
     let hint = if r.ko {
         if n.hidden { format(a, f"복원   ·   {n.space+1}") } else { format(a, f"작업 공간 {n.space+1}") }
     } else if n.hidden { format(a, f"Restore   ·   {n.space+1}") } else { format(a, f"Workspace {n.space+1}") }
-    offer(a, r, query, caption(w), w.app_id, hint, marks.Shared(icons.Window), Command(shell.Activate(n.id)))
+    add(r, shown, hint, marks.Shared(icons.Window), Command(shell.Activate(n.id)))
 }
 
 // An explicit '>' is followed by a single literal program name. Arguments

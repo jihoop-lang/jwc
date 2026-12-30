@@ -32,29 +32,32 @@ fn motion(a: *App, x: i64, y: i64) {
     b.inside = true
     b.x = x
     b.y = y
+    if a.drag.keyboard { return }
     if b.field { enqueue(a, act.Motion(x, y)); return }
     if a.drag.kind != Idle { update_drag(a); return }
     if b.buttons != 0 { route(a, zeroed(scene.Hit)); return }
     hover(a, x, y)
 }
 
-fn title_press(a: *App, hit: Pick) {
+fn title_press(a: *App, hit: Pick, previous: i64) {
     let id = hit.id
     let n = desk.find(&a.model, id)
     if n == null { return }
     let tiled = desk.tiled(&a.model, n)
     if hit.part == Control { press_area(a, hit.control, 0x110); return }
     if hit.part == Edges { begin_drag(a, Resize, id, hit.edge, 0x110); return }
+    begin_drag(a, if tiled { Swap } else { Move }, id, 0, 0x110)
     let now = time.millis()
     let b = &a.seat
-    if b.last_id == id && now - b.last_press < 350 {
-        b.last_id = 0
-        perform(a, act.Maximize(id))
+    if previous == id && now - b.last_press < 350 && within_click(b.x - b.last_x, b.y - b.last_y) {
+        // A second press can still become a drag. Wait for its release.
+        a.drag.maximize_on_click = true
         return
     }
     b.last_press = now
     b.last_id = id
-    begin_drag(a, if tiled { Swap } else { Move }, id, 0, 0x110)
+    b.last_x = b.x
+    b.last_y = b.y
 }
 
 fn press_area(a: *App, index: i64, button: i64) {
@@ -66,6 +69,8 @@ fn press_area(a: *App, index: i64, button: i64) {
 
 fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
     let b = &a.seat
+    let previous = b.last_id
+    if down { interrupt_click(a) }
     if !b.inside || b.x != x || b.y != y { motion(a, x, y) }
     let left = code == 0x110
     if b.field {
@@ -73,6 +78,10 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
         return
     }
     if a.drag.kind != Idle {
+        if a.drag.keyboard {
+            if down { cancel(a) }
+            return
+        }
         if code == a.drag.button && !down { finish_drag(a) }
         return
     }
@@ -132,7 +141,7 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
             if current(a).offset != before { animate(a) } else { invalidate(a) }
         }
         if hit.part != Body {
-            if left { title_press(a, hit) }
+            if left { title_press(a, hit, previous) }
             else if code == 0x111 && hit.part == Title { open_menu(a, hit.id, x - 14, y - 14) }
             return
         }
@@ -152,34 +161,43 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
     }
 }
 
+// One wheel detent is ten logical pixels, each in 1/256 units.
+const WHEEL_STEP = 2560
+
 fn scroll(a: *App, dx: i64, dy: i64) {
     let b = &a.seat
     if a.drag.kind != Idle || (!b.inside && b.buttons == 0) { return }
-    if a.panel != cli.Desktop || modifier(a) {
-        if a.panel == cli.Desktop && current(a).mode == desk.Scroll &&
-            (shifted(a) || (dx != 0 && dy == 0)) {
-            b.dy = 0
-            b.dx += if dx != 0 { dx } else { dy }
-            if b.dx >= 2560 || b.dx <= -2560 {
-                let step = if b.dx > 0 { 1 } else { -1 }
-                b.dx = 0
-                navigate(a, step, false)
-            }
-            return
-        }
+    if a.panel != cli.Desktop {
         b.dx = 0
         b.dy += dy
-        if b.dy >= 2560 || b.dy <= -2560 {
-            let step = if b.dy > 0 { 1 } else { -1 }
+        if b.dy >= WHEEL_STEP || b.dy <= -WHEEL_STEP {
+            enqueue(a, act.Wheel(if b.dy > 0 { 1 } else { -1 }))
+            b.dy = b.dy % WHEEL_STEP
+        }
+        return
+    }
+    if modifier(a) {
+        // A single axis event may contain several steps. Changing focus
+        // releases the pointer, so restore the fraction after navigation.
+        if current(a).mode == desk.Scroll && (shifted(a) || (dx != 0 && dy == 0)) {
             b.dy = 0
-            if a.panel != cli.Desktop { enqueue(a, act.Wheel(step)) }
-            else { switch_to(a, (a.model.current + desk.SPACES + step) % desk.SPACES) }
+            let total = b.dx + (if dx != 0 { dx } else { dy })
+            let step = if total > 0 { 1 } else { -1 }
+            var remaining = limit(total / WHEEL_STEP, -way.MAX_WINDOWS, way.MAX_WINDOWS)
+            while remaining != 0 && navigate(a, step, false) { remaining -= step }
+            b.dx = total % WHEEL_STEP
+        } else {
+            b.dx = 0
+            let total = b.dy + dy
+            let steps = total / WHEEL_STEP
+            if steps != 0 { switch_to(a, desk.relative_space(&a.model, steps)) }
+            b.dy = total % WHEEL_STEP
         }
         return
     }
     b.dx += dx
     b.dy += dy
-    if a.panel == cli.Desktop && (b.dx / 256 != 0 || b.dy / 256 != 0) {
+    if b.dx / 256 != 0 || b.dy / 256 != 0 {
         // A shortcut may have moved a client underneath a stationary
         // pointer since the last motion. Scroll the presented occurrence.
         if b.buttons == 0 { hover(a, b.x, b.y) }
@@ -195,6 +213,7 @@ fn handle(a: *App, e: g.Event) {
     // Shell shortcuts and client scans must never be processed twice.
     match e {
         g.Stroke(code, mods) => {
+            if a.drag.keyboard { adjust_placement(a, code, mods); return }
             if code == 27 || modifier(a) || (mods & g.SUPER) != 0 { return }
         }
         _ => {}
@@ -271,9 +290,12 @@ fn handle(a: *App, e: g.Event) {
         g.Scroll(dx, dy) => { scroll(a, dx, dy) }
         g.Leave => {
             b.inside = false
+            interrupt_click(a)
             b.over_divider = false
             b.hover = 0
             b.over_button = 0
+            b.dx = 0
+            b.dy = 0
             if b.buttons == 0 { way.clear_pointer(&a.server) }
             refresh_shell(a)
         }

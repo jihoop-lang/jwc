@@ -1,23 +1,10 @@
 import "../testing/desktop.jhp" as desk
-import "../testing/desktop.jhp" { num, coord, key, active, space, window }
+import "../testing/desktop.jhp" { num, coord, key, active, space, window, panel, click }
 import jway.automation as way
 import std.json
 import std.task { Context }
 import std.testing { expect, expect_equal }
 import std.text
-
-fn panel(d: *desk.Desktop, name: str) {
-    desk.until(d, "status", fn raw => {
-            let state = json.decode(d.ctx.mem, raw)
-            desk.field(state, "panel") == name && !json.enabled(state, "shell_pending")
-        })
-}
-
-fn click(d: *desk.Desktop, x: i64, y: i64) {
-    way.motion(d.w, x, y)
-    way.click(d.w)
-    way.sync(d.w)
-}
 
 // A compact desktop starts empty. The first click outside settings only dismisses it.
 pub fn test_bar(ctx: *Context) {
@@ -86,6 +73,115 @@ pub fn test_tasks(ctx: *Context) {
     desk.close(d)
 }
 
+fn task_menu(d: *desk.Desktop, x: i64) {
+    way.motion(d.w, x, 16)
+    way.click_button(d.w, "right")
+    way.sync(d.w)
+    panel(d, "window")
+}
+
+// The bar menu targets an inactive window without raising it on open or cancel.
+pub fn test_task_menu(ctx: *Context) {
+    let d = desk.pair(ctx)
+    task_menu(d, 366)
+    active(d, "Alpha")
+    key(d, "Escape")
+    panel(d, "desktop")
+    active(d, "Alpha")
+    task_menu(d, 366)
+    key(d, "Super+Shift+2")
+    panel(d, "desktop")
+    expect_equal(num(active(d, "Beta"), "space"), 2)
+    key(d, "Super+Shift+1")
+    active(d, "Beta")
+    key(d, "Alt+Tab")
+    active(d, "Alpha")
+    panel(d, "desktop")
+    task_menu(d, 366)
+    key(d, "4")
+    panel(d, "desktop")
+    window(d, "Beta", fn n => num(n, "space") == 4)
+    expect_equal(num(active(d, "Alpha"), "space"), 1)
+    desk.close(d)
+}
+
+// Restoring from the bar keeps a maximized frame. Closing a minimized task leaves its neighbor alone.
+pub fn test_task_hidden(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+Up")
+    window(d, "Alpha", fn n => json.enabled(n, "maximized"))
+    key(d, "Super+-")
+    active(d, "Beta")
+    panel(d, "desktop")
+    task_menu(d, 278)
+    key(d, "Escape")
+    panel(d, "desktop")
+    expect(json.enabled(window(d, "Alpha", fn n => json.enabled(n, "hidden")), "maximized"))
+    active(d, "Beta")
+    task_menu(d, 278)
+    key(d, "Return")
+    panel(d, "desktop")
+    expect(json.enabled(active(d, "Alpha"), "maximized"))
+    key(d, "Super+-")
+    active(d, "Beta")
+    panel(d, "desktop")
+    task_menu(d, 278)
+    key(d, "Super+q")
+    desk.until(d, "list", fn raw => !text.contains(raw, "Alpha"))
+    panel(d, "desktop")
+    active(d, "Beta")
+    desk.close(d)
+}
+
+// Retire a menu when its target moves elsewhere and keep later choices on the correct task.
+pub fn test_task_retire(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let beta = window(d, "Beta", fn n => !json.enabled(n, "active"))
+    let id = num(beta, "id")
+    task_menu(d, 366)
+    desk.ctl(d, ["hide", format(ctx.mem, f"{id}")])
+    panel(d, "desktop")
+    window(d, "Beta", fn n => json.enabled(n, "hidden"))
+    task_menu(d, 366)
+    desk.ctl(d, ["send", format(ctx.mem, f"{id}"), "3"])
+    panel(d, "desktop")
+    active(d, "Alpha")
+    window(d, "Beta", fn n => num(n, "space") == 3)
+    task_menu(d, 278)
+    click(d, 309, 176)
+    panel(d, "desktop")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    expect_equal(num(desk.status(d), "active"), 0)
+    task_menu(d, 278)
+    key(d, "Super+Shift+2")
+    expect_equal(num(active(d, "Alpha"), "space"), 2)
+    desk.close(d)
+}
+
+// On a compact desktop, a hidden task's second row closes only that window.
+pub fn test_task_compact(ctx: *Context) {
+    let d = desk.pair(ctx)
+    way.resize(d.w, 640, 400)
+    desk.until(d, "status", fn raw => coord(json.decode(ctx.mem, raw), "size", 0) == 640)
+    panel(d, "desktop")
+    task_menu(d, 314)
+    key(d, "Super+p")
+    panel(d, "desktop")
+    window(d, "Beta", fn n => json.enabled(n, "pinned"))
+    active(d, "Alpha")
+    task_menu(d, 314)
+    key(d, "Super+-")
+    panel(d, "desktop")
+    window(d, "Beta", fn n => json.enabled(n, "hidden"))
+    active(d, "Alpha")
+    task_menu(d, 314)
+    click(d, 351, 136)
+    desk.until(d, "list", fn raw => !text.contains(raw, "Beta"))
+    panel(d, "desktop")
+    active(d, "Alpha")
+    desk.close(d)
+}
+
 // Hovering a scrolled result leaves it under the pointer. Filtering resets the viewport.
 pub fn test_launcher(ctx: *Context) {
     let d = desk.open(ctx, ["--size", "640", "400", "--no-motion"])
@@ -108,6 +204,44 @@ pub fn test_launcher(ctx: *Context) {
     key(d, "Return")
     panel(d, "desktop")
     expect_equal(desk.field(space(d, 1), "layout"), "grid")
+    desk.close(d)
+}
+
+// A minimized window on a different workspace is searchable beyond the title bar's display limit.
+pub fn test_long_title(ctx: *Context) {
+    let prefix = text.repeat(ctx.mem, "한", 60)
+    let name = format(ctx.mem, f"{prefix} Straße Café")
+    let d = desk.open(ctx, ["--no-motion", "--", desk.fixture(ctx), name])
+    let id = num(active(d, name), "id")
+    key(d, "Super+-")
+    window(d, name, fn n => json.enabled(n, "hidden"))
+    key(d, "Super+2")
+    space(d, 2)
+    key(d, "Super+Space")
+    way.text(d.w, "café　STRASSE", "", -1, -1)
+    key(d, "Return")
+    expect_equal(num(active(d, name), "id"), id)
+    expect_equal(num(space(d, 1), "windows"), 1)
+    desk.close(d)
+}
+
+// Page keys use the visible row count and stop at either end of a short launcher.
+pub fn test_launcher_pages(ctx: *Context) {
+    let d = desk.open(ctx, ["--size", "640", "400", "--launcher", "--no-motion"])
+    panel(d, "launcher")
+    // Seven rows fit. Move from Workspaces to Scroll layout.
+    key(d, "PageUp")
+    key(d, "Down")
+    key(d, "PageDown")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect_equal(desk.field(space(d, 1), "layout"), "scroll")
+    key(d, "Super+Space")
+    key(d, "PageDown")
+    key(d, "PageDown")
+    key(d, "PageUp")
+    key(d, "Return")
+    panel(d, "shortcuts")
     desk.close(d)
 }
 
@@ -176,6 +310,63 @@ pub fn test_shortcuts(ctx: *Context) {
     desk.close(d)
 }
 
+// Relative shortcuts send the selected client and remember the workspace last left by any input path.
+pub fn test_workspace_keys(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+Shift+PageUp")
+    expect_equal(num(active(d, "Alpha"), "space"), 4)
+    key(d, "Super+\x60")
+    active(d, "Beta")
+    key(d, "Ctrl+Alt+Shift+PageDown")
+    expect_equal(num(active(d, "Beta"), "space"), 2)
+    key(d, "Ctrl+Alt+\x60")
+    expect_equal(num(space(d, 1), "windows"), 0)
+    key(d, "Super+PageUp")
+    active(d, "Alpha")
+    key(d, "Super+Shift+\x60")
+    expect_equal(num(active(d, "Alpha"), "space"), 1)
+    key(d, "Super+Tab")
+    key(d, "Right")
+    key(d, "Return")
+    active(d, "Beta")
+    key(d, "Super+\x60")
+    active(d, "Alpha")
+    desk.close(d)
+}
+
+// Back is initially empty, wraps across the desktop and ignores same-space focus changes.
+pub fn test_workspace_history(ctx: *Context) {
+    let d = desk.open(ctx, ["--config", desk.profile(ctx), "--workspace", "3", "--no-motion"])
+    window(d, "Alpha", fn n => num(n, "space") == 1)
+    let beta = window(d, "Beta", fn n => num(n, "space") == 2)
+    let id = num(beta, "id")
+    expect_equal(num(desk.status(d), "previous_space"), 0)
+    key(d, "Super+\x60")
+    desk.ctl(d, ["space", "back"])
+    expect_equal(num(desk.status(d), "space"), 3)
+    desk.ctl(d, ["space", "next"])
+    space(d, 4)
+    key(d, "Ctrl+Alt+PageDown")
+    active(d, "Alpha")
+    expect_equal(num(desk.status(d), "previous_space"), 4)
+    desk.ctl(d, ["space", "prev"])
+    space(d, 4)
+    desk.ctl(d, ["focus", format(ctx.mem, f"{id}")])
+    active(d, "Beta")
+    desk.ctl(d, ["space", "2"])
+    expect_equal(num(desk.status(d), "previous_space"), 4)
+    desk.ctl(d, ["space", "back"])
+    space(d, 4)
+    desk.ctl(d, ["space", "back"])
+    active(d, "Beta")
+    panel(d, "desktop")
+    click(d, 100, 16)
+    active(d, "Alpha")
+    key(d, "Super+\x60")
+    active(d, "Beta")
+    desk.close(d)
+}
+
 // Resizing the host changes fullscreen buffers. Leaving fullscreen restores the frame.
 pub fn test_configure(ctx: *Context) {
     let d = desk.pair(ctx)
@@ -196,6 +387,59 @@ pub fn test_configure(ctx: *Context) {
     window(d, "Alpha", fn n => !json.enabled(n, "maximized") &&
         coord(n, "size", 0) == coord(alpha, "size", 0))
     desk.close(d)
+}
+
+// Restore both floating clients after a temporary host resize, even while one is maximized.
+pub fn test_refit(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let alpha = active(d, "Alpha")
+    let beta = window(d, "Beta", fn n => coord(n, "size", 1) == 340)
+    key(d, "Super+Up")
+    window(d, "Alpha", fn n => json.enabled(n, "maximized"))
+    way.resize(d.w, 640, 400)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == 620)
+    let compact = window(d, "Beta", fn n => coord(n, "size", 1) < 340)
+    way.resize(d.w, 1280, 800)
+    window(d, "Alpha", fn n => coord(n, "size", 0) == 1240)
+    key(d, "Super+Down")
+    let restored = window(d, "Alpha", fn n => !json.enabled(n, "maximized") &&
+        coord(n, "size", 0) == coord(n, "frame", 2))
+    let other = window(d, "Beta", fn n => coord(n, "size", 1) == coord(n, "frame", 3) - 32)
+    desk.close(d)
+    expect(coord(compact, "frame", 3) < coord(beta, "frame", 3))
+    for i in 0..4 {
+        expect_equal(coord(restored, "frame", i), coord(alpha, "frame", i))
+        expect_equal(coord(other, "frame", i), coord(beta, "frame", i))
+    }
+    for i in 0..2 {
+        expect_equal(coord(restored, "size", i), coord(alpha, "size", i))
+        expect_equal(coord(other, "size", i), coord(beta, "size", i))
+    }
+}
+
+// A move and resize committed on a compact desktop survive the next expansion.
+pub fn test_reposition(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    way.resize(w, 760, 460)
+    panel(d, "desktop")
+    let small = active(d, "Alpha")
+    let x = coord(small, "frame", 0)
+    let y = coord(small, "frame", 1)
+    way.wait_pixels(w, fn img => desk.channel(img, (760 * (y + 30) + x + 150) * 4 + 2) < 64)
+    way.drag(w, x + 130, y + 18, x + 80, y - 2, 5)
+    let moved = window(d, "Alpha", fn n => coord(n, "frame", 0) == x - 50 && coord(n, "frame", 1) == y - 20)
+    panel(d, "desktop")
+    let right = x - 50 + coord(moved, "frame", 2) - 1
+    let bottom = y - 20 + coord(moved, "frame", 3) - 1
+    way.drag(w, right, bottom, right - 60, bottom - 40, 5)
+    let resized = window(d, "Alpha", fn n => coord(n, "size", 0) == coord(small, "size", 0) - 60 &&
+        coord(n, "size", 1) == coord(small, "size", 1) - 40)
+    way.resize(w, 1280, 800)
+    panel(d, "desktop")
+    let large = active(d, "Alpha")
+    desk.close(d)
+    for i in 0..4 { expect_equal(coord(large, "frame", i), coord(resized, "frame", i)) }
 }
 
 // Restoring a zoomed tile keeps its workspace layout and its old floating snap.
@@ -272,6 +516,100 @@ pub fn test_scroll(ctx: *Context) {
     desk.close(d)
 }
 
+// Drop a title on the workspace button without following or snapping the window.
+pub fn test_space_drop(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let initial = active(d, "Alpha")
+    let x = coord(initial, "frame", 0)
+    let y = coord(initial, "frame", 1)
+    let red = (1280 * 10 + 125) * 4 + 2
+    way.key_down(w, "Super")
+    way.motion(w, x + 100, y + 80)
+    way.button(w, "left", true)
+    way.motion(w, 140, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, red) == 255)
+    expect_equal(num(active(d, "Alpha"), "space"), 1)
+    key(d, "Escape")
+    way.button(w, "left", false)
+    way.key_up(w, "Super")
+    way.wait_pixels(w, fn img => desk.channel(img, red) < 90)
+    let kept = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(kept, "frame", i), coord(initial, "frame", i)) }
+    // The current workspace is a safe place to drop a drag that started
+    // by mistake. Neither a corner snap nor a client resize should follow.
+    way.drag(w, x + 130, y + 16, 101, 16, 5)
+    way.sync(w)
+    panel(d, "desktop")
+    let same = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(same, "frame", i), coord(initial, "frame", i)) }
+    way.drag(w, x + 130, y + 16, 140, 16, 5)
+    window(d, "Alpha", fn n => num(n, "space") == 2)
+    expect_equal(num(space(d, 1), "windows"), 1)
+    active(d, "Beta")
+    panel(d, "desktop")
+    click(d, 140, 16)
+    space(d, 2)
+    let restored = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(restored, "frame", i), coord(initial, "frame", i)) }
+    desk.close(d)
+}
+
+// Drag an inactive column and hold Shift on release to follow it. Keep its peers focused until then.
+pub fn test_column_drop(ctx: *Context) {
+    let d = desk.columns(ctx)
+    let w = d.w
+    panel(d, "desktop")
+    let beta = window(d, "Beta", fn n => coord(n, "frame", 0) == 20)
+    let offset = num(space(d, 1), "offset")
+    way.motion(w, 132, coord(beta, "frame", 1) + 16)
+    way.button(w, "left", true)
+    way.motion(w, 140, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, (1280 * 10 + 125) * 4 + 2) == 255)
+    // Pass through one workspace and release on a different one.
+    way.motion(w, 216, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, (1280 * 10 + 201) * 4 + 2) == 255)
+    expect_equal(num(space(d, 1), "offset"), offset)
+    active(d, "Gamma")
+    way.key_down(w, "Shift")
+    way.button(w, "left", false)
+    way.key_up(w, "Shift")
+    expect_equal(num(space(d, 4), "windows"), 1)
+    expect_equal(num(active(d, "Beta"), "id"), num(beta, "id"))
+    key(d, "Super+1")
+    expect_equal(num(space(d, 1), "windows"), 2)
+    active(d, "Gamma")
+    desk.close(d)
+}
+
+// Leaving a compact workspace button resumes edge snapping. A subsequent drop preserves the snap.
+pub fn test_compact_drop(ctx: *Context) {
+    let d = desk.open(ctx, ["--size", "640", "400", "--lang", "ko", "--no-motion",
+            "--", desk.fixture(ctx), "Alpha", "420", "180"])
+    let w = d.w
+    let initial = active(d, "Alpha")
+    panel(d, "desktop")
+    way.motion(w, coord(initial, "frame", 0) + 100, coord(initial, "frame", 1) + 16)
+    way.button(w, "left", true)
+    way.motion(w, 163, 16)
+    let red = (640 * 10 + 151) * 4 + 2
+    way.wait_pixels(w, fn img => desk.channel(img, red) == 255)
+    way.motion(w, 2, 16)
+    way.wait_pixels(w, fn img => desk.channel(img, red) < 90)
+    way.button(w, "left", false)
+    let snapped = window(d, "Alpha", fn n => coord(n, "frame", 2) == 304 && coord(n, "frame", 3) == 166)
+    expect_equal(num(snapped, "space"), 1)
+    panel(d, "desktop")
+    way.drag(w, 110, 62, 131, 16, 4)
+    window(d, "Alpha", fn n => num(n, "space") == 3)
+    panel(d, "desktop")
+    click(d, 131, 16)
+    space(d, 3)
+    let moved = active(d, "Alpha")
+    for i in 0..4 { expect_equal(coord(moved, "frame", i), coord(snapped, "frame", i)) }
+    desk.close(d)
+}
+
 // A pan changes pixels before release, Escape cancels it, and modified wheel input keeps workspace navigation.
 pub fn test_pan(ctx: *Context) {
     let d = desk.columns(ctx)
@@ -305,6 +643,79 @@ pub fn test_pan(ctx: *Context) {
     space(d, 2)
     key(d, "Super+1")
     expect_equal(num(space(d, 1), "offset"), 626)
+    desk.close(d)
+}
+
+// A single multi-step wheel event wraps workspaces and carries its fraction into the next event.
+pub fn test_workspace_wheel(ctx: *Context) {
+    let d = desk.open(ctx, ["--empty", "--no-motion"])
+    let w = d.w
+    way.motion(w, 240, 260)
+    way.key_down(w, "Super")
+    way.scroll(w, 25, 0)
+    space(d, 3)
+    way.scroll(w, 5, 0)
+    space(d, 4)
+    way.scroll(w, -45, 0)
+    way.scroll(w, -5, 0)
+    space(d, 3)
+    way.scroll(w, -30, 0)
+    space(d, 4)
+    way.scroll(w, 6, 0)
+    way.key_up(w, "Super")
+    way.key_down(w, "Super")
+    way.scroll(w, 4, 0)
+    way.sync(w)
+    expect_equal(num(desk.status(d), "space"), 4)
+    way.scroll(w, 6, 0)
+    way.key_up(w, "Super")
+    space(d, 1)
+    desk.close(d)
+}
+
+// Both axes preserve partial column steps, stop at the ends and leave vertical navigation independent.
+pub fn test_column_wheel(ctx: *Context) {
+    let d = desk.columns(ctx)
+    let w = d.w
+    way.motion(w, 240, 260)
+    way.key_down(w, "Super")
+    way.key_down(w, "Shift")
+    way.scroll(w, -20, 0)
+    active(d, "Alpha")
+    expect_equal(num(space(d, 1), "offset"), 0)
+    way.scroll(w, 15, 0)
+    active(d, "Beta")
+    way.scroll(w, 5, 0)
+    active(d, "Gamma")
+    way.key_up(w, "Shift")
+    way.scroll(w, 0, -15)
+    active(d, "Beta")
+    way.scroll(w, 0, -5)
+    active(d, "Alpha")
+    way.scroll(w, 0, 500)
+    active(d, "Gamma")
+    expect_equal(num(space(d, 1), "offset"), 626)
+    way.scroll(w, 0, 5)
+    way.scroll(w, 5, 0)
+    way.sync(w)
+    expect_equal(num(desk.status(d), "space"), 1)
+    way.scroll(w, 5, 0)
+    way.key_up(w, "Super")
+    space(d, 2)
+    desk.close(d)
+}
+
+// A partial wheel step survives a menu selection change.
+pub fn test_menu_wheel(ctx: *Context) {
+    let d = desk.pair(ctx)
+    way.motion(d.w, 40, 80)
+    key(d, "Super+w")
+    panel(d, "window")
+    way.scroll(d.w, 15, 0)
+    way.scroll(d.w, 5, 0)
+    key(d, "Return")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    active(d, "Beta")
     desk.close(d)
 }
 
@@ -518,6 +929,137 @@ pub fn test_drag(ctx: *Context) {
     desk.close(d)
 }
 
+// Show desktop discards a live move before the button comes up.
+pub fn test_drag_desktop(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    let width = coord(alpha, "frame", 2)
+    let sample = (1280 * (y + 160) + x + width + 80) * 4 + 2
+    let before = way.pixels(w)
+    let wallpaper = desk.channel(before, sample)
+    expect(wallpaper != 0x21)
+    way.motion(w, x + 120, y + 16)
+    way.button(w, "left", true)
+    way.motion(w, x + 260, y + 46)
+    way.wait_pixels(w, fn img => desk.channel(img, sample) == 0x21)
+    key(d, "Super+d")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    way.wait_pixels(w, fn img => desk.channel(img, sample) == wallpaper)
+    way.button(w, "left", false)
+    key(d, "Super+d")
+    let restored = active(d, "Alpha")
+    expect_equal(coord(restored, "frame", 0), x)
+    expect_equal(coord(restored, "frame", 1), y)
+    desk.close(d)
+}
+
+// A maximize shortcut interrupts a resize. Release cannot undo the shortcut.
+pub fn test_drag_maximize(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let width = coord(alpha, "frame", 2)
+    let height = coord(alpha, "frame", 3)
+    let x = coord(alpha, "frame", 0) + width - 1
+    let y = coord(alpha, "frame", 1) + height - 1
+    way.motion(w, x, y)
+    way.button(w, "left", true)
+    way.motion(w, x + 70, y + 30)
+    key(d, "Super+Up")
+    window(d, "Alpha", fn n => json.enabled(n, "maximized"))
+    way.button(w, "left", false)
+    way.sync(w)
+    expect(json.enabled(active(d, "Alpha"), "maximized"))
+    key(d, "Super+Down")
+    let restored = window(d, "Alpha", fn n => !json.enabled(n, "maximized"))
+    expect_equal(coord(restored, "frame", 2), width)
+    expect_equal(coord(restored, "frame", 3), height)
+    desk.close(d)
+}
+
+// The keyboard snap takes precedence over an unfinished title drag.
+pub fn test_drag_snap(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    way.motion(w, x + 120, y + 16)
+    way.button(w, "left", true)
+    way.motion(w, x + 180, y + 46)
+    key(d, "Super+Left")
+    window(d, "Alpha", fn n => coord(n, "frame", 0) == 20)
+    way.button(w, "left", false)
+    way.sync(w)
+    expect_equal(coord(active(d, "Alpha"), "frame", 0), 20)
+    key(d, "Super+Down")
+    let restored = window(d, "Alpha", fn n => coord(n, "frame", 2) == coord(alpha, "frame", 2))
+    expect_equal(coord(restored, "frame", 0), x)
+    expect_equal(coord(restored, "frame", 1), y)
+    desk.close(d)
+}
+
+// Only nearby, consecutive title clicks toggle maximization.
+pub fn test_title_clicks(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0) + 110
+    let y = coord(alpha, "frame", 1) + 16
+    let width = coord(alpha, "frame", 2)
+    way.motion(w, x, y)
+    way.click(w)
+    way.motion(w, x + 160, y)
+    way.click(w)
+    way.sync(w)
+    expect_equal(coord(active(d, "Alpha"), "frame", 2), width)
+
+    // An unrelated click in the client breaks the sequence.
+    way.motion(w, x, y)
+    way.click(w)
+    way.motion(w, x, y + 64)
+    way.click(w)
+    way.motion(w, x, y)
+    way.click(w)
+    way.sync(w)
+    expect_equal(coord(active(d, "Alpha"), "frame", 2), width)
+
+    // Small pointer jitter is still a double-click. A second pair restores.
+    way.motion(w, x + 80, y)
+    way.click(w)
+    way.motion(w, x + 82, y + 1)
+    way.click(w)
+    let full = window(d, "Alpha", fn n => json.enabled(n, "maximized"))
+    way.wait_pixels(w, fn img => desk.channel(img, (1280 * 150 + 150) * 4 + 2) == 0x21)
+    way.motion(w, coord(full, "frame", 0) + 110, coord(full, "frame", 1) + 16)
+    way.click(w)
+    way.click(w)
+    let restored = window(d, "Alpha", fn n => !json.enabled(n, "maximized"))
+    expect_equal(coord(restored, "frame", 2), width)
+    desk.close(d)
+}
+
+// A quick second press can start a move instead of maximizing the window.
+pub fn test_title_drag(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let w = d.w
+    let alpha = active(d, "Alpha")
+    let x = coord(alpha, "frame", 0)
+    let y = coord(alpha, "frame", 1)
+    way.motion(w, x + 120, y + 16)
+    way.click(w)
+    way.drag(w, x + 120, y + 16, x + 180, y + 36, 4)
+    way.sync(w)
+    let moved = window(d, "Alpha", fn n => coord(n, "frame", 0) == x + 60)
+    expect(json.enabled(moved, "active"))
+    expect_equal(coord(moved, "frame", 1), y + 20)
+    expect(!json.enabled(moved, "maximized"))
+    desk.close(d)
+}
+
 // A live thumbnail can be dropped onto an empty workspace without losing focus.
 pub fn test_overview(ctx: *Context) {
     let d = desk.pair(ctx)
@@ -536,6 +1078,93 @@ pub fn test_overview(ctx: *Context) {
     key(d, "Left")
     key(d, "Return")
     expect_equal(num(space(d, 3), "windows"), 0)
+    desk.close(d)
+}
+
+// Overview can restore a minimized window by keyboard without focusing it during navigation.
+pub fn test_overview_keys(ctx: *Context) {
+    let d = desk.pair(ctx)
+    key(d, "Super+-")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    active(d, "Beta")
+    key(d, "Super+Tab")
+    key(d, "PageDown")
+    // Sample the title strips independently of the client buffers.
+    let alpha = (1280 * 172 + 270) * 4
+    let beta = (1280 * 123 + 520) * 4
+    way.wait_pixels(d.w, fn img => desk.channel(img, alpha + 2) == 255 && desk.channel(img, beta + 2) < 80)
+    key(d, "PageUp")
+    way.wait_pixels(d.w, fn img => desk.channel(img, beta + 2) == 255 && desk.channel(img, alpha + 2) < 80)
+    active(d, "Beta")
+    window(d, "Alpha", fn n => json.enabled(n, "hidden"))
+    key(d, "PageDown")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect(!json.enabled(active(d, "Alpha"), "hidden"))
+    key(d, "Ctrl+Alt+Tab")
+    key(d, "End")
+    key(d, "Escape")
+    panel(d, "desktop")
+    active(d, "Alpha")
+    key(d, "Super+Tab")
+    key(d, "Return")
+    panel(d, "desktop")
+    active(d, "Alpha")
+    desk.close(d)
+}
+
+// Browsing another card leaves the current viewport untouched until Enter reveals the chosen column.
+pub fn test_overview_columns(ctx: *Context) {
+    let d = desk.columns(ctx)
+    expect_equal(num(space(d, 1), "offset"), 626)
+    key(d, "Super+Tab")
+    key(d, "Home")
+    panel(d, "overview")
+    expect_equal(num(space(d, 1), "offset"), 626)
+    key(d, "Return")
+    active(d, "Alpha")
+    expect_equal(num(space(d, 1), "offset"), 0)
+    key(d, "Super+Tab")
+    key(d, "End")
+    key(d, "Right")
+    key(d, "PageDown")
+    key(d, "Return")
+    expect_equal(num(space(d, 2), "windows"), 0)
+    key(d, "Ctrl+Alt+Tab")
+    key(d, "Shift+Tab")
+    key(d, "PageUp")
+    panel(d, "overview")
+    expect_equal(num(desk.status(d), "space"), 2)
+    key(d, "Return")
+    active(d, "Gamma")
+    expect_equal(num(space(d, 1), "offset"), 626)
+    desk.close(d)
+}
+
+// A live transfer or close clears the selected window without following it to another card.
+pub fn test_overview_changes(ctx: *Context) {
+    let d = desk.pair(ctx)
+    let id = num(active(d, "Alpha"), "id")
+    let name = format(ctx.mem, f"{id}")
+    key(d, "Super+Tab")
+    key(d, "PageDown")
+    panel(d, "overview")
+    desk.ctl(d, ["send", name, "2"])
+    window(d, "Alpha", fn n => num(n, "space") == 2)
+    panel(d, "overview")
+    key(d, "Return")
+    panel(d, "desktop")
+    active(d, "Beta")
+    key(d, "Super+Tab")
+    key(d, "Tab")
+    key(d, "PageUp")
+    panel(d, "overview")
+    desk.ctl(d, ["close", name])
+    desk.until(d, "list", fn raw => !text.contains(raw, "Alpha"))
+    panel(d, "overview")
+    key(d, "Return")
+    panel(d, "desktop")
+    expect_equal(num(space(d, 2), "windows"), 0)
     desk.close(d)
 }
 

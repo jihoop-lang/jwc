@@ -19,7 +19,7 @@ import std.text { collect, join, split, starts_with }
 import std.time { millis }
 
 pub type Request = Status | List | Spaces | Focus(i64) | Close(i64) | Hide(i64) | Pin(i64, bool) |
-    Send(i64, i64) | Space(i64) | Layout(desk.Mode) |
+    Send(i64, i64) | Space(i64) | StepSpace(i64) | Back | Layout(desk.Mode) |
     Overview | Wallpaper(i64) | ReloadShell | Quit
 
 const LIMIT = 96
@@ -43,6 +43,11 @@ fn parse(args: []str) -> Option(Request) {
     }
     if name == "layout" && args.len == 2 {
         return match cli.mode(args[1]) { Some(mode) => Some(Layout(mode)), None => None }
+    }
+    if name == "space" && args.len == 2 {
+        if args[1] == "prev" { return Some(StepSpace(-1)) }
+        if args[1] == "next" { return Some(StepSpace(1)) }
+        if args[1] == "back" { return Some(Back) }
     }
     let n = cli.integer(args[1])
     if n < 1 { return None }

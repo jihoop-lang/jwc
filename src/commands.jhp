@@ -39,6 +39,9 @@ fn switch_to(a: *App, space: i64) {
     release_pointer(a)
     panel(a, cli.Desktop)
     if a.model.current != space {
+        // Only real switches advance history. Re-focusing a window or
+        // dismissing an overlay on this workspace leaves Back intact.
+        a.previous_space = a.model.current
         a.model.current = space
         animate(a)
     }
@@ -59,7 +62,7 @@ fn choose(a: *App, id: i64) {
 fn minimize(a: *App, id: i64) {
     let n = desk.find(&a.model, id)
     if n == null || n.hidden { return }
-    if a.drag.id == id || a.drag.kind == Pan { cancel(a) }
+    cancel_preview(a, n)
     if a.seat.grab.root == id { release_pointer(a) }
     if desk.active(&a.model) == id { dismiss(a) }
     target(a, id).tucked = false
@@ -69,6 +72,7 @@ fn minimize(a: *App, id: i64) {
 
 // Only restore windows that Show desktop itself minimized.
 fn show_desktop(a: *App) {
+    cancel(a)
     let m = &a.model
     var storage = zeroed(desk.Order)
     let order = desk.ordered(m, m.current, true, true, &storage)
@@ -156,9 +160,18 @@ fn ask_close(a: *App) {
 
 fn open_menu(a: *App, id: i64, x: i64, y: i64) {
     let n = desk.find(&a.model, id)
-    if n == null || n.hidden || n.space != a.model.current || !host.live(&a.shell) { return }
+    if n == null || n.space != a.model.current || !host.live(&a.shell) { return }
     panel(a, cli.WindowMenu)
     a.menu = Menu { id, x, y }
+    a.menu_hidden = n.hidden
+}
+
+// A task can disappear, move or change between the compact and full
+// menus while a reply for the last presented row is still in flight.
+fn menu_window(a: *App) -> *desk.Window {
+    let n = desk.find(&a.model, a.menu.id)
+    if n == null || n.space != a.model.current || n.hidden != a.menu_hidden { return null }
+    n
 }
 
 fn perform(a: *App, action: act.Request) {
@@ -166,6 +179,7 @@ fn perform(a: *App, action: act.Request) {
         act.Ignore => {}
         act.Place(_, _, _) => {} // Only the policy connection accepts placements.
         act.Show(next) => { panel(a, if a.panel == next { cli.Desktop } else { next }) }
+        act.OpenMenu(id, x, y) => { if a.panel == cli.Desktop { open_menu(a, id, x, y) } }
         act.Space(i) => { switch_to(a, i) }
         act.Activate(id) => { choose(a, id) }
         act.Terminal => {
@@ -249,6 +263,7 @@ fn status(a: *App, arena: *mem.Arena) -> str {
     append(b, format(arena, f"\"insets\":[{insets.left},{insets.top},{insets.right},{insets.bottom}],\"title_height\":{insets.title},"))
     append(b, format(arena, f"\"backend\":\"{mode}\",\"device\":{device},\"size\":[{a.win.width},{a.win.height}],"))
     append(b, format(arena, f"\"space\":{a.model.current+1},\"active\":{desk.active(&a.model)},\"windows\":{a.model.count},"))
+    append(b, format(arena, f"\"previous_space\":{a.previous_space+1},"))
     append(b, format(arena, f"\"panel\":\"{overlay}\",\"motion\":{boolean(a.motion)},\"moving\":{boolean(a.moving)},"))
     append(b, format(arena, f"\"pointer\":[{a.seat.x},{a.seat.y}],\"inside\":{boolean(a.seat.inside)},\"pending\":{a.pending},"))
     append(b, format(arena, f"\"frames\":{a.frames},\"damage_pixels\":{render.damage_pixels},\"frame_ns\":{render.frame_ns}"))
@@ -272,6 +287,7 @@ fn list_windows(a: *App, arena: *mem.Arena) -> str {
         append(b, format(arena, f"\"id\":{n.id},\"pid\":{w.pid},\"title\":{title},\"app_id\":{app_id},"))
         append(b, format(arena, f"\"buffer\":\"{buffer}\",\"direct\":{boolean(w.plane != null)},\"copied_bytes\":{w.copied},"))
         append(b, format(arena, f"\"space\":{n.space+1},\"active\":{boolean(active)},\"hidden\":{boolean(n.hidden)},"))
+        append(b, format(arena, f"\"transient_for\":{desk.transient_for(n)},"))
         append(b, format(arena, f"\"pinned\":{boolean(n.pinned)},\"maximized\":{boolean(n.maximized)},\"fullscreen\":{boolean(n.fullscreen)},"))
         let space = n.space
         if space >= 0 && space < desk.SPACES && a.model.spaces[space].mode == desk.Scroll && desk.tiled(&a.model, n) {
@@ -321,6 +337,8 @@ fn command(context: *u8, req: ctl.Request, arena: *mem.Arena) -> str {
         ctl.Pin(n, on) => { pin(a, n, on) }
         ctl.Send(n, dest) => { send_window(a, n, dest, false) }
         ctl.Space(n) => { switch_to(a, n) }
+        ctl.StepSpace(step) => { switch_to(a, desk.relative_space(&a.model, step)) }
+        ctl.Back => { switch_to(a, a.previous_space) }
         ctl.Layout(mode) => { layout(a, mode) }
         ctl.Overview => {
             if !host.live(&a.shell) { return "error: no shell" }

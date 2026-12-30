@@ -42,6 +42,8 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Animations" { return "애니메이션" }
     if value == "Today" { return "오늘" }
     if value == "Find a window or app" { return "창이나 앱 검색" }
+    if value == "Finish composing to choose a result" { return "글자 조합을 마친 뒤 결과를 선택하세요" }
+    if value == "Waiting for clipboard text" { return "클립보드 내용을 기다리는 중입니다" }
     if value == "No matches" { return "검색 결과가 없습니다" }
     if value == "Open application" { return "앱 열기" }
     if value == "Run executable" { return "프로그램 실행" }
@@ -54,10 +56,15 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Send and follow" { return "창과 함께 이동" }
     if value == "Cycle layout" { return "배치 전환" }
     if value == "Show desktop" { return "바탕화면 보기" }
+    if value == "Move window" { return "창 이동" }
+    if value == "Resize window" { return "창 크기 조절" }
+    if value == "Restore the window first with Super + ↓" { return "먼저 Super + ↓로 창을 복원하세요" }
+    if value == "Pin the window first with Super + P" { return "먼저 Super + P로 창을 위에 고정하세요" }
     if value == "Snap left or right" { return "왼쪽 또는 오른쪽 정렬" }
     if value == "Maximize or restore" { return "최대화 또는 복원" }
     if value == "Maximize" { return "최대화" }
     if value == "Restore" { return "원래 크기로" }
+    if value == "Restore window" { return "창 복원" }
     if value == "Exit fullscreen" { return "전체 화면 나가기" }
     if value == "Tile left" { return "왼쪽에 배치" }
     if value == "Tile right" { return "오른쪽에 배치" }

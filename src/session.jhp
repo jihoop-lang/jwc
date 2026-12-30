@@ -23,6 +23,13 @@ fn animate(a: *App) {
 fn keyboard(a: *App) {
     let s = &a.server
     let id = desk.active(&a.model)
+    if a.drag.keyboard {
+        // A new client can take focus or change geometry during a preview.
+        let n = desk.find(&a.model, id)
+        if id != a.drag.id || n == null || n.hidden || desk.placement(&a.model, n) != desk.Adjustable ||
+            s.popup_grab != 0 || a.closing { cancel(a) }
+        else { way.clear_keyboard(s); return }
+    }
     if !a.seat.focused || a.panel != cli.Desktop || id == 0 { way.clear_keyboard(s); return }
     if s.popup_grab != 0 { return }
     let w = way.window(s, id)
@@ -82,6 +89,7 @@ fn zoom(a: *App, id: i64, on: bool, full: bool) {
     if w.requested_serial == before { way.respond(w) }
     let n = desk.find(&a.model, id)
     if !ok || n == null { return }
+    cancel_preview(a, n)
     n.maximized = w.maximized
     n.fullscreen = w.fullscreen
     let t = target(a, id)
@@ -113,12 +121,6 @@ fn add_window(a: *App, id: i64) {
     n.fullscreen = w.fullscreen
     n.maximized = w.maximized
     if n.fullscreen || n.maximized { desk.reveal(m, n.space) }
-    if parent != null {
-        let b = desk.area(m, parent)
-        n.loose.x = b.x + (b.width - n.loose.width) / 2
-        n.loose.y = b.y + (b.height - n.loose.height) / 2
-        n.loose = desk.fit(desk.work(m), n.loose)
-    }
     for i in 0..way.MAX_WINDOWS {
         if m.windows[i].id == id {
             let t = &a.targets[i]
@@ -138,7 +140,9 @@ fn reconcile(a: *App) -> bool {
     for i in 0..way.MAX_WINDOWS {
         let id = m.windows[i].id
         if id == 0 || has(ids[..count], id) { continue }
-        if a.drag.id == id || a.drag.other == id { cancel(a) }
+        if a.drag.id == id || a.drag.other == id || desk.transient_for(desk.find(m, a.drag.id)) == id {
+            cancel(a)
+        }
         desk.remove(m, id)
         a.targets[i] = zeroed(Target)
         changed = true
@@ -146,7 +150,24 @@ fn reconcile(a: *App) -> bool {
     for id in ids[..count] {
         if desk.find(m, id) == null { add_window(a, id); changed = true }
     }
+    // A client can reverse a parent relationship in one dispatch. Drop
+    // the old links before following any new ones, regardless of slot order.
+    var attach = zeroed([way.MAX_WINDOWS]i64)
+    for i in 0..m.windows.len {
+        let n = &m.windows[i]
+        if n.id == 0 { continue }
+        let w = way.window(&a.server, n.id)
+        if w == null || desk.transient_for(n) == w.transient_for { continue }
+        if a.drag.id == n.id || a.drag.other == n.id { cancel(a) }
+        if desk.transient_for(n) != 0 { desk.reparent(m, n.id, 0) }
+        attach[i] = w.transient_for
+        a.targets[i].policy_serial = -1 // Retire any pending normal-window placement rule.
+        changed = true
+    }
     if changed {
+        for i, parent in attach {
+            if parent != 0 { desk.reparent(m, m.windows[i].id, parent) }
+        }
         if host.live(&a.plugin) { a.plugin.dirty = true }
         if a.panel == cli.WindowMenu && desk.find(m, a.menu.id) == null { panel(a, cli.Desktop) }
         if a.closing && current(a).active == 0 && m.count != 0 {

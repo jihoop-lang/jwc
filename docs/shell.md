@@ -56,9 +56,13 @@ Start with `ui.defaults()` in [ribbon.jhp](../examples/ribbon.jhp). Override `ba
 
 Draw a clickable region and register `ui.button(a, owner, box, request)`. Use owner 0 for output coordinates and a window ID for title controls relative to its frame. A protocol workspace index starts at **0**, so `jwc.Space(2)` selects the third workspace. The compositor retains the hit map for the frame actually presented. A pure drag translates existing layers. A client resize is committed on release.
 
+An output button registered with `ui.button(a, 0, box, jwc.Space(i))` also accepts window drops on the desktop. To highlight it during a drag, check `a.state.drag.started && a.state.drag.dest == i`. The [ribbon](../examples/ribbon.jhp) uses this with named workspaces. The host checks the topmost area again on release and cancels a drop if the destination has changed.
+
 For complete control over surfaces, run `./out/jwc --empty --shell examples/panel.jhp`. This client needs no desktop theme or fonts. It draws four workspace tabs with Canvas, reserves 48 logical pixels at the top and leaves windows undecorated. Right-click a tab to request keyboard focus with `jwc.Show(jwc.Custom)`. The bar changes color. Press 1–4 to select a workspace or Escape to return focus to the application.
 
 ## jwc-shell-v1
+
+Hosts supporting `jwc.OpenMenu(id, x, y)` set `JWC_OPEN_MENU=1` for the shell. Check this before sending request 25 to an older host. The three arguments are a positive window ID and the menu's top-left position in logical output coordinates, or `-1, -1` for a centered menu. JWC checks the window still belongs to this workspace and supplies `state.menu` for the `WindowMenu` panel. The policy peer cannot open menus.
 
 For the [scroll layout](guide.md#scroll-layout), build custom shells and plugins with a codec that recognizes `Scroll` (mode tag 3). Existing modes keep their wire format. In a scrolling workspace, the wallpaper index is followed by the default column percentage and the horizontal offset in logical pixels. Each window on that workspace carries its own column percentage after its floating rectangle. A frame can extend outside the output. Use the item's clip for picking and keep title controls relative to the full frame.
 
@@ -69,6 +73,10 @@ JWC opens a private Unix stream socket pair per selected peer. The child inherit
 3. Layers have a stable positive key, an anchor and a role. The drawing order is background, below windows, window decorations with their surface trees, the drop target just below the dragged window, above windows, then overlay. Fullscreen hides the above-windows layer and suppresses desktop hit areas. Use `client.attach` for new pixels and `client.keep` to reuse the previous key and dimensions. A decoration can stretch a middle row to avoid sending a large transparent interior.
 4. The last matching input area wins. A press contains the presented serial and an opaque token. Modal panels take keyboard focus until dismissed. A policy peer receives newly mapped windows without seat events or application launch arguments. It can only propose placements for the IDs in its own configure.
 
+The shell process receives `JWC_PARENT_CLIPBOARD=1` in nested mode and `0` on KMS or headless outputs. When the value is `0`, leave selected text in place on cut and skip paste requests. Older hosts omit the variable. This hint does not change the packet format.
+
 The [value types](../src/protocol.jhp) and [codec](../src/protocol/wire.jhp) define the wire order. Four little-endian 64-bit words hold the `JWC1` magic, message type (1 configure or 2 commit), total byte length and positive serial. Strings are byte-counted and padded to eight bytes. New layer pixels travel in one descriptor containing tightly packed premultiplied BGRA8 buffers in layer order. The default shell uses a memfd. The compositor copies these buffers into textures. This transfer is separate from direct DMA-BUF sampling of application content.
+
+Independent clients can use `jwc.workspace_area(frame, box, token, i)` when the host sets `JWC_WORKSPACE_DROP=1`. The final word of an area keeps tags 0 and 1 for ordinary and capturing areas. Tag `2 + i` marks workspace `i` on an output area. The click token is independent of the destination. With an older host, use `jwc.area(frame, box, 0, token, false)` for clicks alone.
 
 Each packet is limited to 1 MiB, 48 layers, 192 hit areas, 128 queued inputs and 32 requests. The layer budget is 768 MiB in total. The response deadline is six seconds for the first configure and 2.5 seconds thereafter. A malformed or stalled peer loses its connection. See [protocol tests](../tests/protocol.jhp) and [private display tests](../tests/shell.jhp).

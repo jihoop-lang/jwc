@@ -240,6 +240,7 @@ fn action(c: *Codec, r: *p.Request) {
             p.Copy(v) => { number(c, 22); string(c, v, 4096); }
             p.Paste => { number(c, 23); }
             p.Place(id, space, pin) => { number(c, 24); number(c, id); number(c, space); flag(c, pin); }
+            p.OpenMenu(id, x, y) => { number(c, 25); number(c, id); number(c, x); number(c, y); }
         }
         return
     }
@@ -268,6 +269,7 @@ fn action(c: *Codec, r: *p.Request) {
     else if tag == 22 { *r = p.Copy(string(c, "", 4096)) }
     else if tag == 23 { *r = p.Paste }
     else if tag == 24 { *r = p.Place(number(c, 0), range(c, 0, 0, desk.SPACES - 1), flag(c, false)) }
+    else if tag == 25 { *r = p.OpenMenu(number(c, 0), number(c, 0), number(c, 0)) }
     else { c.bad = true }
 }
 
@@ -297,7 +299,18 @@ fn frame(c: *Codec, f: *p.Frame) {
         rectangle(c, &a.box)
         a.owner = number(c, a.owner)
         a.token = number(c, a.token)
-        a.capture = flag(c, a.capture)
+        // 0 and 1 keep their original click and pointer capture meanings.
+        if c.writing && !p.valid_area(*a) { c.bad = true; return }
+        let role = match a.drop {
+            p.NoDrop => a.capture as i64
+            p.SpaceDrop(space) => space + 2
+        }
+        let tag = range(c, role, 0, desk.SPACES + 1)
+        if !c.writing {
+            a.capture = tag == 1
+            if tag >= 2 { a.drop = p.SpaceDrop(tag - 2) }
+            if !p.valid_area(*a) { c.bad = true; return }
+        }
     }
     let requests = sequence(p.Request, c, &f.actions, f.requests[..])
     for i in 0..requests.len { action(c, &requests[i]) }

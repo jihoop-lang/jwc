@@ -15,7 +15,6 @@ import "../core/project.jhp" { project }
 import "protocol.jhp" as act
 import "protocol.jhp" { Item, View, Menu }
 import "protocol/host.jhp" as host
-import "capture.jhp" { capture }
 import "config.jhp" as cfg
 import "control.jhp" as ctl
 import "direct.jhp" as direct
@@ -36,21 +35,23 @@ struct Target {
 struct Seat {
     focused: bool, inside: bool, x: i64, y: i64, dx: i64, dy: i64
     raw: [256]bool, buttons: i64, grab: scene.Hit, field: bool
-    last_press: i64, last_id: i64, hover: i64, over_button: i64, over_divider: bool, card: i64
+    last_press: i64, last_id: i64, last_x: i64, last_y: i64
+    hover: i64, over_button: i64, over_divider: bool, card: i64
 }
 type Drag = Idle | Move | Resize | Swap | Transfer | Divide | Pan
 struct Gesture {
-    kind: Drag, id: i64, origin: g.Rect, box: g.Rect, x: i64, y: i64
+    kind: Drag, keyboard: bool, id: i64, origin: g.Rect, box: g.Rect, x: i64, y: i64
     button: i64, edge: i64, started: bool, snap: desk.Snap, other: i64, dest: i64, ratio: i64
-    offset: i64
+    offset: i64, maximize_on_click: bool
 }
 struct App {
     ctx: *task.Context, temp: *mem.Arena, win: g.Window
     shell: host.Host, replacement: host.Host, plugin: host.Host
     server: way.Server, cache: gpu.Cache(g.Window, g.Image), session: app.Session
     monitor: *direct.Monitor, signals: direct.Signals, control: ctl.Control, listener: endpoint.Listener
-    model: desk.Model, targets: [way.MAX_WINDOWS]Target, pending: i64
+    model: desk.Model, previous_space: i64, targets: [way.MAX_WINDOWS]Target, pending: i64
     seat: Seat, drag: Gesture, panel: cli.Panel, menu: Menu
+    menu_hidden: bool
     areas: act.Areas, epoch: i64, paste_epoch: i64, events: act.Events, queue: *mem.Arena, queued: i64
     toast: str, until: i64, started: bool, dismiss_after_input: bool, composing: bool, retired: bool
     previous: scene.Frame, clock: scene.Clock, shown: View, from: View
@@ -158,7 +159,7 @@ fn loop(a: *App) -> i64 {
         }
         if snapshot {
             if snapshot_ready(a, now, start) {
-                if !capture(a.ctx, &a.win, o.snapshot) { return fail("cannot save screenshot") }
+                if !g.capture(&a.win, to_c(a.ctx.mem, o.snapshot)) { return fail("cannot save screenshot") }
                 return 0
             }
             if now - start > 10000 || a.session.done {
@@ -244,6 +245,7 @@ fn start(a: *App, ctx: *task.Context) -> i64 {
     desk.size(&a.model, w.width, w.height)
     cfg.configure(&a.model, &a.session.config, o)
     a.model.current = o.space
+    a.previous_space = -1
     if o.wallpaper.len != 0 { current(a).wallpaper = 4 }
     a.motion = !o.no_motion
     a.panel = o.panel

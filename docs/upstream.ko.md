@@ -2,7 +2,7 @@
 
 [English](upstream.md) · [사용 안내](guide.ko.md)
 
-JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](https://github.com/jihoop-lang/jway/tree/bd6e53c2f726c580d9a2ceeb4ac69e83dec5ba41)를 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요.
+JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](https://github.com/jihoop-lang/jway)를 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요. GTK 테스트에는 `interop/disconnect`를 포함해 화면을 그리는 도중 클라이언트가 종료돼도 디스플레이가 계속 작동하는지 확인하세요.
 
 ## 소켓 정리
 
@@ -26,13 +26,13 @@ JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](http
 
 ## 오프스크린 레이어와 캡처
 
-Canvas의 오프스크린 창에서 `clear(w, 0)`을 호출하고 `read_pixels` 결과의 알파 값을 확인하면 불투명합니다. [셸 클라이언트](../src/protocol/client.jhp)는 화면을 지운 뒤 공개 필드 `frame.clear`에 투명한 색을 지정합니다. Canvas가 RGBA 값을 받는 초기화 함수를 제공하면 이 대입을 없앨 수 있습니다. 대비되는 배경을 깔아 투명도를 확인하고 `shell/panel`을 실행하세요.
+[셸 클라이언트](../src/protocol/client.jhp)는 Canvas의 `clear_alpha(w, 0, 0.0)`으로 각 오버레이 그리기를 시작해 칠하지 않은 부분에 아래쪽 바탕 화면이 보이게 합니다. `clear(w, 0)`은 레이어를 불투명한 검은색으로 채웁니다. `shell/panel`로 셸을 다시 불러오기 전후의 투명한 모서리와 선택된 탭을 확인하세요.
 
-GUI는 `gui/src/capture.jhp`에서 BMP 저장 기능을 제공합니다. Canvas와 jway만 사용하는 프로그램은 BGRA 픽셀을 읽을 수 있지만 이 저장 함수를 호출할 수 없습니다. [컴포지터](../src/capture.jhp)는 현재 위에서 아래로 픽셀 행을 임시 파일에 쓴 다음 이름을 변경합니다. 공통 저장 함수를 Canvas로 옮기고 GUI에서 다시 내보내면 같은 API를 사용할 수 있습니다. `clients/snapshot`과 단독 빌드 캡처를 확인하세요.
+[컴포지터](../src/main.jhp)와 GUI는 모두 Canvas의 `capture`로 32비트 BMP 픽셀을 위에서 아래로 저장합니다. Canvas와 jway만 쓰는 단독 빌드에서도 같은 API를 사용합니다. `clients/snapshot`으로 클라이언트 픽셀을, `clients/snapshot_paths`로 최대 길이의 파일 이름과 교체 실패 뒤 임시 파일 정리를 확인하세요.
 
 ## 오프스크린 입력 필드의 클립보드
 
-부모 창이 없는 GUI 입력 필드에 `edit(field, null, Stroke(...))`로 복사, 잘라내기, 붙여넣기를 요청하면 `PasteUnavailable`이 반환됩니다. [셸 클라이언트](../src/shell/input.jhp)가 공개된 선택 영역과 붙여넣기 대기 상태를 사용해 부모 입력 장치로 요청을 보냅니다. `gui/widgets/field.jhp`에 클립보드 콜백이 생기면 선택 변경과 지연 응답을 위젯 안에서 처리할 수 있습니다. `shell/edit`과 `shell/terminal`으로 확인하세요.
+[셸 클라이언트](../src/shell/input.jhp)는 GUI의 `edit_with_clipboard`에 콜백을 넘깁니다. 잘라내기 전에 선택한 바이트를 저장하고 붙여넣기 요청을 컴포지터로 전달합니다. 응답은 입력란이 처리합니다. 글자를 조합하거나 붙여넣는 동안에는 런처 검색 결과를 실행하기 전에 `can_submit`을 확인하세요. `shell/clipboard_keys`, `shell/edit`, `shell/paste_enter`, `shell/terminal`로 검증할 수 있습니다.
 
 ## 데스크톱 셸 설치
 

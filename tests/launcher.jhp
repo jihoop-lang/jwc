@@ -1,0 +1,74 @@
+import "../src/shell/actions.jhp" as act
+import "../src/protocol.jhp" as proto
+import "../src/layout.jhp" as desk
+import std.arena as mem
+import std.testing { expect, expect_equal }
+import std.text { repeat }
+
+// A minimized client can be found by its full title, including text past the short caption.
+pub fn test_title() {
+    let a = mem.arena()
+    defer mem.release(a)
+    var s = zeroed(proto.State)
+    desk.size(&s.model, 1280, 800)
+    expect(desk.add(&s.model, 101, 2, 500, 300))
+    let w = proto.find(&s, 101)
+    let prefix = repeat(a, "한", 60)
+    w.title = format(a, f"{prefix} Straße Café")
+    w.app_id = "org.jihoop.Jem"
+    desk.hide(&s.model, 101)
+    expect_equal(act.caption(w), repeat(a, "한", 48))
+    var r = zeroed(act.Result)
+    for query in ["STRASSE", "café", "JEM　 Straße"] {
+        act.results(a, &r, &s, str(query))
+        expect_equal(r.count, 1)
+        expect_equal(r.items[0].action, act.Command(proto.Activate(101)))
+    }
+    act.results(a, &r, &s, "other Straße")
+    expect_equal(r.count, 0)
+}
+
+// Every word must match one result. Window, app and translated action labels keep their identity.
+pub fn test_words() {
+    let a = mem.arena()
+    defer mem.release(a)
+    var s = zeroed(proto.State)
+    desk.size(&s.model, 1280, 800)
+    expect(desk.add(&s.model, 10, 0, 480, 360))
+    let w = proto.find(&s, 10)
+    w.title = "Calendar"
+    w.app_id = "observer"
+    s.count = 1
+    s.apps[0] = proto.Program { name: "Calendar", keywords: "observer 관측소", space: 3 }
+    var r = zeroed(act.Result)
+    r.ko = true
+    act.results(a, &r, &s, "OBSERVER   cal")
+    expect_equal(r.count, 2)
+    expect_equal(r.items[0].title, "Calendar")
+    expect_equal(r.items[0].action, act.Command(proto.Activate(10)))
+    expect_equal(r.items[1].title, "Calendar")
+    expect_equal(r.items[1].action, act.Command(proto.Configured(0)))
+    act.results(a, &r, &s, "관측소 caL")
+    expect_equal(r.count, 1)
+    expect_equal(r.items[0].action, act.Command(proto.Configured(0)))
+    for query in ["배치 GRID", "layout grid"] {
+        act.results(a, &r, &s, str(query))
+        expect_equal(r.count, 1)
+        expect_equal(r.items[0].action, act.Command(proto.Layout(desk.Grid)))
+    }
+    act.results(a, &r, &s, " 　")
+    expect_equal(r.items[0].action, act.Command(proto.Configured(0)))
+}
+
+// Literal program paths bypass word splitting, case folding and result ranking.
+pub fn test_literal() {
+    let a = mem.arena()
+    defer mem.release(a)
+    var s = zeroed(proto.State)
+    var r = zeroed(act.Result)
+    act.results(a, &r, &s, " > /path/to/My  Café　앱 ")
+    expect(r.literal && r.count == 1)
+    expect_equal(r.items[0].action, act.Run("/path/to/My  Café　앱"))
+    act.results(a, &r, &s, ">  ")
+    expect(r.literal && r.count == 0)
+}

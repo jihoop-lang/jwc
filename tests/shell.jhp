@@ -1,5 +1,13 @@
+import "../src/launch.jhp" as app
+import "../src/layout.jhp" as layout
+import "../src/options.jhp" as cli
+import "../src/protocol.jhp" as p
+import "../src/protocol/host.jhp" as host
+import canvas as g
+import jway
 import "../testing/desktop.jhp" as desk
 import "../testing/desktop.jhp" { active, coord, key, num, space, window }
+import "../src/profile.jhp" as jwc
 import jway.automation as way
 import std.json
 import std.process as proc
@@ -7,6 +15,7 @@ import std.string { to_c }
 import libjihoop.linux as os
 import std.task as task
 import std.testing { expect, expect_equal }
+import std.time
 
 fn ready(d: *desk.Desktop) -> *json.Value {
     let raw = desk.until(d, "status", fn body => {
@@ -30,6 +39,24 @@ pub fn test_bare(ctx: *task.Context) {
     let alpha = window(d, "Alpha", fn w => coord(w, "size", 0) == 1280 && coord(w, "size", 1) == 800)
     expect_equal(coord(alpha, "frame", 1), 0)
     expect_equal(coord(alpha, "frame", 3), 800)
+    desk.close(d)
+}
+
+// The standalone compositor can revisit a workspace and still honors configured shortcuts.
+pub fn test_workspace_keys(ctx: *task.Context) {
+    var entry = jwc.app("Custom", [desk.fixture(ctx), "Custom"])
+    entry.key = "PageDown"
+    let config = desk.write_profile(ctx, jwc.profile(zeroed([]jwc.Workspace), [entry]))
+    let d = desk.open(ctx, ["--config", config, "--no-motion", "--no-shell"])
+    key(d, "Super+PageDown")
+    expect_equal(num(active(d, "Custom"), "space"), 1)
+    key(d, "Super+Shift+PageDown")
+    expect_equal(num(active(d, "Custom"), "space"), 2)
+    key(d, "Super+\x60")
+    expect_equal(num(space(d, 1), "windows"), 0)
+    desk.ctl(d, ["space", "back"])
+    active(d, "Custom")
+    expect_equal(num(desk.status(d), "shell_pid"), 0)
     desk.close(d)
 }
 
@@ -96,6 +123,21 @@ pub fn test_profile(ctx: *task.Context) {
     desk.close(d)
 }
 
+// The ribbon's wider second button wins where the default bar would send a window to workspace four.
+pub fn test_ribbon_drop(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--config", desk.ribbon(ctx), "--no-motion"])
+    let initial = active(d, "Alpha")
+    ready(d)
+    way.drag(d.w, 340, coord(initial, "frame", 1) + 16, 206, 25, 4)
+    window(d, "Alpha", fn n => num(n, "space") == 2)
+    expect_equal(num(space(d, 1), "windows"), 0)
+    ready(d)
+    way.click(d.w)
+    expect_equal(desk.field(space(d, 2), "name"), "Files")
+    expect_equal(num(active(d, "Alpha"), "id"), num(initial, "id"))
+    desk.close(d)
+}
+
 // A placement plugin works without a desktop or a connection to its input.
 pub fn test_policy(ctx: *task.Context) {
     let d = desk.open(ctx, ["--no-shell", "--plugin", "examples/rules.jhp", "--no-motion",
@@ -106,6 +148,17 @@ pub fn test_policy(ctx: *task.Context) {
     desk.close(d)
 }
 
+fn selected_tab(d: *desk.Desktop, x: i64) -> str {
+    let tab = (24 * 1280 + x) * 4
+    let image = way.wait_pixels(d.w, fn img => desk.channel(img, tab + 2) == 0x9a &&
+            desk.channel(img, tab + 1) == 0xef && desk.channel(img, tab) == 0xdb)
+    // The rounded panel starts at (10, 8). Its empty corner must show the
+    // same desktop colour as the pixel immediately outside the layer.
+    let corner = (8 * 1280 + 10) * 4
+    for k in 0..3 { expect_equal(desk.channel(image, corner + k), desk.channel(image, corner - 4 + k)) }
+    image
+}
+
 // A standalone layer client picks the tab it drew even when desktop resources are unavailable.
 pub fn test_panel(ctx: *task.Context) {
     task.set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{ctx.tmp}/no such directory"))
@@ -113,12 +166,12 @@ pub fn test_panel(ctx: *task.Context) {
     let s = ready(d)
     expect_equal(coord(s, "insets", 1), 48)
     expect_equal(num(s, "title_height"), 0)
-    let initial = way.pixels(d.w)
+    let initial = selected_tab(d, 32)
     way.motion(d.w, 114, 24)
     way.click(d.w)
     space(d, 3)
     ready(d)
-    expect(way.pixels(d.w) != initial)
+    expect(selected_tab(d, 114) != initial)
     desk.ctl(d, ["reload-shell"])
     let next = ready(d)
     expect(num(next, "shell_pid") > 1 && num(next, "shell_pid") != num(s, "shell_pid"))
@@ -127,7 +180,7 @@ pub fn test_panel(ctx: *task.Context) {
     way.click(d.w)
     space(d, 1)
     ready(d)
-    expect_equal(way.pixels(d.w), initial)
+    expect_equal(selected_tab(d, 32), initial)
     way.click_button(d.w, "right")
     desk.until(d, "status", fn body => desk.field(json.decode(ctx.mem, body), "panel") == "custom")
     key(d, "4")
@@ -222,6 +275,122 @@ pub fn test_edit(ctx: *task.Context) {
     ready(d)
     key(d, "Return")
     active(d, "Gamma")
+    desk.close(d)
+}
+
+// The launcher must not run a partial command while an IME syllable is still visible.
+pub fn test_composing(ctx: *task.Context) {
+    let exe = desk.fixture(ctx)
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    expect_equal(desk.field(ready(d), "panel"), "launcher")
+    way.text(d.w, format(ctx.mem, f"> {exe}"), "가", 3, 3)
+    key(d, "Return")
+    expect_equal(desk.field(ready(d), "panel"), "launcher")
+    // Click the only result on the default 1280 × 800 display.
+    way.motion(d.w, 640, 216)
+    way.click(d.w)
+    way.sync(d.w)
+    let state = ready(d)
+    expect_equal(desk.field(state, "panel"), "launcher")
+    expect_equal(num(state, "windows"), 0)
+    way.text(d.w, "", "", -1, -1)
+    key(d, "Return")
+    active(d, "External client")
+    desk.close(d)
+}
+
+fn paste_query(d: *desk.Desktop, chord: str, value: str) {
+    way.clipboard_set(d.display, value)
+    way.sync(d.w)
+    ready(d)
+    let old = way.pixels(d.w)
+    let frame = way.info(d.w).frame
+    key(d, chord)
+    expect_equal(desk.field(ready(d), "panel"), "launcher")
+    // Wait for the search text to change, independently of any footer status.
+    let start = 149 * 1280 * 4
+    let end = 189 * 1280 * 4
+    way.wait_pixels_after(d.w, frame, 4000, fn img => {
+        start >= 0 && end > start && end <= img.len && end <= old.len &&
+            str(img[start..end]) != str(old[start..end])
+    })
+}
+
+// Without a parent seat, cut keeps the selection and paste cannot block Enter.
+pub fn test_no_clipboard(ctx: *task.Context) {
+    // Drive the bundled shell over its usual private connection. No display
+    // or physical input device is needed to supply a headless input batch.
+    var s = zeroed(app.Session)
+    s.options.backend = cli.Headless
+    s.options.shell = format(ctx.mem, f"{ctx.root}/out/bin/jwc-shell")
+    s.dir = to_c(ctx.mem, ctx.tmp)
+    s.path = to_c(ctx.mem, format(ctx.mem, f"{ctx.tmp}/display"))
+    var h = zeroed(host.Host)
+    var w = zeroed(g.Window)
+    task.set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{ctx.root}/out/assets"))
+    expect(host.open(&h, ctx, &s, false))
+    defer host.close(&h, &w)
+    var msg = zeroed(p.State)
+    msg.epoch = 1
+    msg.scale = 120
+    msg.panel = p.Launcher
+    msg.seat.focused = true
+    layout.size(&msg.model, 640, 400)
+    msg.events.count = 5
+    msg.events.list[0] = p.Commit("grid")
+    msg.events.list[1] = p.Stroke('a', g.CTRL)
+    msg.events.list[2] = p.Stroke(g.DELETE, g.SHIFT)
+    msg.events.list[3] = p.Stroke('v', g.CTRL)
+    msg.events.list[4] = p.Stroke(13, 0)
+    expect(host.configure(&h, &msg))
+    while !h.ready {
+        var set = zeroed(jway.Watches)
+        host.watch(&h, &set)
+        let delay = host.wait(&h, time.millis(), 6000)
+        expect(os.os_poll_fds(&set.fds[0], set.count, delay) >= 0)
+        expect(host.dispatch(&h, time.millis()) >= 0)
+    }
+    expect_equal(h.frame.actions, 2)
+    expect(match h.frame.requests[0] { p.Show(next) => next == p.Desktop, _ => false })
+    expect(match h.frame.requests[1] { p.Layout(mode) => mode == layout.Grid, _ => false })
+}
+
+// Insert and Delete shortcuts copy a backwards selection, cut it and paste into the remaining text.
+pub fn test_clipboard_keys(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    ready(d)
+    way.clipboard_set(d.display, "old")
+    way.text(d.w, "ga지후", "", -1, -1)
+    key(d, "Shift+Left")
+    key(d, "Shift+Left")
+    key(d, "Ctrl+Insert")
+    ready(d)
+    expect_equal(way.clipboard_get(d.display), "지후")
+    key(d, "Shift+Left")
+    key(d, "Shift+Delete")
+    ready(d)
+    expect_equal(way.clipboard_get(d.display), "a지후")
+    paste_query(d, "Shift+Insert", "rid")
+    key(d, "Ctrl+a")
+    key(d, "Ctrl+c")
+    ready(d)
+    expect_equal(way.clipboard_get(d.display), "grid")
+    key(d, "Return")
+    expect_equal(desk.field(ready(d), "panel"), "desktop")
+    expect_equal(desk.field(space(d, 1), "layout"), "grid")
+    desk.close(d)
+}
+
+// Deliver paste and Enter in one batch. The old layout result must never be activated.
+pub fn test_paste_enter(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    ready(d)
+    way.type_text(d.w, "grid")
+    key(d, "Ctrl+a")
+    paste_query(d, "Ctrl+v+Return", "calendar")
+    expect_equal(desk.field(space(d, 1), "layout"), "float")
+    key(d, "Return")
+    expect_equal(desk.field(ready(d), "panel"), "calendar")
     desk.close(d)
 }
 

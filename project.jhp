@@ -7,9 +7,9 @@ pub fn project() = Package {
 }
 
 pub fn dependencies() = [
-    git("canvas", "https://github.com/jihoop-lang/canvas.git", rev("2aeddbeee79c62e71a3ebf1e102bfc8d5fe56114")),
-    git("gui", "https://github.com/jihoop-lang/gui.git", rev("d76946c05e64c75a76c28292e62b1de372308c72")),
-    git("jway", "https://github.com/jihoop-lang/jway.git", rev("bd6e53c2f726c580d9a2ceeb4ac69e83dec5ba41")),
+    git("canvas", "https://github.com/jihoop-lang/canvas.git", rev("1916d65d6842db7780b772b4157a8be8bc85c821")),
+    git("gui", "https://github.com/jihoop-lang/gui.git", rev("cc0a16dfebd1cb0ac7c6d0600d51275f6b05475b")),
+    git("jway", "https://github.com/jihoop-lang/jway.git", rev("b54b57564c0fe882581b7e3f9e2f59b7ca65a35a")),
 ]
 
 pub fn resources() = [

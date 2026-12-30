@@ -46,6 +46,13 @@ fn title_control(a: *App, it: *proto.Item, origin: g.Rect, local: g.Rect,
         icons.draw(&a.win, icon, box, ink) && button(a, it.id, local, request)
 }
 
+fn preview_title(a: *App, n: *desk.Window) -> str {
+    let title = act.caption(proto.find(a.state, n.id))
+    if !n.hidden { title }
+    else if a.paint.ko { format(a.paint.temp, f"{title}   ·   숨김") }
+    else { format(a.paint.temp, f"{title}   ·   Hidden") }
+}
+
 fn frame(a: *App, it: *proto.Item, origin: g.Rect) -> bool {
     let draw = &a.paint
     let w = draw.w
@@ -53,24 +60,26 @@ fn frame(a: *App, it: *proto.Item, origin: g.Rect) -> bool {
     let bar = it.content.y - r.y
     let id = it.id
     let n = desk.find(&a.state.model, id)
-    let focused = if it.preview { a.state.seat.hover == id } else {
+    let chosen = it.preview && a.preview_id == id
+    let focused = if it.preview { chosen || (a.preview_id == 0 && a.state.seat.hover == id) } else {
         desk.active(&a.state.model) == id && a.state.seat.focused
     }
     let radius = it.radius
     let edge = if focused { palette.SECONDARY } else { palette.QUIET }
-    let color = if focused { palette.CONTROL } else { palette.PANEL }
+    let color = if chosen { a.style.accent } else if focused { palette.CONTROL } else { palette.PANEL }
     if !shadow(w, r, radius, !it.preview) ||
-        !g.rounded(w, r, radius, color) ||
-        !p.outline(w, p.expand(r, 1), radius + 1, edge, if focused { 0.58f32 } else { 0.31f32 }) { return false }
+        !g.rounded(w, r, radius, color) { return false }
+    if chosen {
+        if !g.stroke(w, p.expand(r, 2), radius + 2, 2.0, a.style.accent) { return false }
+    } else if !p.outline(w, p.expand(r, 1), radius + 1, edge, if focused { 0.58f32 } else { 0.31f32 }) { return false }
     if bar < 16 || r.width < 32 { return true }
-    let title = act.caption(proto.find(a.state, id))
     if !g.fill(w, g.rect(r.x, r.y + bar - 1, r.width, 1), palette.RULE) { return false }
     if it.preview {
-        let tag = if !n.hidden { title } else if draw.ko { format(draw.temp, f"{title}   ·   숨김") }
-        else { format(draw.temp, f"{title}   ·   Hidden") }
-        return p.text(draw, tag, g.rect(r.x + 8, r.y, r.width - 16, bar), 12, true,
-            if n.hidden { palette.QUIET } else if focused { a.style.accent } else { palette.TEXT }, p.Left)
+        let ink = if chosen { palette.ON_ACCENT } else if n.hidden { palette.QUIET }
+        else if focused { a.style.accent } else { palette.TEXT }
+        return p.text(draw, preview_title(a, n), g.rect(r.x + 8, r.y, r.width - 16, bar), 12, true, ink, p.Left)
     }
+    let title = act.caption(proto.find(a.state, id))
     var room = r.width - 4
     let choices = [icons.Close, if n.maximized { icons.Restore } else { icons.Maximize }, icons.Minimize]
     let requests = [proto.Close(id), proto.Maximize(id), proto.Hide(id)]
@@ -120,19 +129,57 @@ fn chrome_button(a: *App, box: g.Rect, icon: icons.Icon, action: act.Action) -> 
 
 include "bar.jhp"
 
+fn overview_hint(a: *App, room: i64, selected: bool) -> str {
+    let draw = &a.paint
+    if selected {
+        if draw.ko { return "PgUp / PgDn으로 창 선택     Enter로 열기     Esc로 돌아가기" }
+        return "PgUp / PgDn to select     Enter to open     Esc to return"
+    }
+    if a.state.drag.started { return if draw.ko { "Esc로 취소" } else { "Esc to cancel" } }
+    let keys = if draw.ko { "1 – 4로 전환     PgUp / PgDn으로 창 선택     Esc로 돌아가기" }
+    else { "1 – 4 to switch     PgUp / PgDn for windows     Esc to return" }
+    let drag = if draw.ko { "드래그로 이동" } else { "Drag to move" }
+    let full = format(draw.temp, f"{drag}     {keys}")
+    if p.width(draw, full, 13, false) <= room { full } else { keys }
+}
+
 fn overview_header(a: *App) -> bool {
     let draw = &a.paint
     let width = a.win.width
     let pad = if a.win.height < 580 { 24 } else { 48 }
-    let title = if !a.state.drag.started { tr(a, "Workspaces") }
+    let selected = desk.find(&a.state.model, a.preview_id)
+    let title = if selected != null { preview_title(a, selected) }
+    else if !a.state.drag.started { tr(a, "Workspaces") }
     else if draw.ko { "작업 공간에 놓기" } else { "Drop into a workspace" }
-    let hint = if draw.ko { "드래그로 이동     1 – 4로 전환     Esc로 돌아가기" }
-    else { "Drag to move     1 – 4 to switch     Esc to return" }
-    let left = if a.state.drag.started { 200 } else { 132 }
+    let room = width - 2 * pad - 42
+    let hint = overview_hint(a, room - 128, selected != null)
+    let left = max(128, room - p.width(draw, hint, 13, false) - 16)
     return g.fill(&a.win, g.rect(0, 0, width, 44), palette.PANEL) &&
         p.text(draw, title, g.rect(pad, 0, left, 44), 16, true, palette.TEXT, p.Left) &&
-        p.text(draw, hint, g.rect(pad + left, 0, width - 2 * pad - left - 42, 44), 13, false, palette.SECONDARY, p.Right) &&
+        p.text(draw, hint, g.rect(pad + left, 0, room - left, 44), 13, false, palette.SECONDARY, p.Right) &&
         chrome_button(a, g.rect(width - pad - 24, 7, 30, 30), icons.Close, act.Show(cli.Desktop))
+}
+
+// State.view carries the visible preview while the client keeps its old
+// buffer. Show the exact position or client size even for a one-pixel step.
+fn toast(a: *App) -> str {
+    let s = a.state
+    let moving = s.toast == "Move window"
+    if s.drag.busy && (moving || s.toast == "Resize window") {
+        for it in proto.items(&s.view) {
+            if it.id != desk.active(&s.model) { continue }
+            let t = a.paint.temp
+            let size = if moving { format(t, f"{it.frame.x}, {it.frame.y}") }
+            else { format(t, f"{it.content.width} × {it.content.height}") }
+            if a.paint.ko {
+                let mode = if moving { "이동" } else { "크기 조절" }
+                return format(t, f"{mode}  {size}  ·  방향키  ·  Shift 1 px  ·  Tab 전환  ·  Enter 적용  ·  Esc 취소")
+            }
+            let mode = if moving { "Move" } else { "Resize" }
+            return format(t, f"{mode}  {size}  ·  Arrows  ·  Shift 1 px  ·  Tab Switch  ·  Enter Apply  ·  Esc Cancel")
+        }
+    }
+    tr(a, s.toast)
 }
 
 fn panels(a: *App) -> bool {
@@ -142,7 +189,7 @@ fn panels(a: *App) -> bool {
         if !overview_header(a) { return false }
     } else if a.panel != cli.Desktop && !overlay(a) { return false }
     if a.state.closing || (a.state.toast.len != 0 && a.panel != cli.Launcher) {
-        let message = if !a.state.closing { tr(a, a.state.toast) }
+        let message = if !a.state.closing { toast(a) }
         else if a.paint.ko { "창 닫는 중   ·   Esc로 취소   ·   다시 닫으면 연결이 끊깁니다" }
         else { "Closing windows   ·   Esc to cancel   ·   Close again to disconnect" }
         let width = min(w.width - 20, p.width(&a.paint, message, 14, true) + 40)
