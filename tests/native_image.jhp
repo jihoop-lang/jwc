@@ -5,8 +5,7 @@ import std.testing { expect, expect_equal, expect_image }
 import libjihoop.jx as jx
 import libjihoop.jihoox as api
 
-// JWC passes literal command words and can start Jem, whose Check action
-// needs to launch /bin/jihoop. Children may only narrow the grant.
+// Build a JX64 image with argument passing, compiler grants and read-only code.
 pub fn test_entry(ctx: *Context) {
     let file = format(ctx.mem, f"{ctx.tmp}/native JWC")
     jihoop(ctx, ["build", "jihoox", "--offline", ctx.opt, "--", file])
