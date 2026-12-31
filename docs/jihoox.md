@@ -4,20 +4,26 @@
 
 At the Jihoox prompt, enter **`jihoox.gui()`**. Jem opens
 `/examples/welcome.jihoop` on the left and System information opens on the
-right. Each window is a separate JX64 process. Enter **`jihoox.gui_ko()`**
-for Korean menus in all three programs.
+right. Press **Ctrl+G**, release, then **Enter** to add a Jterm window as
+shown below. Each app runs in a separate JX64 process. Start the desktop
+with **`jihoox.gui_ko()`** for Korean menus.
 
-![JWC, Jem and System information on a Jihoox QEMU guest](jihoox.png)
+![Jem, System information and a Jterm REPL in JWC on Jihoox](jihoox.png)
 
 ## Try it
 
-1. In Jem press **Ctrl+B** to check the current buffer with the guest
+1. At the `jihoop>` prompt in Jterm, enter `let six = 6`, then
+   `six * six + six`. The result is `42`. Maximize the terminal with
+   **Ctrl+G**, then **M**. Enter `six * 7` to use the same variable in the
+   larger window. Type `:quit` to end that REPL and close its window.
+2. In Jem press **Ctrl+B** to check the current buffer with the guest
    compiler. **Ctrl+S** saves and **Ctrl+K** switches between English and
-   two-set Hangul input. The keyboard starts in English in both locales.
-2. Press **Ctrl+G**, release, then **Tab** to focus System information.
+   two-set Hangul input. Jterm uses **Ctrl+Shift+K** for Hangul.
+   The keyboard starts in English in both locales.
+3. Press **Ctrl+G**, release, then **Tab** to focus System information.
    Press **Tab** alone to see its Devices page. **Space** pauses live
    updates. Press **Ctrl+G**, then **T** to change the window layout.
-3. Press **Ctrl+G**, then **W** to ask the app to close. Repeat for Jem.
+4. Press **Ctrl+G**, then **W** to ask the app to close. Repeat for Jem.
    If Jem has edits, choose whether to save them or cancel. **Ctrl+G**,
    then **Q** exits the empty desktop.
 
