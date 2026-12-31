@@ -170,3 +170,20 @@ pub fn test_pixels(ctx: *Context) {
     expect_equal(sample(&ui, 0), sky)
     expect(g.balanced(&ui.frame))
 }
+
+// A lost mouse release or unplugged device cannot lock out the keyboard.
+// A later physical release must not click through the command panel.
+pub fn test_lost_release() {
+    var s = zeroed(d.State)
+    fresh(&s)
+    let r = frame(&s, 20)
+    expect(d.pointer(&s, r.x + 30, r.y + 75, d.LEFT, 0) == d.Forward(20))
+    expect(d.key(&s, d.Letter('g' as i64), true, false) == d.CancelGrab(20))
+    expect_equal(s.grab, 0)
+    expect(s.panel == d.Menu)
+    let choice = d.choice(&s, 0)
+    expect(d.pointer(&s, choice.x + 10, choice.y + 10, 0, 0) == d.Idle)
+    expect(s.panel == d.Menu)
+    expect(d.key(&s, d.Tab, false, false) == d.Refresh)
+    expect_equal(layout.active(&s.model), 12)
+}

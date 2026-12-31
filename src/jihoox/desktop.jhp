@@ -11,7 +11,7 @@ pub const LEFT = 1
 pub const RIGHT = 2
 pub type Panel = Desktop | Menu | Confirm
 pub type Drag = Rest | Move | Resize | Split | Swap
-pub type Result = Idle | Refresh | Editor | Info | Close(i64) | Leave | Forward(i64)
+pub type Result = Idle | Refresh | Editor | Info | Close(i64) | Leave | Forward(i64) | CancelGrab(i64)
 pub type Command = NewEditor | System | Next | Tile | Relocate | Size | Zoom | Minimize | Dismiss | Language | Pin | Exit
 pub type Key = Esc | Enter | Tab | Left | Right | Up | Down | Letter(i64)
 
@@ -211,9 +211,12 @@ pub fn key(s: *State, code: Key, ctrl: bool, shift: bool) -> Result {
         return Idle
     }
     if ctrl && code == Letter('g' as i64) {
-        if s.grab != 0 { return Idle }
+        let grabbed = s.grab
+        s.grab = 0
         s.drag = zeroed(Preview)
         s.panel = if s.panel == Menu { Desktop } else { Menu }
+        // Menu access must survive a disconnected pointing device.
+        if grabbed != 0 { return CancelGrab(grabbed) }
         return Refresh
     }
     if s.drag.keyboard { return adjust(s, code, shift) }

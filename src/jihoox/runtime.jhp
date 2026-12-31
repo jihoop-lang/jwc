@@ -296,6 +296,10 @@ fn input(ctx: *task.Context, s: *Session, event: gfx.Event) -> bool {
     let m = &desktop.model
     let was = desk.active(m)
     let before = desktop.panel
+    let dragging = desktop.drag.kind != d.Rest
+    if s.trace && event.kind == gfx.POINTER && (event.buttons != desktop.buttons || event.wheel != 0) {
+        println("JWC pointer", event.x, event.y, event.buttons, event.wheel)
+    }
     let result = if event.kind == gfx.KEY {
         d.key(desktop, key(event.key), (event.mods & gfx.CTRL) != 0, (event.mods & gfx.SHIFT) != 0)
     } else {
@@ -308,7 +312,7 @@ fn input(ctx: *task.Context, s: *Session, event: gfx.Event) -> bool {
     }
     match result {
         d.Refresh => {
-            if before == d.Desktop && desktop.panel == d.Menu && !s.full {
+            if before == d.Desktop && desktop.panel == d.Menu && !dragging && !s.full {
                 let r = d.dialog(desktop)
                 dirty(s, d.bar(desktop))
                 dirty(s, g.rect(r.x - 8, r.y - 4, r.width + 16, r.height + 16))
@@ -324,6 +328,16 @@ fn input(ctx: *task.Context, s: *Session, event: gfx.Event) -> bool {
             let c = find(s, id)
             if c != null { c.request_close = true; s.dirty_config = true }
             s.full = true
+        }
+        d.CancelGrab(id) => {
+            // Let the client finish a selection before taking the seat.
+            var up = zeroed(gfx.Event)
+            up.kind = gfx.POINTER
+            up.x = desktop.x
+            up.y = desktop.y
+            forward(s, id, up)
+            s.full = true
+            if s.trace { println("JWC layout", m.current + 1, desk.key(desk.current(m).mode), desk.active(m)) }
         }
         d.Leave => { return false }
         d.Forward(id) => { forward(s, id, event) }
