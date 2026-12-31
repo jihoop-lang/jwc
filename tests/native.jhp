@@ -197,6 +197,9 @@ pub fn test_launcher() {
     expect(d.init(&s, 480, 320, true))
     expect(click(&s, d.dock(&s, 0)) == d.Editor)
     expect(click(&s, d.dock(&s, 1)) == d.Info)
+    expect(click(&s, d.dock(&s, 2)) == d.Terminal)
+    let last = d.dock(&s, d.APPS - 1)
+    expect(last.x + last.width <= s.model.width - 36)
     let cmds = d.commands()
     for i in 0..cmds.len {
         expect(click(&s, d.launcher()) == d.Refresh)
@@ -205,6 +208,7 @@ pub fn test_launcher() {
         let result = click(&s, item)
         if cmds[i] == d.NewEditor { expect(result == d.Editor) }
         else if cmds[i] == d.System { expect(result == d.Info) }
+        else if cmds[i] == d.NewTerminal { expect(result == d.Terminal) }
         else if cmds[i] == d.Exit { expect(result == d.Leave) }
         else { expect(result == d.Refresh) }
         expect(s.panel == d.Desktop)
@@ -252,4 +256,55 @@ pub fn test_title() {
     expect_equal(layout.active(m), 20)
     expect(click(&s, d.control(frame(&s, 20), 2)) == d.Close(20))
     expect_equal(m.count, 2)
+}
+
+// Enter opens Jterm from commands and stays with an active app or preview.
+pub fn test_terminal() {
+    var s = zeroed(d.State)
+    expect(d.init(&s, 480, 320, true))
+    expect(d.key(&s, d.Enter, false, false) == d.Terminal)
+    expect(layout.add(&s.model, 12, 0, 300, 200))
+    expect(d.key(&s, d.Enter, false, false) == d.Forward(12))
+    expect(d.key(&s, d.Letter('g' as i64), true, false) == d.Refresh)
+    expect(d.key(&s, d.Enter, false, false) == d.Terminal)
+    expect(s.panel == d.Desktop && s.ko)
+    expect(command(&s, 'r') == d.Refresh)
+    expect(d.key(&s, d.Enter, false, false) == d.Refresh)
+    expect(s.drag.kind == d.Rest)
+    expect(command(&s, 'q') == d.Refresh)
+    expect(d.key(&s, d.Enter, false, false) == d.Refresh)
+    expect(s.panel == d.Desktop && layout.active(&s.model) == 12)
+}
+
+// Both language choices draw all three launch targets inside 480 × 320.
+pub fn test_compact(ctx: *Context) {
+    let gui = trim(capture(ctx, [ctx.compiler, "path", "gui"]))
+    var ui = zeroed(shell.Shell)
+    var s = zeroed(d.State)
+    expect(shell.open(&ui, ctx.mem, 480, 320, format(ctx.mem, f"{gui}/assets")))
+    defer shell.close(&ui)
+    for ko in [false, true] {
+        expect(d.init(&s, 480, 320, ko))
+        for panel in [d.Desktop, d.Menu] {
+            s.panel = panel
+            expect(shell.paint(&ui, &s, g.bounds(&ui.frame)))
+            var edge = 0
+            for i in 0..d.APPS {
+                let b = if panel == d.Menu { d.choice(&s, i) } else { d.dock(&s, i) }
+                expect(b.x > edge && b.x + b.width <= 480 && b.y >= 0 && b.y + b.height <= 320)
+                edge = b.x + b.width
+                let pixels = ui.frame.pixels
+                var count = 0
+                let bg = sample(&ui, (b.y + 2) * 480 + b.x + b.width / 2)
+                for y in (b.y + 5)..(b.y + b.height - 5) {
+                    for x in (b.x + 65)..(b.x + b.width - 8) {
+                        let at = y * 480 + x
+                        if at >= 0 && at < pixels.len && pixels[at] != bg { count += 1 }
+                    }
+                }
+                expect(count > 18)
+            }
+            expect(g.balanced(&ui.frame))
+        }
+    }
 }

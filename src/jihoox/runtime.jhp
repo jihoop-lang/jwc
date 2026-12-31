@@ -98,7 +98,11 @@ pub fn launch(ctx: *task.Context, s: *Session, words: []str, width: i64, height:
         let status = way.start(&job, &c.surface, &c.child, words, b.width, b.height)
         if status != 0 {
             println("JWC cannot start", words[0], status)
-            notice(s, "Cannot open app. Check the path and service grants.", "앱 경로와 실행 권한을 확인하세요.")
+            if status == -2 && words[0] == "/bin/jterm" {
+                notice(s, "This image has no /bin/jterm.", "이 이미지에는 /bin/jterm이 없습니다.")
+            } else {
+                notice(s, "Cannot open app. Check the path and service grants.", "앱 경로와 실행 권한을 확인하세요.")
+            }
             return false
         }
         let id = c.surface.pid
@@ -361,6 +365,10 @@ fn input(ctx: *task.Context, s: *Session, event: gfx.Event) -> bool {
         }
         d.Editor => { editor(ctx, s, "", false); }
         d.Info => { info(ctx, s); }
+        d.Terminal => {
+            if desktop.ko { launch(ctx, s, ["/bin/jterm", "--ko"], 820, 540, false); }
+            else { launch(ctx, s, ["/bin/jterm"], 820, 540, false); }
+        }
         d.Close(id) => {
             let c = find(s, id)
             if c != null { c.request_close = true; s.dirty_config = true }

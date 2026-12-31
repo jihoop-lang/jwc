@@ -4,6 +4,7 @@ import "../layout.jhp" as desk
 import canvas.cpu as g
 
 pub const CLIENTS = 8
+pub const APPS = 3
 pub const TITLE = 38
 pub const TOP = 70
 pub const MARGIN = 16
@@ -11,8 +12,8 @@ pub const LEFT = 1
 pub const RIGHT = 2
 pub type Panel = Desktop | Menu | Confirm
 pub type Drag = Rest | Move | Resize | Split | Swap
-pub type Result = Idle | Refresh | Editor | Info | Close(i64) | Leave | Forward(i64) | CancelGrab(i64)
-pub type Command = NewEditor | System | Next | Tile | Relocate | Size | Zoom | Minimize | Dismiss | Language | Pin | Exit
+pub type Result = Idle | Refresh | Editor | Info | Terminal | Close(i64) | Leave | Forward(i64) | CancelGrab(i64)
+pub type Command = NewEditor | System | NewTerminal | Next | Tile | Relocate | Size | Zoom | Minimize | Dismiss | Language | Pin | Exit
 pub type Key = Esc | Enter | Tab | Left | Right | Up | Down | Letter(i64)
 
 pub struct Preview {
@@ -46,7 +47,8 @@ pub fn remove(s: *State, id: i64) {
     desk.remove(&s.model, id)
 }
 
-pub fn commands() = [NewEditor, System, Next, Tile, Relocate, Size, Zoom, Minimize, Pin, Dismiss, Language, Exit]
+// The first row of the command panel also forms the empty workspace dock.
+pub fn commands() = [NewEditor, System, NewTerminal, Next, Tile, Relocate, Size, Zoom, Minimize, Pin, Dismiss, Language, Exit]
 pub fn bar(s: *State) -> g.Rect { g.rect(MARGIN, 12, s.model.width - 2 * MARGIN, 46) }
 pub fn launcher() -> g.Rect { g.rect(22, 18, 86, 34) }
 pub fn switcher(index: i64) -> g.Rect { g.rect(120 + index * 32, 20, 29, 30) }
@@ -61,7 +63,8 @@ pub fn tab(s: *State, index: i64, count: i64) -> g.Rect {
 }
 
 pub fn dock(s: *State, index: i64) -> g.Rect {
-    g.rect(36 + index * 174, s.model.height - 84, 164, 46)
+    let w = desk.min(164, (s.model.width - 72 - (APPS - 1) * 10) / APPS)
+    g.rect(36 + index * (w + 10), s.model.height - 84, w, 46)
 }
 
 pub fn dialog(s: *State) -> g.Rect {
@@ -72,10 +75,15 @@ pub fn dialog(s: *State) -> g.Rect {
 
 pub fn choice(s: *State, i: i64) -> g.Rect {
     let box = dialog(s)
-    let w = (box.width - 42) / 2
-    let h = if s.panel == Confirm { 48 } else { (box.height - 96) / 6 }
-    let y = if s.panel == Confirm { box.y + box.height - 66 } else { box.y + 55 + (i / 2) * h }
-    g.rect(box.x + 18 + i % 2 * (w + 6), y, w, h - 5)
+    let confirm = s.panel == Confirm
+    let apps = !confirm && i < APPS
+    let columns = if apps { APPS } else { 2 }
+    let index = if confirm || apps { i } else { i - APPS }
+    let row = if apps { 0 } else { 1 + index / columns }
+    let w = (box.width - 36 - (columns - 1) * 6) / columns
+    let h = if confirm { 48 } else { (box.height - 96) / 6 }
+    let y = if confirm { box.y + box.height - 66 } else { box.y + 55 + row * h }
+    g.rect(box.x + 18 + index % columns * (w + 6), y, w, h - 5)
 }
 
 pub fn control(frame: g.Rect, index: i64) -> g.Rect {
@@ -148,6 +156,7 @@ pub fn activate(s: *State, command: Command) -> Result {
     let n = desk.find(m, desk.active(m))
     if command == NewEditor { return Editor }
     if command == System { return Info }
+    if command == NewTerminal { return Terminal }
     if command == Language { s.ko = !s.ko; return Refresh }
     if command == Exit {
         if m.count == 0 { return Leave }
@@ -222,6 +231,7 @@ pub fn key(s: *State, code: Key, ctrl: bool, shift: bool) -> Result {
     if s.drag.keyboard { return adjust(s, code, shift) }
     if s.drag.kind != Rest { return Idle }
     if s.panel == Desktop && !empty(s) { return Forward(desk.active(m)) }
+    if code == Enter { return activate(s, NewTerminal) }
     if code == Tab { s.panel = Desktop; return advance(s, if shift { -1 } else { 1 }) }
     if code == Left || code == Right {
         desk.adjust(m, if code == Left { -50 } else { 50 })
@@ -334,8 +344,10 @@ pub fn pointer(s: *State, x: i64, y: i64, buttons: i64, wheel: i64) -> Result {
         return Idle
     }
     if empty(s) && down {
-        if g.contains(dock(s, 0), x, y) { return Editor }
-        if g.contains(dock(s, 1), x, y) { return Info }
+        let list = commands()
+        for i in 0..APPS {
+            if i < list.len && g.contains(dock(s, i), x, y) { return activate(s, list[i]) }
+        }
     }
     let id = pick(s, 0)
     let n = desk.find(m, id)

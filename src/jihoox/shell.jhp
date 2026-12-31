@@ -126,7 +126,11 @@ fn bar(ui: *Shell, s: *d.State) {
                 if focused { TEXT } else { MUTED }, item.title, false)
         }
     }
-    if list.len == 0 { label(ui, d.tabs(s), false, 14, MUTED, if s.ko { "Ctrl+G  명령" } else { "Ctrl+G  Commands" }, false); }
+    if list.len == 0 {
+        let box = d.tabs(s)
+        let keys = if box.width < 138 { "Ctrl+G" } else if s.ko { "Ctrl+G  명령" } else { "Ctrl+G  Commands" }
+        label(ui, box, false, 14, MUTED, keys, false)
+    }
     let layout = d.mode(s)
     g.rounded(f, layout, 9, LINE)
     let x = layout.x + 11
@@ -144,14 +148,19 @@ fn welcome(ui: *Shell, s: *d.State) {
     let offset = if s.ko { 133 } else { 177 }
     label(ui, g.rect(left.x, left.y - 60, offset, 48), true, 30, TEXT, title, false)
     label(ui, g.rect(left.x + offset, left.y - 60, 84, 48), true, 30, HOT, n, false)
-    for i, name in ["Jem", if s.ko { "시스템 정보" } else { "System info" }] {
+    let list = d.commands()
+    for i in 0..d.APPS {
+        if i >= list.len { break }
         let b = d.dock(s, i)
         let f = &ui.frame
+        let command = list[i]
         g.rounded(f, b, 12, if i == 0 { TEXT } else { LINE })
-        let badge = g.rect(b.x + 10, b.y + 10, 26, 26)
+        let tag = if command == d.NewTerminal { 48 } else { 26 }
+        let badge = g.rect(b.x + 10, b.y + 10, tag, 26)
         g.rounded(f, badge, 7, if i == 0 { HOT } else { COOL })
-        center(ui, badge, 15, INK, if i == 0 { "E" } else { "I" })
-        label(ui, g.rect(b.x + 47, b.y, b.width - 50, b.height), true, 16, if i == 0 { INK } else { TEXT }, name, false)
+        center(ui, badge, 14, INK, shortcut(command))
+        label(ui, g.rect(b.x + tag + 20, b.y, b.width - tag - 24, b.height), true, 16,
+            if i == 0 { INK } else { TEXT }, caption(command, s.ko, b.width < 148), false)
     }
 }
 
@@ -212,10 +221,30 @@ fn window(ui: *Shell, s: *d.State, n: *desk.Window, box: g.Rect, clip: g.Rect) {
     }
 }
 
-fn caption(command: d.Command, ko: bool) -> str {
+fn shortcut(command: d.Command) -> str {
+    match command {
+        d.NewEditor => "E"
+        d.System => "I"
+        d.NewTerminal => "Enter"
+        d.Next => "Tab"
+        d.Tile => "T"
+        d.Relocate => "G"
+        d.Size => "R"
+        d.Zoom => "M"
+        d.Minimize => "H"
+        d.Pin => "P"
+        d.Dismiss => "W"
+        d.Language => "L"
+        d.Exit => "Q"
+    }
+}
+
+fn caption(command: d.Command, ko: bool, compact: bool) -> str {
+    if command == d.System && compact { return if ko { "정보" } else { "Info" } }
     match command {
         d.NewEditor => "Jem"
         d.System => if ko { "시스템 정보" } else { "System info" }
+        d.NewTerminal => if ko { "터미널" } else { "Jterm" }
         d.Next => if ko { "다음 창" } else { "Next window" }
         d.Tile => if ko { "배치 변경" } else { "Cycle layout" }
         d.Relocate => if ko { "창 이동" } else { "Move" }
@@ -249,14 +278,15 @@ fn menu(ui: *Shell, s: *d.State) {
         center(ui, d.choice(s, 1), 16, INK, if s.ko { "모두 종료   Q" } else { "Quit all   Q" })
         return
     }
-    let letters = ["E", "I", "Tab", "T", "G", "R", "M", "H", "P", "W", "L", "Q"]
     for i, command in d.commands() {
         let b = d.choice(s, i)
         g.rounded(f, b, 8, 0x203945)
-        let tag = g.rect(b.x + 6, b.y + 5, 39, b.height - 10)
+        let w = if command == d.NewTerminal { 48 } else if i < d.APPS { 26 } else { 39 }
+        let tag = g.rect(b.x + 6, b.y + 4, w, b.height - 8)
         g.rounded(f, tag, 5, LINE)
-        if i < letters.len { center(ui, tag, 14, if i < 2 { HOT } else { COOL }, letters[i]); }
-        label(ui, g.rect(b.x + 55, b.y, b.width - 60, b.height), false, 15, TEXT, caption(command, s.ko), false)
+        center(ui, tag, 14, if i < d.APPS { HOT } else { COOL }, shortcut(command))
+        label(ui, g.rect(b.x + w + 16, b.y, b.width - w - 20, b.height),
+            false, 15, TEXT, caption(command, s.ko, b.width < 148), false)
     }
     center(ui, g.rect(box.x, box.y + box.height - 39, box.width, 33), 13, MUTED,
         if s.ko { "1-4  작업 공간       Shift+1-4  창 이동" } else { "1-4  Workspace       Shift+1-4  Send window" })
@@ -264,7 +294,8 @@ fn menu(ui: *Shell, s: *d.State) {
 
 fn toast(ui: *Shell, s: *d.State, text: str) {
     let width = desk.min(s.model.width - 20, g.measure(&ui.font, g.BOLD, 15, text) + 44)
-    let box = g.rect((s.model.width - width) / 2, s.model.height - 64, width, 46)
+    let y = if d.empty(s) { d.TOP + 6 } else { s.model.height - 64 }
+    let box = g.rect((s.model.width - width) / 2, y, width, 46)
     g.rounded(&ui.frame, box, 13, INK)
     g.stroke(&ui.frame, box, 13, 1, COOL)
     center(ui, box, 15, TEXT, text)

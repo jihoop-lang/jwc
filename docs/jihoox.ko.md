@@ -42,8 +42,12 @@ jihoox.launch("/bin/jwc", ["--", "/bin/compass"])
 jihoox.launch("/bin/jwc", ["--lang", "ko", "--studio", "/tmp/example.jhp"])
 ```
 
-첫 줄은 빈 작업 공간을 엽니다. 아래쪽의 **Jem**이나 시스템 정보 버튼으로
-앱을 여세요. 두 번째 줄은 Canvas 앱을 실행합니다. 세 번째 줄은 지정한
+첫 줄은 빈 작업 공간을 엽니다. 아래쪽의 **Jem**, **시스템 정보**,
+**터미널** 버튼으로 앱을 여세요. 빈 작업 공간에서 **Enter**를 누르거나
+앱을 쓰는 중에 **Ctrl+G**에 이어 **Enter**를 누르면 Jterm이 열립니다.
+이미지에 `/bin/jterm`이 없으면 안내를 표시하고 다른 앱은 계속 실행됩니다.
+
+두 번째 줄은 Canvas 앱을 실행합니다. 세 번째 줄은 지정한
 파일을 Jem으로 열고 옆에 시스템 정보를 배치합니다. 새 파일에
 `fn answer() -> i64 = "한글"`을 입력하고 **Ctrl+B**를 눌러 보세요.
 문자열에 밑줄이 생기고 JH1008 오류가 표시됩니다. 문자열을 `42`로
@@ -70,6 +74,7 @@ jwc [--lang en|ko] [--trace] [--studio [PATH] | -- PROGRAM [ARG...]]
 | Ctrl+G 다음 키 | 동작 |
 | --- | --- |
 | E / I | Jem / 시스템 정보 열기 |
+| Enter | 터미널(Jterm) 열기 |
 | Tab / Shift+Tab | 최소화한 창을 포함해 다음 창 / 이전 창으로 이동 |
 | 1–4 / Shift+1–4 | 작업 공간 전환 / 활성 창과 함께 이동 |
 | T | 현재 공간에서 자유 배치, 주 창, 격자, 스크롤 순으로 전환 |
@@ -138,7 +143,7 @@ jihoop test --offline -O3 native layout/restore layout/divider
   완성된 화면을 표시합니다. 한 앱이 비정상 종료해도 다른 앱은 계속 실행됩니다.
   앱이 입력을 읽지 않으면 경고를 표시하며 **Ctrl+G**로 다른 창으로
   이동할 수 있습니다.
-- Jem이 `/bin/jihoop`을 실행할 수 있도록 JWC와 Jem은
+- 편집기와 터미널이 `/bin/jihoop`을 실행할 수 있도록 JWC, Jem, Jterm은
   `--services all`을 요청합니다. 자식 권한은 부모 권한의 범위 안에서만
   지정합니다. 시스템 정보는 콘솔, 시계, 작업, 파일 서비스를 쓰고 Compass는
   콘솔, 시계, 작업을 씁니다.

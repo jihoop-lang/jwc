@@ -38,8 +38,12 @@ jihoox.launch("/bin/jwc", ["--", "/bin/compass"])
 jihoox.launch("/bin/jwc", ["--lang", "ko", "--studio", "/tmp/example.jhp"])
 ```
 
-Running JWC alone opens an empty workspace. Use **Jem** or **System info**
-in the dock. The second example opens a Canvas client. The third opens a
+Running JWC alone opens an empty workspace. Use **Jem**, **System info**
+or **Jterm** in the dock. Press **Enter** to open Jterm from an empty
+workspace, or **Ctrl+G**, then **Enter** from an app. An image without
+`/bin/jterm` displays a notice and leaves the other apps running.
+
+The second example opens a Canvas client. The third opens a
 specific path in Jem next to System information. For a diagnostic, enter
 `fn answer() -> i64 = "한글"` in that new file and press **Ctrl+B**.
 Jem underlines the string and [reports JH1008](jihoox-check.ko.png). Replace the string with
@@ -63,6 +67,7 @@ its own shortcuts. **Esc** cancels an open menu or preview.
 | Key after Ctrl+G | Action |
 | --- | --- |
 | E / I | Open Jem / System information |
+| Enter | Open Jterm |
 | Tab / Shift+Tab | Focus the next / previous window, including minimized windows |
 | 1–4 / Shift+1–4 | Switch workspace / take the focused window along |
 | T | Cycle Floating, Master, Grid and Scroll for this workspace |
@@ -131,7 +136,8 @@ the four Jihoop Gori faces and their license in `/assets/gui`.
   while the next one arrives. A failed child leaves the other clients
   running. If an app stops draining its input queue, JWC warns you and
   lets you switch away with **Ctrl+G**.
-- JWC and Jem request `--services all` so Jem can run `/bin/jihoop`.
+- JWC, Jem and Jterm request `--services all` so the editor and terminal
+  can launch `/bin/jihoop`.
   A child can only keep or narrow the parent's grant. The bundled Info
   app uses console, clock, tasks and files. Compass needs console, clock
   and tasks.
