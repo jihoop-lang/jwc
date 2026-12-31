@@ -59,11 +59,22 @@ fn center(ui: *Shell, box: g.Rect, size: i64, color: i64, text: str) {
     label(ui, box, true, size, color, text, true)
 }
 
+// Blend only the narrow strips outside opaque panels. Cover rounded
+// corners too, without computing alpha for pixels the client replaces.
 fn shadow(f: *g.Surface, r: g.Rect, radius: i64) {
-    let x = r.x
-    let y = r.y + 4
-    for n in [7, 4, 2] {
-        g.overlay(f, g.rect(x - n, y - n, r.width + 2 * n, r.height + 2 * n), radius + n, INK, 32)
+    let inset = desk.min(radius, r.height / 2)
+    let top = r.y + inset
+    let edge = r.y + r.height - inset
+    let strips = [g.rect(r.x - 7, r.y - 3, r.width + 14, 3 + inset),
+        g.rect(r.x - 7, edge, r.width + 14, 11 + inset),
+        g.rect(r.x - 7, top, 7, edge - top),
+        g.rect(r.x + r.width, top, 7, edge - top)]
+    for strip in strips {
+        if !overlap(g.bounds(f), strip) || !g.clip(f, strip) { continue }
+        for n in [7, 4, 2] {
+            g.overlay(f, g.rect(r.x - n, r.y + 4 - n, r.width + 2 * n, r.height + 2 * n), radius + n, INK, 32)
+        }
+        g.unclip(f)
     }
 }
 
@@ -169,8 +180,14 @@ fn window(ui: *Shell, s: *d.State, n: *desk.Window, box: g.Rect, clip: g.Rect) {
     let chrome = inside.width < clip.width || inside.height < clip.height
     if chrome {
         shadow(f, box, 8)
-        g.rounded(f, expand(box, 1), 10, if focused { HOT } else { LINE })
-        g.rounded(f, box, 9, if focused { INK } else { 0x243c48 })
+        let border = if focused { HOT } else { LINE }
+        let top = g.rect(box.x, box.y, box.width, d.TITLE + 10)
+        g.rounded(f, expand(top, 1), 10, border)
+        g.rounded(f, top, 9, if focused { INK } else { 0x243c48 })
+        for x in [box.x - 1, box.x + box.width] {
+            g.fill(f, g.rect(x, box.y + d.TITLE, 1, client.height), border)
+        }
+        g.fill(f, g.rect(box.x - 1, box.y + box.height, box.width + 2, 1), border)
         if overlap(header, clip) {
             g.rounded(f, g.rect(header.x + 14, header.y + 15, 8, 8), 4, if n.pinned { COOL } else if focused { HOT } else { MUTED })
             label(ui, g.rect(header.x + 32, header.y, header.width - 128, d.TITLE),
@@ -258,8 +275,11 @@ fn overlay(ui: *Shell, s: *d.State) {
     if s.panel != d.Desktop { menu(ui, s); return }
     let p = &s.drag
     if p.keyboard || p.changed {
-        g.overlay(f, p.frame, 6, COOL, 55)
-        g.stroke(f, p.frame, 6, 3, COOL)
+        let r = p.frame
+        if r.width > 0 && r.height > 0 {
+            for x in [r.x, r.x + r.width - 4] { g.fill(f, g.rect(x, r.y, 4, r.height), COOL); }
+            for y in [r.y, r.y + r.height - 4] { g.fill(f, g.rect(r.x, y, r.width, 4), COOL); }
+        }
         if p.keyboard {
             let tip = if s.ko { "방향키로 조절   Enter 적용   Esc 취소" } else { "Arrow keys   Enter to apply   Esc to cancel" }
             toast(ui, s, tip)
@@ -299,33 +319,4 @@ pub fn paint(ui: *Shell, s: *d.State, area: g.Rect) -> bool {
     if overlap(expand(d.bar(s), 12), clip) { bar(ui, s); }
     overlay(ui, s)
     g.unclip(f) && g.balanced(f)
-}
-
-pub const POINTER_WIDTH = 16
-pub const POINTER_HEIGHT = 22
-pub const POINTER_AREA = POINTER_WIDTH * POINTER_HEIGHT
-
-// Keep the cursor out of the backing image. Moving it requires only
-// restoring its old rectangle and copying the new tile.
-pub fn pointer(ui: *Shell, x: i64, y: i64, pixels: [var]u32) -> bool {
-    let f = &ui.frame
-    if pixels.len < POINTER_AREA || x < 0 || y < 0 || x >= f.width || y >= f.height { return false }
-    let arrow = [
-        "#", "##", "#.#", "#..#", "#...#", "#....#", "#.....#", "#......#",
-        "#.......#", "#........#", "#.........#", "#..........#", "#...........#",
-        "#.............#", "#.......#######", "#...##..#", "#..# #...#",
-        "#.#   #..#", "##    #...#", "       #..#", "       #.#", "        #"]
-    for row, line in arrow {
-        if y + row >= f.height { break }
-        for col in 0..POINTER_WIDTH {
-            if x + col >= f.width { break }
-            let dst = row * POINTER_WIDTH + col
-            let src = (y + row) * f.stride + x + col
-            if dst < 0 || dst >= pixels.len || src < 0 || src >= f.pixels.len { return false }
-            let color = f.pixels[src]
-            let marker = if col < line.len { line[col] } else { ' ' }
-            pixels[dst] = if marker == '#' { 0x08151eu32 } else if marker == '.' { 0xffffffu32 } else { color }
-        }
-    }
-    true
 }
