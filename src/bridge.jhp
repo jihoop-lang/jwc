@@ -164,7 +164,7 @@ fn restart_shell(a: *App) -> bool {
     state.panel = cli.Desktop
     state.menu = zeroed(Menu)
     state.events.count = 0
-    if host.configure(next, &state) { return true }
+    if host.queue(next, &state) { return true }
     host.close(next, &a.win)
     false
 }
