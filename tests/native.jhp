@@ -1,0 +1,119 @@
+import std.testing { expect, expect_equal }
+import "../src/layout.jhp" as layout
+import "../src/jihoox/desktop.jhp" as d
+import canvas.cpu as g
+
+fn fresh(s: *d.State) {
+    expect(d.init(s, 1280, 800, false))
+    expect(layout.add(&s.model, 12, 0, 600, 350))
+    expect(layout.add(&s.model, 20, 0, 450, 300))
+}
+
+fn command(s: *d.State, name: u8) -> d.Result {
+    expect(d.key(s, d.Letter('g' as i64), true, false) == d.Refresh)
+    expect(s.panel == d.Menu)
+    d.key(s, d.Letter(name as i64), false, false)
+}
+
+fn frame(s: *d.State, id: i64) -> g.Rect { layout.area(&s.model, layout.find(&s.model, id)) }
+
+// A fresh output starts empty. App shortcuts are routed unmodified unless
+// the compositor leader was pressed. Ending a live session needs consent.
+pub fn test_keys() {
+    var s = zeroed(d.State)
+    expect(!d.init(&s, 80, 20, false))
+    expect(d.init(&s, 640, 480, true))
+    expect(d.empty(&s))
+    expect(command(&s, 'e') == d.Editor)
+    expect(command(&s, 'i') == d.Info)
+    expect(command(&s, 'q') == d.Leave)
+    fresh(&s)
+    for ch in "qsofzxyak" { expect(d.key(&s, d.Letter(ch as i64), true, false) == d.Forward(20)) }
+    expect(d.key(&s, d.Esc, false, false) == d.Forward(20))
+    expect(command(&s, 'w') == d.Close(20))
+    expect(command(&s, 'q') == d.Refresh)
+    expect(s.panel == d.Confirm)
+    expect(d.key(&s, d.Enter, false, false) == d.Refresh)
+    expect(s.panel == d.Desktop)
+    expect(command(&s, 'l') == d.Refresh)
+    expect(s.ko)
+    expect(command(&s, 'q') == d.Refresh)
+    expect(d.key(&s, d.Letter('q' as i64), false, false) == d.Leave)
+}
+
+// Dragging commits exactly once on release. Escape leaves the old frame.
+pub fn test_preview() {
+    var s = zeroed(d.State)
+    fresh(&s)
+    let origin = frame(&s, 20)
+    let x = origin.x + 40
+    let y = origin.y + 14
+    expect(d.pointer(&s, x, y, 1, 0) == d.Refresh)
+    expect(d.pointer(&s, x + 80, y - 20, 1, 0) == d.Refresh)
+    expect_equal(frame(&s, 20).x, origin.x)
+    expect_equal(s.drag.frame.x, origin.x + 80)
+    expect(d.key(&s, d.Esc, false, false) == d.Refresh)
+    expect(d.pointer(&s, x + 80, y - 20, 0, 0) == d.Idle)
+    expect_equal(frame(&s, 20).x, origin.x)
+    d.pointer(&s, x, y, 1, 0)
+    d.pointer(&s, x + 80, y - 20, 0, 0)
+    expect_equal(frame(&s, 20).x, origin.x + 80)
+    expect(command(&s, 'r') == d.Refresh)
+    d.key(&s, d.Down, false, true)
+    d.key(&s, d.Right, false, false)
+    expect_equal(frame(&s, 20).width, origin.width)
+    d.key(&s, d.Enter, false, false)
+    expect_equal(frame(&s, 20).width, origin.width + 20)
+    expect_equal(frame(&s, 20).height, origin.height + 1)
+}
+
+// Input remains with the pressed client even when the pointer crosses
+// another surface. A departing client cancels a grab or preview.
+pub fn test_capture() {
+    var s = zeroed(d.State)
+    fresh(&s)
+    let r = frame(&s, 20)
+    expect(d.pointer(&s, r.x + 40, r.y + 80, 1, 0) == d.Forward(20))
+    expect(d.pointer(&s, 0, 0, 1, 0) == d.Forward(20))
+    expect(d.pointer(&s, 0, 0, 0, 0) == d.Forward(20))
+    expect_equal(s.grab, 0)
+    d.pointer(&s, r.x + 40, r.y + 80, 1, 0)
+    d.remove(&s, 20)
+    expect_equal(s.grab, 0)
+    expect_equal(layout.active(&s.model), 12)
+    d.pointer(&s, 0, 0, 0, 0)
+    expect(command(&s, 'g') == d.Refresh)
+    d.remove(&s, 12)
+    expect(s.drag.kind == d.Rest && d.empty(&s))
+}
+
+// The same shared model drives tiling, divider previews, focus and moves
+// between all four workspaces. A hidden surface remains accessible by tab.
+pub fn test_tiling() {
+    var s = zeroed(d.State)
+    fresh(&s)
+    let m = &s.model
+    expect(command(&s, 't') == d.Refresh)
+    expect(layout.current(m).mode == layout.Stack)
+    let a = frame(&s, 12)
+    let b = frame(&s, 20)
+    expect_equal(a.x + a.width + layout.GAP, b.x)
+    let split = layout.divider(m, layout.current(m).ratio)
+    d.pointer(&s, split.x + 4, 400, 1, 0)
+    d.pointer(&s, 690, 400, 1, 0)
+    expect_equal(frame(&s, 12).width, a.width)
+    d.pointer(&s, 690, 400, 0, 0)
+    expect(frame(&s, 12).width < a.width)
+    d.pointer(&s, a.x + 30, a.y + 10, 1, 0)
+    d.pointer(&s, b.x + 30, b.y + 10, 0, 0)
+    expect(frame(&s, 12).x > frame(&s, 20).x)
+    expect(command(&s, '@') == d.Refresh)
+    expect_equal(m.current, 1)
+    expect_equal(layout.active(m), 12)
+    expect(command(&s, 'h') == d.Refresh)
+    expect(d.empty(&s))
+    d.key(&s, d.Tab, false, false)
+    expect_equal(layout.active(m), 12)
+    expect(command(&s, '1') == d.Refresh)
+    expect_equal(layout.active(m), 20)
+}

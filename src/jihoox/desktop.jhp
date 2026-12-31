@@ -1,0 +1,364 @@
+// JWC's native output shares the Linux placement and workspace model.
+// Policy has no kernel or child-process imports. All IDs are stable PIDs.
+import "../layout.jhp" as desk
+import canvas.cpu as g
+
+pub const CLIENTS = 8
+pub const TITLE = 38
+pub const TOP = 70
+pub const MARGIN = 16
+pub const LEFT = 1
+pub const RIGHT = 2
+pub type Panel = Desktop | Menu | Confirm
+pub type Drag = Rest | Move | Resize | Split | Swap
+pub type Result = Idle | Refresh | Editor | Info | Close(i64) | Leave | Forward(i64)
+pub type Command = NewEditor | System | Next | Tile | Relocate | Size | Zoom | Minimize | Dismiss | Language | Pin | Exit
+pub type Key = Esc | Enter | Tab | Left | Right | Up | Down | Letter(i64)
+
+pub struct Preview {
+    kind: Drag, keyboard: bool, id: i64, target: i64, space: i64
+    x: i64, y: i64, start: g.Rect, frame: g.Rect, snap: desk.Snap, ratio: i64
+    changed: bool
+}
+
+pub struct State {
+    model: desk.Model
+    panel: Panel, ko: bool
+    x: i64, y: i64, buttons: i64, grab: i64
+    drag: Preview
+}
+
+pub fn init(s: *State, width: i64, height: i64, ko: bool) -> bool {
+    if width < 480 || height < 320 || width > 4096 || height > 4096 || width * height > 4096 * 2160 {
+        return false
+    }
+    *s = zeroed(State)
+    s.ko = ko
+    s.x = width / 2
+    s.y = height / 2
+    desk.size(&s.model, width, height)
+    desk.reserve(&s.model, desk.Insets { left: MARGIN, top: TOP, right: MARGIN, bottom: MARGIN, title: TITLE })
+}
+
+pub fn remove(s: *State, id: i64) {
+    if s.grab == id { s.grab = 0 }
+    if s.drag.id == id || s.drag.target == id || s.drag.kind == Split { s.drag = zeroed(Preview) }
+    desk.remove(&s.model, id)
+}
+
+pub fn commands() = [NewEditor, System, Next, Tile, Relocate, Size, Zoom, Minimize, Pin, Dismiss, Language, Exit]
+pub fn bar(s: *State) -> g.Rect { g.rect(MARGIN, 12, s.model.width - 2 * MARGIN, 46) }
+pub fn launcher() -> g.Rect { g.rect(22, 18, 86, 34) }
+pub fn switcher(index: i64) -> g.Rect { g.rect(120 + index * 32, 20, 29, 30) }
+pub fn mode(s: *State) -> g.Rect { g.rect(s.model.width - 135, 18, 113, 34) }
+pub fn tabs(s: *State) -> g.Rect { g.rect(260, 19, s.model.width - 405, 32) }
+
+pub fn tab(s: *State, index: i64, count: i64) -> g.Rect {
+    let box = tabs(s)
+    if count <= 0 { return zeroed(g.Rect) }
+    let w = desk.min(184, box.width / count)
+    g.rect(box.x + w * index, box.y, desk.max(4, w - 4), box.height)
+}
+
+pub fn dock(s: *State, index: i64) -> g.Rect {
+    g.rect(36 + index * 174, s.model.height - 84, 164, 46)
+}
+
+pub fn dialog(s: *State) -> g.Rect {
+    let width = desk.min(520, s.model.width - 32)
+    let height = if s.panel == Confirm { 188 } else { desk.min(384, s.model.height - 16) }
+    g.rect((s.model.width - width) / 2, (s.model.height - height) / 2, width, height)
+}
+
+pub fn choice(s: *State, i: i64) -> g.Rect {
+    let box = dialog(s)
+    let w = (box.width - 42) / 2
+    let h = if s.panel == Confirm { 48 } else { (box.height - 96) / 6 }
+    let y = if s.panel == Confirm { box.y + box.height - 66 } else { box.y + 55 + (i / 2) * h }
+    g.rect(box.x + 18 + i % 2 * (w + 6), y, w, h - 5)
+}
+
+pub fn control(frame: g.Rect, index: i64) -> g.Rect {
+    g.rect(frame.x + frame.width - (3 - index) * 29 - 5, frame.y + 6, 26, 26)
+}
+
+pub fn empty(s: *State) -> bool { desk.active(&s.model) == 0 }
+
+fn transfer(s: *State, index: i64, carry: bool) -> Result {
+    let m = &s.model
+    if index < 0 || index >= desk.SPACES { return Idle }
+    if carry { desk.send(m, desk.active(m), index) }
+    m.current = index
+    desk.reveal(m, index)
+    s.panel = Desktop
+    s.drag = zeroed(Preview)
+    Refresh
+}
+
+fn start(s: *State, id: i64, kind: Drag, keyboard: bool) {
+    let m = &s.model
+    let w = desk.find(m, id)
+    if w == null { return }
+    let origin = desk.area(m, w)
+    var p = zeroed(Preview)
+    p.id = id
+    p.space = -1
+    p.x = s.x
+    p.y = s.y
+    p.start = origin
+    p.frame = origin
+    p.keyboard = keyboard
+    p.kind = kind
+    p.ratio = desk.current(m).ratio
+    s.drag = p
+}
+
+fn commit(s: *State) -> Result {
+    let p = s.drag
+    s.drag = zeroed(Preview)
+    let m = &s.model
+    let n = desk.find(m, p.id)
+    if !p.changed || n == null { return Refresh }
+    if p.space >= 0 {
+        desk.send(m, n.id, p.space)
+    } else if p.kind == Split {
+        desk.current(m).ratio = p.ratio
+    } else if p.kind == Swap {
+        if p.target != 0 { desk.swap(m, p.id, p.target); }
+    } else if p.kind == Move || p.kind == Resize {
+        if desk.tiled(m, n) { n.pinned = true }
+        n.maximized = false
+        n.snap = p.snap
+        if p.snap == desk.Free { desk.place(n, p.frame) }
+        desk.reveal(m, m.current)
+    }
+    Refresh
+}
+
+fn advance(s: *State, step: i64) -> Result {
+    let m = &s.model
+    desk.focus(m, desk.cycle(m, step))
+    Refresh
+}
+
+pub fn activate(s: *State, command: Command) -> Result {
+    s.panel = Desktop
+    s.drag = zeroed(Preview)
+    let m = &s.model
+    let n = desk.find(m, desk.active(m))
+    if command == NewEditor { return Editor }
+    if command == System { return Info }
+    if command == Language { s.ko = !s.ko; return Refresh }
+    if command == Exit {
+        if m.count == 0 { return Leave }
+        s.panel = Confirm
+    } else if command == Tile {
+        let space = desk.current(m)
+        space.mode = desk.next(space.mode)
+        desk.reveal(m, m.current)
+    } else if command == Next { return advance(s, 1) }
+    else if n != null {
+        if command == Dismiss { return Close(n.id) }
+        if command == Minimize { desk.hide(m, n.id) }
+        if command == Zoom { n.maximized = !n.maximized; desk.reveal(m, n.space) }
+        if command == Relocate { start(s, n.id, Move, true) }
+        if command == Size { start(s, n.id, Resize, true) }
+        if command == Pin { n.pinned = !n.pinned; desk.reveal(m, n.space) }
+    }
+    Refresh
+}
+
+fn adjust(s: *State, key: Key, fine: bool) -> Result {
+    if key == Enter { return commit(s) }
+    let step = if fine { 1 } else { 20 }
+    let x = if key == Left { -step } else if key == Right { step } else { 0 }
+    let y = if key == Up { -step } else if key == Down { step } else { 0 }
+    if x == 0 && y == 0 { return Idle }
+    let p = &s.drag
+    p.frame = desk.nudge(&s.model, p.frame, p.kind == Resize, x, y, 300, 200, 0, 0)
+    p.changed = true
+    Refresh
+}
+
+fn letter(s: *State, code: i64, shift: bool) -> Result {
+    let ch = if code >= 65 && code <= 90 { code + 32 } else { code }
+    if ch >= 49 && ch <= 52 { return transfer(s, ch - 49, shift) }
+    for i, symbol in "!@#$" { if ch == symbol as i64 { return transfer(s, i, true) } }
+    if ch == 'e' as i64 { return activate(s, NewEditor) }
+    if ch == 'i' as i64 { return activate(s, System) }
+    if ch == 't' as i64 { return activate(s, Tile) }
+    if ch == 'g' as i64 { return activate(s, Relocate) }
+    if ch == 'r' as i64 { return activate(s, Size) }
+    if ch == 'm' as i64 { return activate(s, Zoom) }
+    if ch == 'h' as i64 { return activate(s, Minimize) }
+    if ch == 'w' as i64 { return activate(s, Dismiss) }
+    if ch == 'p' as i64 { return activate(s, Pin) }
+    if ch == 'l' as i64 { return activate(s, Language) }
+    if ch == 'q' as i64 { return activate(s, Exit) }
+    Idle
+}
+
+pub fn key(s: *State, code: Key, ctrl: bool, shift: bool) -> Result {
+    let m = &s.model
+    if code == Esc && (s.panel != Desktop || s.drag.kind != Rest) {
+        s.panel = Desktop
+        s.drag = zeroed(Preview)
+        return Refresh
+    }
+    if s.panel == Confirm {
+        if code == Letter('q' as i64) || code == Letter('Q' as i64) { return Leave }
+        if code == Enter { s.panel = Desktop; return Refresh }
+        return Idle
+    }
+    if ctrl && code == Letter('g' as i64) {
+        if s.grab != 0 { return Idle }
+        s.drag = zeroed(Preview)
+        s.panel = if s.panel == Menu { Desktop } else { Menu }
+        return Refresh
+    }
+    if s.drag.keyboard { return adjust(s, code, shift) }
+    if s.drag.kind != Rest { return Idle }
+    if s.panel == Desktop && !empty(s) { return Forward(desk.active(m)) }
+    if code == Tab { s.panel = Desktop; return advance(s, if shift { -1 } else { 1 }) }
+    if code == Left || code == Right {
+        desk.adjust(m, if code == Left { -50 } else { 50 })
+        s.panel = Desktop
+        return Refresh
+    }
+    match code { Letter(value) => letter(s, value, shift), _ => Idle }
+}
+
+// Hit-test in reverse paint order. Never retain a slot pointer after a
+// command that can dispatch a child, remove a window or change the order.
+fn pick(s: *State, skip: i64) -> i64 {
+    let m = &s.model
+    var order = zeroed(desk.Order)
+    let list = desk.ordered(m, m.current, true, false, &order)
+    var result = 0
+    for slot in list {
+        let n = slot.window
+        if n.id != skip && g.contains(desk.area(m, n), s.x, s.y) { result = n.id }
+    }
+    result
+}
+
+fn preview(s: *State) -> Result {
+    let p = &s.drag
+    let dx = s.x - p.x
+    let dy = s.y - p.y
+    if !p.changed && dx > -3 && dx < 3 && dy > -3 && dy < 3 { return Idle }
+    p.changed = true
+    let m = &s.model
+    p.space = -1
+    if p.kind == Split {
+        p.ratio = desk.ratio_at(m, s.x)
+        p.frame = desk.divider(m, p.ratio)
+    } else if p.kind == Resize {
+        p.frame = desk.nudge(m, p.start, true, dx, dy, 300, 200, 0, 0)
+    } else {
+        for i in 0..desk.SPACES {
+            if g.contains(switcher(i), s.x, s.y) { p.space = i; p.frame = switcher(i); return Refresh }
+        }
+        if p.kind == Swap {
+            p.target = pick(s, p.id)
+            let other = desk.find(m, p.target)
+            p.frame = if other == null { p.start } else { desk.area(m, other) }
+        } else {
+            p.snap = desk.edge(m, s.x, s.y)
+            p.frame = if p.snap == desk.Free { desk.nudge(m, p.start, false, dx, dy, 0, 0, 0, 0) }
+                else { desk.snapped(desk.work(m), p.snap) }
+        }
+    }
+    Refresh
+}
+
+fn toolbar(s: *State, wheel: i64) -> Result {
+    let m = &s.model
+    if wheel != 0 { return transfer(s, desk.relative_space(m, if wheel > 0 { 1 } else { -1 }), false) }
+    if g.contains(launcher(), s.x, s.y) { s.panel = Menu; return Refresh }
+    if g.contains(mode(s), s.x, s.y) { return activate(s, Tile) }
+    for i in 0..desk.SPACES {
+        if g.contains(switcher(i), s.x, s.y) { return transfer(s, i, false) }
+    }
+    var order = zeroed(desk.Order)
+    let list = desk.ordered(m, m.current, false, true, &order)
+    for i, entry in list {
+        if !g.contains(tab(s, i, list.len), s.x, s.y) { continue }
+        let id = entry.window.id
+        if id == desk.active(m) { desk.hide(m, id) } else { desk.focus(m, id) }
+        return Refresh
+    }
+    Idle
+}
+
+fn modal(s: *State) -> Result {
+    if s.panel == Confirm {
+        if g.contains(choice(s, 1), s.x, s.y) { return Leave }
+    } else {
+        for i, command in commands() {
+            if g.contains(choice(s, i), s.x, s.y) { return activate(s, command) }
+        }
+    }
+    s.panel = Desktop
+    Refresh
+}
+
+pub fn pointer(s: *State, x: i64, y: i64, buttons: i64, wheel: i64) -> Result {
+    let before = s.buttons
+    s.x = x
+    s.y = y
+    s.buttons = buttons
+    let down = buttons != 0 && before == 0
+    let m = &s.model
+    if s.grab != 0 {
+        let id = s.grab
+        if buttons == 0 { s.grab = 0 }
+        return Forward(id)
+    }
+    if s.panel != Desktop { return if down { modal(s) } else { Idle } }
+    if s.drag.keyboard {
+        if down { s.drag = zeroed(Preview); return Refresh }
+        return Idle
+    }
+    if s.drag.kind != Rest {
+        let change = preview(s)
+        if buttons == 0 { return commit(s) }
+        return change
+    }
+    if buttons == 0 && before != 0 { return Idle }
+    if g.contains(bar(s), x, y) {
+        if wheel != 0 || down { return toolbar(s, wheel) }
+        return Idle
+    }
+    if empty(s) && down {
+        if g.contains(dock(s, 0), x, y) { return Editor }
+        if g.contains(dock(s, 1), x, y) { return Info }
+    }
+    let id = pick(s, 0)
+    let n = desk.find(m, id)
+    if n == null {
+        if down && g.contains(desk.divider(m, desk.current(m).ratio), x, y) {
+            start(s, desk.active(m), Split, false)
+        } else if down && (buttons & RIGHT) != 0 { s.panel = Menu; return Refresh }
+        return Idle
+    }
+    let frame = desk.area(m, n)
+    let title = y < frame.y + TITLE
+    let corner = x >= frame.x + frame.width - 15 && y >= frame.y + frame.height - 15 &&
+        !desk.tiled(m, n) && !n.maximized
+    if down {
+        desk.focus(m, id)
+        if title {
+            if g.contains(control(frame, 2), x, y) { return Close(id) }
+            if g.contains(control(frame, 1), x, y) { return activate(s, Zoom) }
+            if g.contains(control(frame, 0), x, y) { return activate(s, Minimize) }
+            if (buttons & RIGHT) != 0 { s.panel = Menu; return Refresh }
+            start(s, id, if desk.tiled(m, n) { Swap } else { Move }, false)
+            return Refresh
+        }
+        if corner { start(s, id, Resize, false); return Refresh }
+        s.grab = id
+    }
+    if title || corner || (buttons != 0 && !down) { return Idle }
+    Forward(id)
+}
