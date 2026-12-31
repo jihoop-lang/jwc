@@ -7,3 +7,5 @@ pub import "shell.jhp" as shell
 pub import "virtual.jhp" as virtual
 // Independent clients and optional direct DMA-BUF import.
 pub import "interop.jhp" as interop
+// Requires JIHOOP_LIB pointing at the Jihoox SDK.
+pub import "native_image.jhp" as native_image

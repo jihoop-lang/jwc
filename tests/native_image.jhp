@@ -1,0 +1,19 @@
+// The Jihoox SDK is supplied externally. Cross-build the same source as
+// the desktop bundle and inspect its JX64 header without running it.
+import std.build { Context, read, jihoop }
+import std.testing { expect, expect_equal, expect_image }
+import libjihoop.jx as jx
+import libjihoop.jihoox as api
+
+// JWC passes literal command words and can start Jem, whose Check action
+// needs to launch /bin/jihoop. Children may only narrow the grant.
+pub fn test_entry(ctx: *Context) {
+    let file = format(ctx.mem, f"{ctx.tmp}/native JWC")
+    jihoop(ctx, ["build", "jihoox", "--offline", ctx.opt, "--", file])
+    expect_image(file, "x86_64-jihoox")
+    let image = jx.inspect(read(ctx, file))
+    expect(image.entry != 0)
+    expect_equal(image.kind, jx.ARGV)
+    expect_equal(image.services, api.SERVICES)
+    expect(image.text.executable && !image.text.writable)
+}

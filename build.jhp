@@ -45,8 +45,10 @@ pub fn display(ctx: *Context) {
 
 // Cross-build the native JX64 output with the Jihoox SDK in JIHOOP_LIB.
 pub fn jihoox(ctx: *Context) {
-    if ctx.args.len != 0 { fatal("use jihoop build jihoox --offline -O3") }
-    mkdir(ctx, "out/jihoox")
+    if ctx.args.len > 1 { fatal("use jihoop build jihoox --offline -O3 [-- FILE]") }
+    let file: str = if ctx.args.len == 1 { ctx.args[0] } else { "out/jihoox/jwc" }
+    if ctx.args.len == 0 { mkdir(ctx, "out/jihoox") }
+    // Jem can invoke Jihoop. The child may only narrow its parent's grant.
     run(ctx, [ctx.compiler, "build", "--offline", ctx.opt, "--target", "jihoox",
-        "--services", "console,clock,files,tasks", "src/jihoox/main.jhp", "-o", "out/jihoox/jwc"])
+        "--services", "all", "src/jihoox/main.jhp", "-o", file])
 }
