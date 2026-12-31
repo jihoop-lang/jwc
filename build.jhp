@@ -1,4 +1,4 @@
-import std.build { Context, capture, executable, run, stage }
+import std.build { Context, capture, executable, mkdir, run, stage }
 import std.io { fatal }
 import std.package { companion }
 import std.text { trim }
@@ -41,4 +41,12 @@ pub fn display(ctx: *Context) {
     build(ctx)
     let source = trim(capture(ctx, [ctx.compiler, "path", "jway"]))
     executable(ctx, format(ctx.mem, f"{source}/examples/headless.jhp"), "out/jway")
+}
+
+// Cross-build the native JX64 output with the Jihoox SDK in JIHOOP_LIB.
+pub fn jihoox(ctx: *Context) {
+    if ctx.args.len != 0 { fatal("use jihoop build jihoox --offline -O3") }
+    mkdir(ctx, "out/jihoox")
+    run(ctx, [ctx.compiler, "build", "--offline", ctx.opt, "--target", "jihoox",
+        "--services", "console,clock,files,tasks", "src/jihoox/main.jhp", "-o", "out/jihoox/jwc"])
 }
