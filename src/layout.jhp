@@ -1,7 +1,7 @@
 // Keep placement independent of Wayland commit timing. Every rect here
 // includes the title bar. Border strokes and shadows sit outside it.
-import canvas as g
-import jway as way
+import canvas.cpu as g
+import jway.limits as way
 import "widths.jihoop" as widths
 
 pub const SPACES = 4
