@@ -1,12 +1,16 @@
 # jwc 0.3.0
 
-[Korean](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
+[Korean](README.ko.md) · [Jihoox desktop](docs/jihoox.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
 
-A Wayland compositor for Linux written in Jihoop. Run it in a window on your desktop. `jwc` handles input, layout and Vulkan composition. A separate `jwc-shell` process draws the desktop and window decorations with GUI. You can replace it while your applications keep running.
+JWC is a desktop compositor written in Jihoop for Linux and Jihoox.
+
+**[Jihoox](docs/jihoox.md)** · On the Jihoox desktop image, enter `jihoox.gui()` to open Jem beside System information. Press **Ctrl+G** to launch an app, arrange windows or switch workspaces. The [native JX64 compositor](src/jihoox/main.jhp) uses the Jihoox graphics API and runs each app in its own process.
+
+**Linux** · Run JWC in a window in your current Wayland session. `jwc` handles input, layout and Vulkan composition. A separate `jwc-shell` process draws the desktop and window decorations with GUI. You can replace it while your applications keep running.
 
 ![JWC on a new session with the Ridge wallpaper](docs/desktop.jpg)
 
-## Run it
+## Run on Linux
 
 JWC needs glibc, a Vulkan loader and driver, libxkbcommon and XKB keyboard data. Both a hardware Vulkan driver and Mesa Lavapipe work.
 
@@ -115,7 +119,7 @@ The third command expects Jem on PATH. The last command saves a composed frame w
 
 Run `./out/jwc --check-config examples/reading.jihoop` to check a trusted [profile](examples/reading.jihoop) without opening a display. It proves that a 64% reading pane and the remaining 36% notes column both fit JWC’s width limits. The compositor shares the same [rules](src/widths.jihoop). Run `jihoop test --offline config/checked layout/widths` to check the rules and exercise the full signed range of resize steps.
 
-## Scope
+## Linux scope
 
 - One output and one keyboard and pointer seat. The backends are nested Wayland, offscreen Vulkan and a dedicated DRM/KMS output. Direct output has been exercised on `vkms` in an isolated Linux VM. Physical monitors and VT switching have not been tested.
 - Clients can share text selections inside JWC. There is no automatic clipboard sync with the parent.
