@@ -4,7 +4,7 @@
 
 This is a second manifest for the same compositor entry point. It pins only [Canvas and jway](jihoop.lock). The output has no dependency on GUI, a font directory, image decoders or terminal emulation. It still needs Linux, glibc, a Vulkan loader and driver and, for nested input, libxkbcommon and XKB data.
 
-With Jihoop 0.26.0 or later, run these commands from the repository root.
+With Jihoop 0.30.0 or later, run these commands from the repository root.
 
 ```sh
 jihoop -C core fetch --locked

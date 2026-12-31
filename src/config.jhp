@@ -12,6 +12,7 @@ import std.result { Ok, Err }
 import std.string { to_c, view }
 import std.text
 import "layout.jhp" as desk
+import "widths.jihoop" as widths
 import "options.jhp" as cli
 
 pub const MAX_APPS = 16
@@ -72,11 +73,11 @@ fn workspace(a: *mem.Arena, w: *Workspace, v: *json.Value) -> str {
     }
     if json.field(v, "master") != null {
         w.master = json.integer(json.field(v, "master"))
-        if w.master < 30 || w.master > 75 { return "master width must be between 30 and 75 percent" }
+        if !widths.validMaster(w.master as u64) { return "master width must be between 30 and 75 percent" }
     }
     if json.field(v, "column_width") != null {
         w.column_width = json.integer(json.field(v, "column_width"))
-        if w.column_width < 25 || w.column_width > 100 { return "column width must be between 25 and 100 percent" }
+        if !widths.validColumn(w.column_width as u64) { return "column width must be between 25 and 100 percent" }
     }
     ""
 }
@@ -180,7 +181,7 @@ pub fn read(a: *mem.Arena, config: *Config, path: str) -> str {
 // Source files are trusted programs, explicitly selected by the caller.
 // Only a bounded data document crosses back into the compositor.
 pub fn load(ctx: *task.Context, config: *Config, path: str) -> str {
-    if !text.ends_with(path, ".jhp") { return read(ctx.mem, config, path) }
+    if !text.ends_with(path, ".jhp") && !text.ends_with(path, ".jihoop") { return read(ctx.mem, config, path) }
     let source = if text.starts_with(path, "-") { format(ctx.mem, f"./{path}") } else { path }
     var cmd = task.command(ctx, [ctx.compiler, "run", "--offline", "-O3", source])
     cmd.group = true

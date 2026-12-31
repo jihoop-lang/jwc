@@ -3,7 +3,7 @@ import "../src/profile.jhp" as profile
 import jway.input.keys as keys
 import "../src/layout.jhp" as desk
 import "../src/options.jhp" as cli
-import std.task { Context, read }
+import std.task { Context, read, write, jihoop }
 import std.testing { expect, expect_equal }
 import std.text
 
@@ -136,4 +136,22 @@ pub fn test_shortcuts(ctx: *Context) {
     expect(cfg.parse(ctx.mem, &c, "{\"shell\":\"   \"}").len != 0)
     expect(cfg.parse(ctx.mem, &c, "{\"plugin\":\"program\\n\"}").len != 0)
     expect_equal(c.shell, "kept")
+}
+
+// The proof and CLI use the same width rules as the profile parser.
+pub fn test_checked(ctx: *Context) {
+    jihoop(ctx, ["check", "--offline", "tests/widths.jihoop"])
+    var config = zeroed(cfg.Config)
+    expect_equal(cfg.load(ctx, &config, "examples/reading.jihoop"), "")
+    expect_equal(config.spaces[0].name, "Reading")
+    expect_equal(config.spaces[0].master, 64)
+    expect_equal(config.spaces[1].name, "Notes")
+    expect_equal(config.spaces[1].column_width, 36)
+
+    // The checked program may still output invalid JSON settings.
+    let path = format(ctx.mem, f"{ctx.tmp}/invalid profile.jihoop")
+    write(ctx, path, "def main() : Unit ! IO { println(\"{\\\"workspaces\\\":[{\\\"master\\\":-1}]}\") }\n")
+    expect_equal(cfg.load(ctx, &config, path), "workspace 1: master width must be between 30 and 75 percent")
+    expect_equal(config.spaces[0].name, "Reading")
+    expect_equal(config.spaces[0].master, 64)
 }

@@ -150,7 +150,7 @@ pub fn usage(fd: i64) {
     put(fd, "  --no-shell                 Run the compositor without a desktop or decorations\n")
     put(fd, "  --shell PROGRAM            Use a shell executable or Jihoop source (.jhp)\n")
     put(fd, "  --plugin PROGRAM           Use a window policy executable or Jihoop source (.jhp)\n")
-    put(fd, "  --config FILE              Load JSON or run a trusted Jihoop profile (.jhp)\n")
+    put(fd, "  --config FILE              Load JSON or run a trusted Jihoop profile (.jhp, .jihoop)\n")
     put(fd, "  --check-config FILE        Evaluate and validate a profile without starting its apps\n")
     put(fd, "  --lang ko|en               Override the desktop UI language\n")
     put(fd, "  --layout MODE              Choose float, master, grid or scroll\n")

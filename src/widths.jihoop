@@ -1,0 +1,16 @@
+// Profiles use whole percentages. Layout uses tenths of a percent.
+pub def validMaster(width : u64) : Bool = width >= 30 && width <= 75
+pub def validColumn(width : u64) : Bool = width >= 25 && width <= 100
+
+// Interpret the change as a signed 64-bit distance. Compare the
+// distance to the remaining room before changing the current width.
+def slide(value delta low high : u64) : u64 =
+    let x = if value < low then low else if value > high then high else value in
+    if delta >> 63 == 0 then
+        if delta >= high - x then high else x + delta
+    else
+        let distance = 0u64 - delta in
+        if distance >= x - low then low else x - distance
+
+pub def master(value delta : u64) : u64 = slide(value, delta, 300, 750)
+pub def column(value delta : u64) : u64 = slide(value, delta, 25, 100)

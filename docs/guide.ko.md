@@ -6,7 +6,7 @@
 
 ## 데스크톱 설치와 이동
 
-Jihoop 0.26.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 다음 방법으로 데스크톱을 준비할 수 있습니다.
+Jihoop 0.30.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 다음 방법으로 데스크톱을 준비할 수 있습니다.
 
 - `jihoop install . --offline`은 현재 저장소에서 데스크톱을 설치하고 `jwc` 명령을 등록합니다. 심볼릭 링크로 실행해도 컴포지터는 실제 실행 파일 옆에서 `jwc-shell`을 찾습니다.
 - `jihoop stage --offline --dest out/desktop`은 통째로 옮길 수 있는 디렉터리를 만듭니다. 새 경로를 지정하세요. `./out/desktop/bin/jwc`로 실행할 수 있습니다. `jihoop build desktop --offline`도 같은 경로에 빌드합니다.
@@ -107,7 +107,7 @@ Jihoop 0.26.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 �
 ./out/jwc --config examples/studio.json --overview
 ```
 
-`--config`와 `--check-config`는 JSON 파일을 읽거나, 이름이 `.jhp`로 끝나면 **지정한 Jihoop 코드를 실행**합니다. 신뢰하는 소스만 사용하세요. [Jihoop 설정 예제](../examples/studio.jhp)는 셸과 플러그인도 지정합니다. 검사할 때는 설정값까지만 확인하고 디스플레이를 열거나 등록한 앱, 셸, 플러그인을 시작하지 않습니다. 경로가 실제로 실행 가능한지는 실행 시 확인합니다. JSON 파일이나 설정 프로그램의 출력은 최대 128 KiB입니다. 알 수 없는 키와 중복 키는 오류입니다. 설정 화면에서 바꾼 값은 파일에 기록되지 않습니다.
+`--config`와 `--check-config`는 JSON 파일을 읽거나, 이름이 `.jhp` 또는 `.jihoop`으로 끝나면 **지정한 Jihoop 코드를 실행**합니다. 신뢰하는 소스만 사용하세요. [Jihoop 설정 예제](../examples/studio.jhp)는 셸과 플러그인도 지정합니다. 검사할 때는 설정값까지만 확인하고 디스플레이를 열거나 등록한 앱, 셸, 플러그인을 시작하지 않습니다. 경로가 실제로 실행 가능한지는 실행 시 확인합니다. JSON 파일이나 설정 프로그램의 출력은 최대 128 KiB입니다. 알 수 없는 키와 중복 키는 오류입니다. 설정 화면에서 바꾼 값은 파일에 기록되지 않습니다.
 
 - `workspaces`는 배열 순서대로 최대 4개입니다. 각 객체의 `name`(1–96바이트), `layout`(`float`, `master`, `grid`, `scroll`), `master`(30–75%), `column_width`(25–100%, 기본 50), `wallpaper`(1 능선, 2 등대, 3 대지, 4 전파)는 모두 선택 사항입니다. 두 너비는 정수로 지정합니다. 예제의 4번 작업 공간은 열 너비가 60%인 스크롤 배치입니다. Jihoop에서는 `jwc.workspace("Other", jwc.Scroll)`로 만든 공간에 `other.column_width = 60`을 설정합니다.
 - `apps`는 최대 16개입니다. `name`(1–96바이트)과 `argv`가 필요합니다. 인수는 첫 실행 파일 이름을 포함해 최대 64개의 문자열이며 각 4096바이트 이하입니다. 첫 항목은 빈 문자열일 수 없습니다. 셸 확장이나 추가 분리는 없습니다. 상대 경로는 JWC를 시작한 작업 디렉터리를 기준으로 합니다.

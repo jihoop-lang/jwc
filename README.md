@@ -10,9 +10,9 @@ A Wayland compositor for Linux written in Jihoop. Run it in a window on your des
 
 JWC needs glibc, a Vulkan loader and driver, libxkbcommon and XKB keyboard data. Both a hardware Vulkan driver and Mesa Lavapipe work.
 
-**Linux downloads** · Choose the `x86_64-linux` or `aarch64-linux` archive from [Releases](https://github.com/jihoop-lang/jwc/releases). Extract it into a new directory and run `./bin/jwc --lang en` there. Keep the shell, fonts and wallpapers together. Running the included desktop needs no compiler. To load a `.jhp` profile, plugin or shell, put Jihoop on PATH.
+**Linux downloads** · Choose the `x86_64-linux` or `aarch64-linux` archive from [Releases](https://github.com/jihoop-lang/jwc/releases). Extract it into a new directory and run `./bin/jwc --lang en` there. Keep the shell, fonts and wallpapers together. Running the included desktop needs no compiler. Put Jihoop on PATH for trusted `.jhp` or `.jihoop` profiles and `.jhp` plugins or shells.
 
-**Install with Jihoop** · With Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later, install the desktop from the `main` branch and start it.
+**Install with Jihoop** · With Git and [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) or later, install the desktop from the `main` branch and start it.
 
 ```sh
 jihoop install jwc
@@ -112,6 +112,8 @@ Use **Super+E** to open Jem and **Super+Enter** to open jterm alongside it. Or r
 ```
 
 The third command expects Jem on PATH. The last command saves a composed frame without a parent display. The [example configuration](examples/studio.json) gives workspaces names, layouts and wallpapers and defines searchable apps with optional autostart. See the [guide](docs/guide.md) for client connections, the control socket, dedicated displays and focused tests.
+
+Run `./out/jwc --check-config examples/reading.jihoop` to check a trusted [profile](examples/reading.jihoop) without opening a display. It proves that a 64% reading pane and the remaining 36% notes column both fit JWC’s width limits. The compositor shares the same [rules](src/widths.jihoop). Run `jihoop test --offline config/checked layout/widths` to check the rules and exercise the full signed range of resize steps.
 
 ## Scope
 
