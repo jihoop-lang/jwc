@@ -117,10 +117,9 @@ fn bar(ui: *Shell, s: *d.State) {
         let item = view(ui, w.id)
         let focused = desk.active(m) == w.id
         if focused { g.rounded(f, r, 8, LINE); }
-        if r.width > 15 {
-            let accent = if focused { HOT } else if w.hidden { LINE } else { COOL }
-            g.rounded(f, g.rect(r.x + 8, r.y + 13, 6, 6), 3, accent)
-        }
+        let accent = if focused { HOT } else if w.hidden { LINE } else { COOL }
+        if r.width > 15 { g.rounded(f, g.rect(r.x + 8, r.y + 13, 6, 6), 3, accent); }
+        else { g.rounded(f, g.rect(r.x, r.y + 10, r.width, 12), 2, accent); }
         if r.width > 42 && item != null {
             label(ui, g.rect(r.x + 21, r.y, r.width - 26, r.height), focused, 14,
                 if focused { TEXT } else { MUTED }, item.title, false)
@@ -169,8 +168,9 @@ fn controls(f: *g.Surface, frame: g.Rect, active: bool) {
     let a = d.control(frame, 0)
     let b = d.control(frame, 1)
     let c = d.control(frame, 2)
-    g.fill(f, g.rect(a.x + 7, a.y + 16, 12, 2), color)
-    g.stroke(f, g.rect(b.x + 7, b.y + 7, 12, 12), 2, 2, color)
+    if a.width > 0 { g.fill(f, g.rect(a.x + 7, a.y + 16, 12, 2), color); }
+    if b.width > 0 { g.stroke(f, g.rect(b.x + 7, b.y + 7, 12, 12), 2, 2, color); }
+    if c.width == 0 { return }
     g.rounded(f, c, 8, if active { HOT } else { LINE })
     let cross = if active { INK } else { TEXT }
     g.line(f, c.x + 9, c.y + 9, c.x + 17, c.y + 17, 2, cross);
@@ -198,7 +198,9 @@ fn window(ui: *Shell, s: *d.State, n: *desk.Window, box: g.Rect, clip: g.Rect) {
         }
         g.fill(f, g.rect(box.x - 1, box.y + box.height, box.width + 2, 1), border)
         if overlap(header, clip) {
-            g.rounded(f, g.rect(header.x + 14, header.y + 15, 8, 8), 4, if n.pinned { COOL } else if focused { HOT } else { MUTED })
+            let x = if header.width < 64 { 4 } else { 14 }
+            g.rounded(f, g.rect(header.x + x, header.y + 15, 8, 8), 4,
+                if n.pinned { COOL } else if focused { HOT } else { MUTED })
             label(ui, g.rect(header.x + 32, header.y, header.width - 128, d.TITLE),
                 focused, 15, if focused { TEXT } else { MUTED }, item.title, false)
             controls(f, header, focused)
@@ -207,7 +209,9 @@ fn window(ui: *Shell, s: *d.State, n: *desk.Window, box: g.Rect, clip: g.Rect) {
     if inside.width <= 0 || inside.height <= 0 { return }
     if item.width < client.width || item.height < client.height {
         g.fill(f, client, INK)
-        if item.width == 0 { center(ui, client, 15, MUTED, if s.ko { "여는 중" } else { "Opening..." }); }
+        if item.width == 0 && client.width >= 96 && client.height >= 24 {
+            center(ui, client, 15, MUTED, if s.ko { "여는 중" } else { "Opening..." })
+        }
     }
     if item.width > 0 && item.height > 0 {
         let source = g.rect(0, 0, desk.min(client.width, item.width), desk.min(client.height, item.height))

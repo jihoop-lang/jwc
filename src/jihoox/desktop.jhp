@@ -86,8 +86,15 @@ pub fn choice(s: *State, i: i64) -> g.Rect {
     g.rect(box.x + 18 + index % columns * (w + 6), y, w, h - 5)
 }
 
+// Keep a strip of title available for dragging. In a narrow column keep
+// maximize visible so that a small or very short tile can always expand.
+// Hidden buttons have no hit area and cannot land on the neighboring tile.
 pub fn control(frame: g.Rect, index: i64) -> g.Rect {
-    g.rect(frame.x + frame.width - (3 - index) * 29 - 5, frame.y + 6, 26, 26)
+    if frame.height < TITLE || frame.width < 48 || index < 0 || index > 2 { return zeroed(g.Rect) }
+    if frame.width < 122 && index == 0 { return zeroed(g.Rect) }
+    if frame.width < 93 && index == 2 { return zeroed(g.Rect) }
+    let right = if frame.width < 93 { 1 } else { 3 - index }
+    g.rect(frame.x + frame.width - right * 29 - 5, frame.y + 6, 26, 26)
 }
 
 pub fn empty(s: *State) -> bool { desk.active(&s.model) == 0 }
@@ -115,6 +122,12 @@ fn start(s: *State, id: i64, kind: Drag, keyboard: bool) {
     p.y = s.y
     p.start = origin
     p.frame = origin
+    // A keyboard move or resize detaches a tile on commit. Expand a
+    // miniature tile before clamping, even at the bottom-right corner.
+    if keyboard && desk.tiled(m, w) && (origin.width < 164 || origin.height < TITLE + 96) {
+        p.frame = desk.fit(desk.work(m), g.rect(origin.x, origin.y,
+            desk.max(300, origin.width), desk.max(TITLE + 200, origin.height)))
+    }
     p.keyboard = keyboard
     p.kind = kind
     p.ratio = desk.current(m).ratio

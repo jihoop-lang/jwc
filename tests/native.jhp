@@ -308,3 +308,65 @@ pub fn test_compact(ctx: *Context) {
         }
     }
 }
+
+// Even the shortest narrow Master tiles keep maximize and a draggable title.
+pub fn test_small_tiles() {
+    var s = zeroed(d.State)
+    expect(d.init(&s, 480, 320, false))
+    let m = &s.model
+    layout.current(m).mode = layout.Stack
+    for i in 0..d.CLIENTS { expect(layout.add(m, i + 2, 0, 320, 200)) }
+    for ratio in [300, 605, 750] {
+        layout.current(m).ratio = ratio
+        for i in 0..d.CLIENTS {
+            let r = frame(&s, i + 2)
+            expect(d.control(r, 1).width > 0)
+            var edge = r.x + 14
+            for k in 0..3 {
+                let b = d.control(r, k)
+                if b.width == 0 { continue }
+                expect(b.x >= edge && b.x + b.width <= r.x + r.width)
+                expect(b.y >= r.y && b.y + b.height <= r.y + d.TITLE)
+                edge = b.x + b.width
+            }
+        }
+    }
+    let a = frame(&s, 3)
+    let b = frame(&s, 4)
+    expect(a.width < 64 && a.height - d.TITLE < 16)
+    expect_equal(d.control(a, 0).width, 0)
+    expect_equal(d.control(a, 2).width, 0)
+    expect(click(&s, d.control(a, 1)) == d.Refresh)
+    expect(layout.find(m, 3).maximized)
+    expect(click(&s, d.control(frame(&s, 3), 1)) == d.Refresh)
+    expect_equal(frame(&s, 3).width, a.width)
+    let y = a.y + d.TITLE + 1
+    expect(d.pointer(&s, a.x + 7, y, d.LEFT, 0) == d.Forward(3))
+    expect(d.pointer(&s, a.x + 7, y, 0, 0) == d.Forward(3))
+    d.pointer(&s, a.x + 7, a.y + 16, d.LEFT, 0)
+    expect(s.drag.kind == d.Swap)
+    d.pointer(&s, b.x + 7, b.y + 16, 0, 0)
+    expect_equal(frame(&s, 3).x, b.x)
+    expect_equal(frame(&s, 4).x, a.x)
+
+    // The tile floats only on commit. Its ordinary resize corner must
+    // still be usable after moving out of the crowded column.
+    expect(command(&s, 'r') == d.Refresh)
+    expect(s.drag.frame.width >= 300 && s.drag.frame.height > d.TITLE + 96)
+    expect(d.key(&s, d.Right, false, false) == d.Refresh)
+    expect(d.key(&s, d.Esc, false, false) == d.Refresh)
+    expect(!layout.find(m, 3).pinned)
+    expect_equal(frame(&s, 3).width, b.width)
+    expect(command(&s, 'g') == d.Refresh)
+    d.key(&s, d.Left, false, false)
+    d.key(&s, d.Enter, false, false)
+    expect(layout.find(m, 3).pinned)
+    let floating = frame(&s, 3)
+    expect(floating.width >= 300 && floating.height > d.TITLE + 96)
+    let x = floating.x + floating.width - 2
+    let bottom = floating.y + floating.height - 2
+    d.pointer(&s, x, bottom, d.LEFT, 0)
+    expect(s.drag.kind == d.Resize)
+    d.pointer(&s, x + 10, bottom, 0, 0)
+    expect_equal(frame(&s, 3).width, floating.width + 10)
+}

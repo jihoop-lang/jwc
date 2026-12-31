@@ -87,6 +87,10 @@ and keep the current workspace. Use the wheel over the bar to switch
 workspaces. Click a tab to focus or restore, or click the active tab to
 minimize.
 
+Narrow tiles keep the maximize button. Use the menu for hidden controls.
+Moving or resizing a very small tile with the keyboard previews a larger
+floating window. **Esc** leaves the tile in its original position.
+
 ## Build and verify
 
 On x86-64 Linux, use Jihoop 0.30.0 or newer, QEMU, OVMF and the
