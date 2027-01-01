@@ -557,24 +557,3 @@ pub fn test_reserve() {
     expect_equal(m.insets.top, 0)
     expect(inside(n.loose, desk.work(&m)))
 }
-
-// A full-width signed step saturates at the near edge without wrapping.
-pub fn test_widths() {
-    var m = zeroed(desk.Model)
-    desk.size(&m, 1024, 640)
-    let max = 9223372036854775807
-    let min = -max - 1
-    desk.adjust(&m, max)
-    expect_equal(m.spaces[0].ratio, 750)
-    desk.adjust(&m, min)
-    expect_equal(m.spaces[0].ratio, 300)
-    desk.adjust(&m, 257)
-    expect_equal(m.spaces[0].ratio, 557)
-    m.spaces[0].mode = desk.Scroll
-    desk.adjust(&m, max)
-    expect_equal(m.spaces[0].column, 100)
-    desk.adjust(&m, min)
-    expect_equal(m.spaces[0].column, 25)
-    desk.adjust(&m, 197)
-    expect_equal(m.spaces[0].column, 44)
-}

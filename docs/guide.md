@@ -6,7 +6,7 @@ Run `./out/jwc --help` after building. The commands below assume a source checko
 
 ## Install or move the desktop
 
-After `jihoop fetch --locked`, use Jihoop 0.30.0 or later to prepare the complete desktop.
+After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complete desktop.
 
 - `jihoop install . --offline` installs the checkout and exposes the `jwc` command. The compositor finds `jwc-shell` beside its real executable, even when launched through a symlink.
 - `jihoop stage --offline --dest out/desktop` builds a portable directory. Choose a fresh destination. Start it with `./out/desktop/bin/jwc`. The shortcut `jihoop build desktop --offline` uses the same destination.
@@ -107,7 +107,7 @@ The [example profile](../examples/studio.json) adds Jem, jterm and Firefox to th
 ./out/jwc --config examples/studio.json --overview
 ```
 
-`--config` and `--check-config` read a JSON file or **execute a trusted Jihoop profile** when its name ends in `.jhp` or `.jihoop`. The [Jihoop example](../examples/studio.jhp) also selects a shell and a plugin. Checking validates the resulting settings without opening a display or starting the configured apps, shell or plugin. JWC checks executable availability at launch. The limit is 128 KiB for static JSON or the document emitted by the profile. Unknown and duplicate fields are errors. Interactive changes stay in the current session.
+`--config` and `--check-config` read a JSON file or **execute a trusted Jihoop profile** when its name ends in `.jhp`. The [Jihoop example](../examples/studio.jhp) also selects a shell and a plugin. Checking validates the resulting settings without opening a display or starting the configured apps, shell or plugin. JWC checks executable availability at launch. The limit is 128 KiB for static JSON or the document emitted by the profile. Unknown and duplicate fields are errors. Interactive changes stay in the current session.
 
 - `workspaces` takes up to four objects in order. All fields are optional. Use `name` (1–96 bytes), `layout` (`float`, `master`, `grid`, `scroll`), `master` (30–75%), `column_width` (25–100%, default 50) and `wallpaper` (1 Ridge, 2 Beacon, 3 Mesa, 4 Signal). Both widths are integers. Workspace 4 in the example uses `scroll` with 60% columns. The Jihoop equivalent is `jwc.workspace("Other", jwc.Scroll)` with `other.column_width = 60`.
 - `apps` takes up to 16 entries. Each has a `name` (1–96 bytes) and `argv`, an array of 1–64 strings of up to 4096 bytes each. The first word is a nonempty program name. There is no shell expansion or word splitting. Relative paths are resolved from the working directory where you launched JWC.

@@ -1,22 +1,18 @@
 # jwc 0.3.0
 
-[English](README.md) · [Jihoox 데스크톱](docs/jihoox.ko.md) · [실행 영상](docs/jwc.mp4) · [명령과 설정](docs/guide.ko.md) · [배경화면](docs/artwork.ko.md)
+[English](README.md) · [실행 영상](docs/jwc.mp4) · [명령과 설정](docs/guide.ko.md) · [배경화면](docs/artwork.ko.md)
 
-JWC는 Jihoop으로 만든 Linux와 Jihoox용 데스크톱 컴포지터입니다.
-
-**[Jihoox](docs/jihoox.ko.md)** · Jihoox 데스크톱 이미지에서 `jihoox.gui_ko()`를 입력하면 Jem과 시스템 정보가 나란히 열립니다. **Ctrl+G**로 앱을 열고 창을 배치하거나 작업 공간을 전환하세요. [JX64용 JWC](src/jihoox/main.jhp)는 Jihoox 그래픽 API를 사용하며 각 앱을 별도 프로세스로 실행합니다.
-
-**Linux** · 현재 Wayland 세션 안에 JWC를 창으로 열 수 있습니다. `jwc`가 입력, 창 배치, Vulkan 합성을 맡고 별도 프로세스인 `jwc-shell`이 GUI로 바탕화면과 창 장식을 그립니다. 앱을 열어 둔 채로 셸을 바꿀 수 있습니다.
+Jihoop으로 만든 Linux용 Wayland 컴포지터입니다. 현재 데스크톱 위에 창으로 열 수 있습니다. `jwc`가 입력, 창 배치, Vulkan 합성을 맡고 별도 프로세스인 `jwc-shell`이 GUI로 바탕화면과 창 장식을 그립니다. 앱을 열어 둔 채로 셸을 바꿀 수 있습니다.
 
 ![능선 배경화면이 보이는 JWC 첫 화면](docs/desktop.ko.jpg)
 
-## Linux에서 실행하기
+## 바로 실행하기
 
 glibc, Vulkan 로더와 드라이버, libxkbcommon과 XKB 키보드 데이터가 필요합니다. 하드웨어 가속과 Mesa의 소프트웨어 드라이버 Lavapipe를 모두 사용할 수 있습니다.
 
-**Linux용 다운로드** · [릴리스](https://github.com/jihoop-lang/jwc/releases)에서 `x86_64-linux` 또는 `aarch64-linux` 파일을 받아 새 디렉터리에 압축을 풀고 그 안에서 `./bin/jwc --lang ko`를 실행하세요. 셸, 글꼴, 배경화면은 함께 옮겨야 합니다. 기본 데스크톱은 컴파일러 없이 실행할 수 있습니다. 신뢰하는 `.jhp` 또는 `.jihoop` 설정과 `.jhp` 플러그인이나 셸을 쓰려면 PATH에 Jihoop을 추가하세요.
+**Linux용 다운로드** · [릴리스](https://github.com/jihoop-lang/jwc/releases)에서 `x86_64-linux` 또는 `aarch64-linux` 파일을 받아 새 디렉터리에 압축을 풀고 그 안에서 `./bin/jwc --lang ko`를 실행하세요. 셸, 글꼴, 배경화면은 함께 옮겨야 합니다. 기본 데스크톱은 컴파일러 없이 실행할 수 있습니다. `.jhp` 설정, 플러그인 또는 셸을 쓰려면 PATH에 Jihoop을 추가하세요.
 
-**Jihoop으로 설치** · Git과 [Jihoop 0.30.0](https://jihoop-lang.github.io/jihoop/#install) 이상이 있다면 아래 명령으로 `main` 브랜치의 데스크톱을 설치하고 실행할 수 있습니다.
+**Jihoop으로 설치** · Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상이 있다면 아래 명령으로 `main` 브랜치의 데스크톱을 설치하고 실행할 수 있습니다.
 
 ```sh
 jihoop install jwc
@@ -117,9 +113,7 @@ PATH="$PWD/../jem/out:$PWD/../jterm/out:$PATH" ./out/jwc --config examples/studi
 
 셋째 명령은 PATH에 Jem이 있을 때 사용할 수 있습니다. 마지막 명령은 부모 디스플레이 없이 실제 합성 결과를 저장합니다. [설정 예제](examples/studio.json)로 작업 공간의 이름, 배치, 배경, 검색어와 자동 시작 앱을 지정할 수 있습니다. [사용 안내](docs/guide.ko.md)에 외부 앱 연결, 제어 소켓, 별도 디스플레이 출력과 테스트 방법을 정리했습니다.
 
-신뢰하는 [설정 예제](examples/reading.jihoop)를 화면 없이 검사하려면 `./out/jwc --check-config examples/reading.jihoop`을 실행하세요. 이 예제는 읽기 창 64%와 나머지 메모 열 36%가 모두 JWC의 너비 제한 안에 있음을 증명합니다. 컴포지터도 같은 [규칙](src/widths.jihoop)을 씁니다. `jihoop test --offline config/checked layout/widths`로 규칙과 크기 조절 값의 양쪽 극한을 확인할 수 있습니다.
-
-## Linux 지원 범위
+## 현재 범위
 
 - 출력 하나와 키보드·포인터 한 좌석을 지원합니다. 중첩 실행, 오프스크린 캡처, 전용 DRM/KMS 출력이 있습니다. 직접 출력은 격리한 Linux 가상 머신의 `vkms`로 검증했습니다. 물리 모니터와 VT 전환은 검증하지 않았습니다.
 - JWC 안에서 실행하는 앱끼리 텍스트를 복사할 수 있습니다. 부모 클립보드와 자동으로 동기화하지 않습니다.

@@ -136,9 +136,7 @@ fn flush(h: *Host) -> bool {
     true
 }
 
-// Buffer a replacement's first request. The event loop owns its first
-// write, so even an immediate compiler exit follows the same failure path.
-pub fn queue(h: *Host, s: *p.State) -> bool {
+pub fn configure(h: *Host, s: *p.State) -> bool {
     if !live(h) || h.waiting || h.ready { return false }
     h.serial += 1
     h.epoch = s.epoch
@@ -153,11 +151,7 @@ pub fn queue(h: *Host, s: *p.State) -> bool {
     h.dirty = false
     h.deadline = millis() + (if h.serial == 1 { 6000 } else { 2500 })
     h.wake = 0
-    h.size != 0
-}
-
-pub fn configure(h: *Host, s: *p.State) -> bool {
-    queue(h, s) && flush(h)
+    h.size != 0 && flush(h)
 }
 
 // A descriptor is required precisely when the transaction has new pixels.

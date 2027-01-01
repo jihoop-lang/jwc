@@ -4,7 +4,6 @@ import jway.automation as way
 import "../src/profile.jhp" as jwc
 import std.arena as mem
 import std.json
-import std.result { Ok, Err }
 import std.string { from_c }
 import std.task as task
 import std.testing { fail }
@@ -36,13 +35,7 @@ pub fn with_terminal_child(ctx: *task.Context, extra: []str, terminal_child: str
     d.display = way.session(ctx, 1280, 800)
     d.app = way.launch(d.display, task.arguments(ctx,
             [d.exe, "--socket", d.socket, "--control", d.control], extra))
-    // A cold software Vulkan driver may spend most of the default five
-    // seconds compiling shaders before JWC can even launch its shell.
-    // Only the first mapped frame needs the extra startup time.
-    d.w = match way.try_window(d.display, "jwc", d.app, 15000) {
-        Ok(window) => window
-        Err(message) => { stop(d, message); null }
-    }
+    d.w = way.window(d.display, "jwc", d.app)
     way.sync(d.w)
     d
 }

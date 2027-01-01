@@ -4,7 +4,7 @@
 
 같은 컴포지터 소스를 [Canvas와 jway](jihoop.lock)만으로 빌드하는 별도 매니페스트입니다. GUI, 글꼴 디렉터리, 이미지 디코더, 터미널 에뮬레이터가 없어도 됩니다. Linux, glibc, Vulkan 로더와 드라이버가 필요하고 중첩 실행 시 키보드 입력에는 libxkbcommon과 XKB 데이터가 필요합니다.
 
-Jihoop 0.30.0 이상으로 저장소 루트에서 다음을 실행합니다.
+Jihoop 0.26.0 이상으로 저장소 루트에서 다음을 실행합니다.
 
 ```sh
 jihoop -C core fetch --locked

@@ -1,8 +1,7 @@
 // Keep placement independent of Wayland commit timing. Every rect here
 // includes the title bar. Border strokes and shadows sit outside it.
-import canvas.cpu as g
-import jway.limits as way
-import "widths.jihoop" as widths
+import canvas as g
+import jway as way
 
 pub const SPACES = 4
 pub const GAP = 12
@@ -509,11 +508,11 @@ pub fn reveal(m: *Model, space: i64) {
 pub fn adjust(m: *Model, delta: i64) {
     let d = current(m)
     if d.mode != Scroll {
-        d.ratio = widths.master(d.ratio as u64, delta as u64) as i64
+        d.ratio = limit(d.ratio + delta, 300, 750)
         return
     }
     let n = find(m, d.active)
-    let percent = widths.column(column_percent(m) as u64, (delta / 10) as u64) as i64
+    let percent = limit(column_percent(m) + delta / 10, 25, 100)
     if column(n, m.current) { n.column = percent }
     else { d.column = percent }
     reveal(m, m.current)
