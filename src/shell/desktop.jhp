@@ -105,17 +105,24 @@ pub fn wallpaper(a: *App, space: i64) -> g.Image {
     art.image(&a.gallery, space, a.state.model.spaces[space].wallpaper)
 }
 
+fn retain(pool: *mem.Arena, request: proto.Request) -> proto.Request {
+    match request {
+        proto.Execute(name) => proto.Execute(str(clone(u8, pool, name)))
+        proto.Copy(value) => proto.Copy(str(clone(u8, pool, value)))
+        proto.CustomWallpaper(path) => proto.CustomWallpaper(str(clone(u8, pool, path)))
+        proto.Launch(argv, cwd) => {
+            let words = mem.alloc_slice(str, pool, argv.len)
+            for i, arg in argv { words[i] = str(clone(u8, pool, arg)) }
+            proto.Launch(words, str(clone(u8, pool, cwd)))
+        }
+        _ => request
+    }
+}
+
 // Logical coordinates are relative to the output or a particular frame.
 // Keep string arguments alive until the matching input serial is retired.
 pub fn button(a: *App, owner: i64, box: g.Rect, request: proto.Request) -> bool {
-    let z = a.zones
-    let stable = match request {
-        proto.Execute(name) => proto.Execute(str(clone(u8, z.arena, name)))
-        proto.Copy(value) => proto.Copy(str(clone(u8, z.arena, value)))
-        proto.CustomWallpaper(path) => proto.CustomWallpaper(str(clone(u8, z.arena, path)))
-        _ => request
-    }
-    target(a, owner, box, act.Command(stable))
+    target(a, owner, box, act.Command(retain(a.zones.arena, request)))
 }
 
 // A custom panel reserves its painted rectangle (including shadows).

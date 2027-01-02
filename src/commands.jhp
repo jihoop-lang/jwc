@@ -240,6 +240,10 @@ fn perform(a: *App, action: act.Request) {
             if app.executable(&a.session, a.ctx, name) { panel(a, cli.Desktop) }
             else { notify(a, "Executable not found") }
         }
+        act.Launch(argv, cwd) => {
+            if app.launch(&a.session, a.ctx, argv, cwd) { panel(a, cli.Desktop) }
+            else { notify(a, "Could not start application") }
+        }
         act.Copy(text) => {
             if a.panel != cli.Desktop && a.session.options.backend == cli.Nested {
                 g.copy_text(&a.win, to_c(a.temp, text), text.len)

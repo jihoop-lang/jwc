@@ -39,7 +39,7 @@ pub fn program(s: *Session, pid: i64) -> *Program {
     null
 }
 
-fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64) -> bool {
+fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64, cwd: str) -> bool {
     let dir = s.dir
     let display = s.path
     if dir == null || display == null || args.len == 0 { return false }
@@ -51,6 +51,7 @@ fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64
     var child = *ctx
     child.mem = mem.arena()
     var cmd = task.command(&child, args)
+    if cwd.len > 0 { cmd.cwd = to_c(child.mem, cwd) }
     cmd.clear_signal_mask = true
     cmd.group = true
     cmd.env = environment(child.mem, cmd.env, str(dir), str(display))
@@ -73,11 +74,11 @@ fn start(s: *Session, ctx: *task.Context, args: []str, initial: bool, space: i64
 pub fn configured(s: *Session, ctx: *task.Context, index: i64, initial: bool) -> bool {
     if index < 0 || index >= s.config.count || index >= s.config.apps.len { return false }
     let entry = &s.config.apps[index]
-    start(s, ctx, entry.argv, initial, entry.space)
+    start(s, ctx, entry.argv, initial, entry.space, "")
 }
 
 pub fn startup(s: *Session, ctx: *task.Context) -> bool {
-    if s.options.command.len > 0 { return start(s, ctx, s.options.command, true, 0) }
+    if s.options.command.len > 0 { return start(s, ctx, s.options.command, true, 0, "") }
     if !s.options.empty {
         let count = s.config.count
         if count < 0 || count > s.config.apps.len { return false }
@@ -143,5 +144,9 @@ pub fn stop(s: *Session) {
 }
 
 pub fn executable(s: *Session, ctx: *task.Context, name: str) -> bool {
-    name.len > 0 && start(s, ctx, [name], false, 0)
+    name.len > 0 && start(s, ctx, [name], false, 0, "")
+}
+
+pub fn launch(s: *Session, ctx: *task.Context, argv: []str, cwd: str) -> bool {
+    start(s, ctx, argv, false, 0, cwd)
 }

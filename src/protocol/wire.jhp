@@ -12,7 +12,7 @@ const MAGIC = 0x3143574a
 const CONFIGURE = 1
 const COMMIT = 2
 
-struct Codec { data: *u8, capacity: i64, pos: i64, writing: bool, bad: bool }
+struct Codec { data: *u8, capacity: i64, pos: i64, writing: bool, bad: bool, words: i64 }
 
 fn number(c: *Codec, value: i64) -> i64 {
     if c.bad || c.pos > c.capacity - 8 { c.bad = true; return 0 }
@@ -213,7 +213,7 @@ fn state(c: *Codec, s: *p.State) {
     for i in 0..events.len { input(c, &events[i]) }
 }
 
-fn action(c: *Codec, r: *p.Request) {
+fn action(c: *Codec, r: *p.Request, storage: [var]str) {
     if c.writing {
         match *r {
             p.Ignore => { number(c, 0); }
@@ -242,6 +242,14 @@ fn action(c: *Codec, r: *p.Request) {
             p.Place(id, space, pin) => { number(c, 24); number(c, id); number(c, space); flag(c, pin); }
             p.OpenMenu(id, x, y) => { number(c, 25); number(c, id); number(c, x); number(c, y); }
             p.CustomWallpaper(path) => { number(c, 26); string(c, path, 4095); }
+            p.Launch(argv, cwd) => {
+                if !p.launchable(argv, cwd) || argv.len > storage.len - c.words { c.bad = true; return }
+                c.words += argv.len
+                number(c, 27)
+                string(c, cwd, 4095)
+                number(c, argv.len)
+                for arg in argv { string(c, arg, 4096); }
+            }
         }
         return
     }
@@ -272,6 +280,18 @@ fn action(c: *Codec, r: *p.Request) {
     else if tag == 24 { *r = p.Place(number(c, 0), range(c, 0, 0, desk.SPACES - 1), flag(c, false)) }
     else if tag == 25 { *r = p.OpenMenu(number(c, 0), number(c, 0), number(c, 0)) }
     else if tag == 26 { *r = p.CustomWallpaper(string(c, "", 4095)) }
+    else if tag == 27 {
+        let cwd = string(c, "", 4095)
+        let count = range(c, 0, 1, p.MAX_ARGS)
+        let start = c.words
+        let end = start + count
+        if start < 0 || end < start || end > storage.len { c.bad = true; return }
+        let argv = storage[start..end]
+        for i in 0..argv.len { argv[i] = string(c, "", 4096) }
+        if !p.launchable(argv, cwd) { c.bad = true; return }
+        c.words = end
+        *r = p.Launch(argv, cwd)
+    }
     else { c.bad = true }
 }
 
@@ -315,13 +335,13 @@ fn frame(c: *Codec, f: *p.Frame) {
         }
     }
     let requests = sequence(p.Request, c, &f.actions, f.requests[..])
-    for i in 0..requests.len { action(c, &requests[i]) }
+    for i in 0..requests.len { action(c, &requests[i], f.decoded_args[..]) }
 }
 
 fn packet(comptime T: type, data: *u8, size: i64, v: *T, writing: bool, tag: i64,
     comptime visit: fn(*Codec, *T)) -> i64 {
     if data == null || size < HEADER || size > CAPACITY || v == null { return 0 }
-    var c = Codec { data, capacity: size, pos: 0, writing, bad: false }
+    var c = Codec { data, capacity: size, pos: 0, writing, bad: false, words: 0 }
     if number(&c, MAGIC) != MAGIC { return 0 }
     if number(&c, tag) != tag { return 0 }
     if number(&c, size) != size { return 0 }

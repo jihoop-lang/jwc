@@ -27,13 +27,7 @@ fn zone(a: *App, box: g.Rect, action: act.Action) -> bool { target(a, 0, box, ac
 fn send(a: *App, req: proto.Request) {
     // A cut or another keystroke can change the field before the frame
     // is sent. Retain borrowed text at the time of the request.
-    let command = match req {
-        proto.Execute(name) => proto.Execute(str(clone(u8, a.paint.temp, name)))
-        proto.Copy(text) => proto.Copy(str(clone(u8, a.paint.temp, text)))
-        proto.CustomWallpaper(path) => proto.CustomWallpaper(str(clone(u8, a.paint.temp, path)))
-        _ => req
-    }
-    if !proto.request(&a.connection.frame, command) { a.failed = true }
+    if !proto.request(&a.connection.frame, retain(a.paint.temp, req)) { a.failed = true }
 }
 
 fn field(a: *App) -> *ui.Field { if a.panel == cli.Custom { a.picker.field } else { a.search } }

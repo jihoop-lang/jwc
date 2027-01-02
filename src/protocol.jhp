@@ -10,6 +10,8 @@ pub const VERSION = 1
 pub const MAX_LAYERS = 48
 pub const MAX_AREAS = 192
 pub const MAX_INPUT = 128
+pub const MAX_ARGS = 64
+pub const FRAME_ARGS = 128
 pub const MAX_BYTES = 768 * 1024 * 1024
 
 // A view describes the destination of each live surface tree. The client
@@ -117,12 +119,26 @@ pub type Request = Ignore | Show(Panel) | Space(i64) | Activate(i64) | Terminal 
     Layout(desk.Mode) | Ratio(i64) | Wallpaper(i64) | ToggleMotion | EndSession |
     HostMove | ShowDesktop | Configured(i64) | SnapWindow(i64, desk.Snap) |
     Send(i64, i64) | Execute(str) | Copy(str) | Paste | Place(i64, i64, bool) |
-    OpenMenu(i64, i64, i64) | CustomWallpaper(str)
+    OpenMenu(i64, i64, i64) | CustomWallpaper(str) | Launch([]str, str)
 
 pub struct Frame {
     wallpapers: [5]str, serial: i64, insets: Insets, radius: i64, preview_radius: i64
     layers: [MAX_LAYERS]Layer, count: i64, areas: Areas
     requests: [32]Request, actions: i64, delay: i64
+    // Decoded Launch slices borrow this frame's storage. Their text,
+    // like all other decoded strings, borrows the packet.
+    decoded_args: [FRAME_ARGS]str
+}
+
+pub fn launchable(argv: []str, cwd: str) -> bool {
+    if argv.len == 0 || argv.len > MAX_ARGS || argv[0].len == 0 ||
+        cwd.len >= 4096 || (cwd.len > 0 && cwd[0] != '/') { return false }
+    for c in cwd { if c == 0 { return false } }
+    for arg in argv {
+        if arg.len > 4096 { return false }
+        for c in arg { if c == 0 { return false } }
+    }
+    true
 }
 
 pub fn layers(f: *Frame) -> [var]Layer {
@@ -180,8 +196,14 @@ pub fn permitted(f: *Frame, policy: bool) -> bool {
         for label in f.wallpapers { if label.len != 0 { return false } }
     }
     if f.actions < 0 || f.actions > f.requests.len { return false }
+    var words = 0
     for i in 0..f.actions {
         match f.requests[i] {
+            Launch(argv, cwd) => {
+                if policy || !launchable(argv, cwd) { return false }
+                words += argv.len
+                if words > FRAME_ARGS { return false }
+            }
             CustomWallpaper(path) => {
                 if policy || path.len < 1 || path.len >= 4096 || path[0] != '/' { return false }
             }

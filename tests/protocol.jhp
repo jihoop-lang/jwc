@@ -76,6 +76,46 @@ pub fn test_state(ctx: *Context) {
     }
 }
 
+// A shell can launch an argument vector without flattening it. Two actions
+// in a single frame have independent slices. Policy peers cannot launch.
+pub fn test_launch(ctx: *Context) {
+    let data = mem.alloc(ctx.mem, wire.CAPACITY)
+    var sent = zeroed(p.Frame)
+    sent.serial = 12
+    let args = ["Program with spaces", "", "100%", "a 'quote'", "한글", "$HOME *"]
+    expect(p.request(&sent, p.Launch(args[..], "/work here")))
+    expect(p.request(&sent, p.Launch(["Next", "two words"][..], "")))
+    expect(p.permitted(&sent, false) && !p.permitted(&sent, true))
+    let len = wire.encode_frame(data, &sent)
+    var got = zeroed(p.Frame)
+    expect(wire.decode_frame(data, len, &got))
+    match got.requests[0] {
+        p.Launch(argv, cwd) => {
+            expect_equal(cwd, "/work here")
+            expect_equal(argv, args[..])
+        }
+        _ => fail("missing launch arguments")
+    }
+    match got.requests[1] {
+        p.Launch(argv, cwd) => expect(cwd.len == 0 && argv.len == 2 && argv[1] == "two words")
+        _ => fail("lost second launch")
+    }
+    if len < 40 || len > wire.CAPACITY { fail("invalid launch packet") }
+    data[len - 16] = 0 // Last argument encoded as a 9-byte string with padding.
+    expect(!wire.decode_frame(data, len, &got))
+    sent.actions = 1
+    for req in [p.Launch([""][..], ""), p.Launch(["ok"][..], "relative"),
+            p.Launch(["ok", "truncated\x00suffix"][..], ""), p.Launch(zeroed([]str), "")] {
+        sent.requests[0] = req
+        expect(!p.permitted(&sent, false) && wire.encode_frame(data, &sent) == 0)
+    }
+    var many = zeroed([p.MAX_ARGS]str)
+    many[0] = "ok"
+    sent.actions = 0
+    for i in 0..3 { expect(p.request(&sent, p.Launch(many[..], ""))) }
+    expect(!p.permitted(&sent, false) && wire.encode_frame(data, &sent) == 0)
+}
+
 // The shell sees both the scroll viewport and per-column overrides, and can request the new layout.
 pub fn test_scroll(ctx: *Context) {
     let data = mem.alloc(ctx.mem, wire.CAPACITY)
