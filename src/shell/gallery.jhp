@@ -38,14 +38,14 @@ pub fn replace(w: *g.Window, out: *Gallery, space: i64, file: *u8) -> bool {
 }
 
 pub fn name(i: i64) -> str {
-    let names = ["Ridge", "Beacon", "Mesa", "Signal", "Custom"]
+    let names = ["Orbit", "Flare", "Aurora", "Dusk", "Custom"]
     if i < 0 || i >= names.len { return "" }
     str(names[i])
 }
 
 pub fn open(w: *g.Window, out: *Gallery, a: *mem.Arena, root: str, custom: str) -> bool {
     let dir = to_c(a, root)
-    let files: [4]*u8 = ["ridge.png", "beacon.png", "mesa.png", "signal.png"]
+    let files: [4]*u8 = ["orbit.png", "flare.png", "aurora.png", "dusk.png"]
     for i, file in files {
         var img = g.load_image(w, path.join(a, dir, file))
         if img.width == 0 { img = g.load_image(w, path.join(a, "assets", file)) }

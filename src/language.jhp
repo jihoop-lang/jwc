@@ -22,10 +22,10 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Master" { return "주 창" }
     if value == "Grid" { return "격자" }
     if value == "Scroll" { return "스크롤" }
-    if value == "Ridge" { return "능선" }
-    if value == "Beacon" { return "등대" }
-    if value == "Mesa" { return "대지" }
-    if value == "Signal" { return "전파" }
+    if value == "Orbit" { return "궤도" }
+    if value == "Flare" { return "플레어" }
+    if value == "Aurora" { return "오로라" }
+    if value == "Dusk" { return "노을" }
     if value == "Custom" { return "내 사진" }
     if value == "Launcher" { return "앱 실행기" }
     if value == "Workspaces" { return "작업 공간" }

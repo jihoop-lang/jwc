@@ -1,0 +1,243 @@
+// Render a background from the Orbit set to a portable pixmap. No fonts, GPU or
+// external images are needed. One unit spans the height of the image.
+import std.arena as mem
+import std.task
+import std.io { put, write_all }
+
+struct RGB { r: f64, g: f64, b: f64 }
+fn color(r: f64, g: f64, b: f64) -> RGB { RGB { r, g, b } }
+fn clamp(x: f64) -> f64 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+fn sq(x: f64) -> f64 { x * x }
+fn length(x: f64, y: f64) -> f64 { float_sqrt(x*x + y*y) }
+fn light(x: f64, radius: f64) -> f64 { 1.0 / (1.0 + sq(x / radius)) }
+fn mix(a: RGB, b: RGB, t: f64) -> RGB {
+    let k = clamp(t)
+    color(a.r + k*(b.r-a.r), a.g + k*(b.g-a.g), a.b + k*(b.b-a.b))
+}
+fn glow(a: RGB, b: RGB, k: f64) -> RGB { color(a.r + k*b.r, a.g + k*b.g, a.b + k*b.b) }
+
+fn hash(x: i64, y: i64) -> f64 {
+    var n = (x * 73856093 ^ y * 19349663) & 0x3fffffff
+    n = ((n ^ (n >> 15)) * 0x45d9f3b) & 0x3fffffff
+    n = ((n ^ (n >> 12)) * 0x45d9f3b) & 0x3fffffff
+    ((n ^ (n >> 14)) & 65535) as f64 / 65535.0
+}
+
+fn smooth(u: f64) -> f64 { let v = clamp(u); v*v*(3.0 - 2.0*v) }
+fn noise(x: f64, y: f64) -> f64 {
+    let i = (x + 2048.0) as i64
+    let j = (y + 2048.0) as i64
+    let u = smooth(x + 2048.0 - i as f64)
+    let v = smooth(y + 2048.0 - j as f64)
+    (1.0-v)*((1.0-u)*hash(i,j) + u*hash(i+1,j)) +
+        v*((1.0-u)*hash(i,j+1) + u*hash(i+1,j+1))
+}
+
+fn star(x: f64, y: f64, cell: i64) -> f64 {
+    let unit = cell as f64
+    let i = (x / unit) as i64
+    let j = (y / unit) as i64
+    let t = hash(j, i + cell)
+    let u = x - (i as f64 + 0.06 + 0.88*hash(i, j)) * unit
+    let v = y - (j as f64 + 0.06 + 0.88*hash(i, j + 782)) * unit
+    let radius = sq(u) + sq(v)
+    if radius > 210.0 { return 0.0 }
+    let size = if cell < 100 { 0.44 } else { 2.6 }
+    let core = size / (size + radius)
+    let rays = (light(u, 0.53) + light(v, 0.53)) * light(radius, 36.0)
+    sq(t)*sq(t) * (core + (if cell < 100 { 0.0 } else { 0.22*rays }))
+}
+
+fn stars(i: i64, j: i64) -> f64 {
+    star(i as f64, j as f64, 27) + 1.5*star(i as f64, j as f64, 186)
+}
+
+fn sky(x: f64, y: f64, i: i64, j: i64) -> RGB {
+    let u = 0.92*x - 0.39*y
+    let v = 0.39*x + 0.92*y
+    let gas = noise(u*4.0,v*9.0) + 0.45*noise(u*9.0,v*24.0) + 0.14*noise(u*21.0,v*56.0)
+    var c = color(4.0, 7.0, 20.0)
+    c = glow(c, color(24.0, 22.0, 72.0), light(v+0.12, 0.36))
+    c = glow(c, color(6.0, 48.0, 75.0), light(v+0.16, 0.21)*light(u+0.44, 0.55)*gas)
+    c = glow(c, color(75.0, 21.0, 99.0), light(v-0.07, 0.16)*light(u-0.27, 0.46)*gas)
+    glow(c, color(160.0,212.0,255.0), stars(i,j))
+}
+
+// Dust orbits in a single inclined plane. The far half is occluded by
+// the sphere and the near half casts a sliver of light across its face.
+fn rings(bg: RGB, u: f64, v: f64) -> RGB {
+    let d = length(u, 4.35*v)
+    let mask = smooth((d-0.359)/0.1)*smooth((0.797-d)/0.28)
+    let bands = 0.28*noise(d*97.0, 37.0) + 0.32*noise(d*491.0, 6.0)
+    let rim = light(d-0.533, 0.003) + 0.43*light(d-0.513, 0.0017) + 0.42*light(d-0.44, 0.0017)
+    let halo = light(d-0.53, 0.021)*0.62 + light(d-0.48, 0.056)*0.29
+    let wake = 0.52*light(d-0.674, 0.0009) + 0.24*light(d-0.693, 0.001)
+    let k = mask * (rim + halo*(0.25 + bands) + 0.09*bands) + wake
+    let tint = mix(color(24.0, 190.0, 254.0), color(241.0, 86.0, 197.0), (u+0.3)*1.48)
+    let glow_color = mix(tint, color(255.0,218.0,183.0), light(d-0.532, 0.005)*clamp(1.5*u+0.74))
+    glow(bg, glow_color, k * (1.22 - 0.65*light(u, 0.209)))
+}
+
+fn orbit(i: i64, j: i64) -> RGB {
+    let x = (i as f64 - 1512.0) / 1600.0
+    let y = (j as f64 - 815.0) / 1600.0
+    let u = 0.925*x - 0.38*y
+    let v = 0.38*x + 0.925*y
+    let r = length(x, y)
+    let edge = r - 0.289
+    let teal = color(50.0, 219.0, 248.0)
+    let lilac = color(147.0, 86.0, 254.0)
+    let rose = color(245.0, 54.0, 139.0)
+    let tint = mix(mix(teal, lilac, u*3.5+0.47), rose, u*5.1-0.61)
+    let front = clamp(0.52 - 2.05*v - 0.8*u)
+    let shine = light(length(x+0.221,y+0.186),0.118)
+    let highlight = color(154.0,245.0,255.0)
+    var c = sky(x,y,i,j)
+    if v < 0.0 { c = rings(c,u,v) }
+    c = glow(c,tint,front*(0.48*light(edge,0.081) + 0.45*light(edge,0.016)))
+    let fog = mix(color(4.0,7.0,20.0), color(15.0,9.0,37.0), u*2.0+0.5)
+    var surface = glow(fog, tint, front * (0.60*light(edge,0.029) + 0.19*light(edge,0.127)))
+    surface = glow(surface, tint, light(edge,0.022) * 0.14)
+    c = mix(c, surface, 0.5 - edge*1600.0)
+    c = glow(c, tint, (0.17+front)*(0.79*light(edge,0.0011)+0.35*light(edge,0.0046)))
+    c = glow(c, highlight, shine*(light(edge,0.016)+0.57*light(edge,0.047)))
+    if v >= 0.0 { c = rings(c,u,v) }
+    let moon = length(x+0.513, y+0.224) - 0.039
+    let lit = clamp((x+0.513)*13.8 + (y+0.224)*11.4)
+    c = mix(c, glow(fog,teal,lit*light(moon,0.005)),0.5-moon*1600.0)
+    glow(c,teal,lit*(0.50*light(moon,0.0007)+0.15*light(moon,0.009)))
+}
+
+
+// Dust scattering in a backlit disc. Scale the width of the bands with
+// distance from the central lens, so the near side appears to fan out.
+fn flare(i: i64, j: i64) -> RGB {
+    let x = (i as f64 - 1188.0) / 1600.0
+    let y = (j as f64 - 876.0) / 1600.0
+    let u = x*0.978 + y*0.209
+    let v = y*0.978 - x*0.209
+    let r = length(u,v)
+    let dust = 0.58 + 0.81*noise(u*7.0, v*31.0) + 0.38*noise(u*48.0,v*90.0)
+    var c = color(11.0, 4.0, 19.0)
+    c = glow(c, color(91.0, 22.0, 24.0), dust*light(v,0.19))
+    c = glow(c, color(89.0, 21.0, 29.0), dust*light(r-0.27,0.21))
+    c = glow(c, color(241.0, 172.0, 122.0), 0.76*stars(i, j))
+    c = mix(c, color(7.0, 3.0, 10.0), smooth((0.236-r)/0.064))
+    let d = r - 0.187
+    let shade = mix(color(212.0,44.0,8.0), color(238.0,155.0,64.0),0.39-u)
+    c = glow(c, shade, (0.49+0.32*dust)*light(d,0.032) + 1.1*light(d,0.002))
+    c = glow(c, color(208.0,75.0,30.0), 0.6*light(d+0.015, 0.0008))
+    let far = length(u*0.87,v) - 0.238
+    let near = v - 0.042*light(u,0.32)
+    let warp = length(v*0.85, 0.002) + 0.025*light(u,0.25)
+    let far_side = 0.5*(far+warp - length(far-warp,0.063))
+    let f = smooth((0.016-v)/0.053)
+    let distance = (1.0-f)*near - f*far_side
+    let q = distance/(1.0+u*u*2.6)
+    let fibers = 0.33*noise(q*1120.0,u*7.0) + 0.57*noise(q*344.0,u*1.9)
+    let lightness = 0.75*light(q,0.027) + 0.63*light(q-0.002,0.0075)
+    let energy = (0.31 + fibers)*lightness*(0.9 + 0.4*dust) + 0.61*light(q,0.001)
+    let stream = 1.0 - f + f*smooth((v + 0.59)/0.35)*smooth((r-0.175)/0.046)
+    let heat = energy * stream * (1.09 - 0.66*u)
+    glow(c, mix(shade,color(236.0,191.0,129.0), heat-0.28), heat)
+}
+
+fn ridge(x: f64, layer: f64) -> f64 {
+    let a = noise(x*4.0,layer)
+    let b = noise(x*9.0,layer + 14.0)
+    let c = noise(x*29.0,layer + 76.0)
+    let d = noise(x*85.0,layer + 43.0)
+    a*0.7 + b*0.22 + c*0.067 + d*0.023 + noise(x*260.0,layer)*0.009
+}
+
+// A luminous curtain reflected in a still lake. Sharper low bands are
+// offset slightly between scanlines to break them into reflected ripples.
+fn aurora(i: i64, j: i64) -> RGB {
+    let x = i as f64 / 1600.0 - 0.8
+    let water = j as f64 / 1600.0 - 0.724
+    let waves = noise(x*6.0, water*420.0) + 0.28*noise(x*24.0, water*870.0)
+    let y = if water > 0.0 { -water + (waves-0.65)*(0.02+water*0.12) } else { water }
+    let horizon = color(32.0, 144.0, 172.0)
+    var c = mix(color(3.0,9.0,29.0), horizon, light(y,0.178))
+    c = glow(c, color(36.0,15.0,101.0), light(x-0.41,0.31)*light(y+0.49,0.23))
+    if water <= 0.0 { c = glow(c, color(159.0,216.0,241.0),0.67*stars(i,j)) }
+    for k in 0..3 {
+        let t = k as f64
+        let u = x - y*0.08 + 0.053*t
+        let base = -0.24 - 0.11*t - 0.27*sq(u+0.19) + (0.21-0.093*t)*u
+        let dy = base - y + 0.18*noise(u*3.1, t*77.0) + 0.038*noise(u*12.0,t*33.0)
+        let streak = 0.43+0.74*noise(u*39.0,t+5.0) + 0.25*noise(u*152.0,t)
+        let low = color(47.0,231.0,171.0)
+        let high = color(53.0,44.0,164.0)
+        let tint = mix(low, high, dy*4.6)
+        let haze = 0.17*light(dy,0.083)
+        let wave = smooth((dy+0.006)/0.032)*light(dy-0.015,0.128)*streak
+        c = glow(c, tint, (haze + wave)*light(u+0.5-0.39*t,0.32))
+    }
+    for k in 0..4 {
+        let t = k as f64
+        let h = (0.44 - 0.85*ridge(x, 94.0+t*31.0)) * (0.14+0.42*sq(x))
+        let edge = -0.089 + t*0.026 + h - (0.07 + 0.055*t)*sq(x-0.063)
+        let rock = mix(color(8.0, 50.0, 86.0), color(3.0, 9.0, 24.0), t/3.0)
+        let mist = if k < 3 { 0.21*light(y,0.078) } else { 0.0 }
+        c = mix(c,glow(rock,horizon,mist),smooth(0.5+(y-edge)*1600.0))
+    }
+    if water <= 0.0 { return c }
+    mix(c, color(2.0,18.0,41.0), 0.23 + 0.086*waves)
+}
+
+fn dusk(i: i64, j: i64) -> RGB {
+    let x = i as f64 / 1600.0 - 0.8
+    let y = j as f64 / 1600.0 - 0.6
+    let sun = length(x-0.16,y+0.188)
+    var c = mix(color(49.0,21.0,100.0), color(255.0,114.0,127.0), (y+0.60)*2.2)
+    let haze = color(242.0,115.0,48.0)
+    c = glow(c, haze, 0.85*light(sun,0.23)+0.42*light(y,0.09))
+    c = glow(c, color(212.0,182.0,189.0), 0.6*stars(i,j)*clamp(-2.7*y-0.52))
+    let disk = mix(color(255.0,252.0,211.0),color(254.0,167.0,91.0), (y+0.29)*5.4)
+    c = mix(c,disk,0.5+(0.119-sun)*1600.0)
+    let low = noise(x*5.0,y*52.0)
+    let clouds = low*0.57 + 0.27*noise(x*13.0,y*123.0) + 0.16*noise(x*21.0,y*386.0)
+    c = glow(c, color(149.0,82.0,46.0), smooth((clouds-0.58)/0.39)*light(y+0.24,0.095))
+    for k in 0..5 {
+        let t = k as f64
+        let drift = x + 0.033*t
+        let edge = -0.080 + t*0.078 + (0.45-ridge(drift,t*41.0+247.0))*0.24 -
+            (0.247 + 0.094*t)*sq(drift-0.1) + (if k%2 == 0 { drift*0.114 } else { -0.287*drift })
+        let mountain = mix(color(212.0,74.0,111.0), color(22.0,13.0,61.0), t/3.5)
+        let tone = mix(mountain,color(33.0,16.0,69.0),0.86*light(y-edge,0.062)*(0.137*t))
+        let fog = light(x-0.16,0.32)*light(y+0.07,0.16)*clamp(1.0-t*0.31)
+        let backlight = fog*(0.43+0.37*light(y-edge,0.012))
+        c = mix(c,glow(tone,haze,backlight),smooth(0.5+(y-edge)*1600.0))
+    }
+    c
+}
+
+fn byte(c: f64, dither: f64) -> u8 {
+    let value = c + dither
+    if value >= 255.0 { 255 } else if value < 0.0 { 0 } else { value as u8 }
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let ctx = task.context(argc, argv)
+    let a = ctx.mem
+    defer mem.release(a)
+    let args = ctx.args
+    if args.len != 1 { return 2 }
+    let sample = if args[0] == "orbit" { orbit } else if args[0] == "flare" { flare }
+        else if args[0] == "aurora" { aurora } else if args[0] == "dusk" { dusk }
+        else { return 2 }
+    let row = mem.alloc(a, 2560 * 3)
+    put(1, "P6\n2560 1600\n255\n")
+    for y in 0..1600 {
+        for x in 0..2560 {
+            let c = sample(x, y)
+            let dither = hash(x % 8, y % 8)
+            row[3*x] = byte(c.r, dither)
+            row[3*x+1] = byte(c.g, dither)
+            row[3*x+2] = byte(c.b, dither)
+        }
+        if !write_all(1, row, 2560 * 3) { return 1 }
+    }
+    0
+}

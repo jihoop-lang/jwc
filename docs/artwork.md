@@ -2,7 +2,20 @@
 
 [Korean](artwork.ko.md)
 
-The four desktop prints are rendered from Jihoop source at 2560 × 1600. [Ridge](../art/ridge.jhp) uses cut shadows and snow fields. [Beacon](../art/beacon.jhp) varies the spacing of the waves with depth. [Mesa](../art/mesa.jhp) builds sandstone strata and dunes. [Signal](../art/signal.jhp) draws a radio telescope and a crescent moon. They share [paper grain, edge texture and RGB output](../art/ink.jhp).
+[Orbit](../assets/orbit.png), [Flare](../assets/flare.png), [Aurora](../assets/aurora.png) and [Dusk](../assets/dusk.png) are the four built-in wallpapers. They share a deterministic star field and a 2560 × 1600 canvas. The [Jihoop renderer](../art/orbit.jhp) draws a ringed planet, a glowing disc, northern lights over a lake and the setting sun. It runs offline without a GPU. To rebuild the files with Jihoop and ImageMagick, run
+
+```sh
+jihoop build --offline -O3 art/orbit.jhp -o out/orbit
+for name in orbit flare aurora dusk; do
+    ./out/orbit "$name" | magick ppm:- -strip -define png:compression-level=6 -define png:compression-filter=5 "assets/$name.png"
+done
+```
+
+Use `convert` for ImageMagick 6. The shell keeps earlier images available under **Settings → Choose image…** in the wallpapers directory.
+
+## Previous collection
+
+The four earlier prints are rendered from Jihoop source at 2560 × 1600. [Ridge](../art/ridge.jhp) uses cut shadows and snow fields. [Beacon](../art/beacon.jhp) varies the spacing of the waves with depth. [Mesa](../art/mesa.jhp) builds sandstone strata and dunes. [Signal](../art/signal.jhp) draws a radio telescope and a crescent moon. They share [paper grain, edge texture and RGB output](../art/ink.jhp).
 
 The shell uses centered cover, keeping proportions and cropping overhanging edges. Use Settings to change the current workspace. Run `./out/jwc --wallpaper FILE` for a custom image. The screenshots and [tour](jwc.mp4) show actual compositor frames.
 
