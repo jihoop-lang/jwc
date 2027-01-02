@@ -444,6 +444,16 @@ pub fn column_percent(m: *Model) -> i64 {
     if column(n, m.current) { n.column } else { current(m).column }
 }
 
+// Round a horizontal drag to the same whole percentages as the socket.
+// Use the original width throughout the gesture to avoid rounding drift.
+pub fn column_at(m: *Model, dx: i64) -> i64 {
+    let pitch = work(m).width + GAP
+    if pitch <= 0 { return column_percent(m) }
+    let distance = limit(dx, -pitch, pitch)
+    let delta = (max(distance, -distance) * 100 + pitch / 2) / pitch
+    limit(column_percent(m) + (if distance < 0 { -delta } else { delta }), 25, 100)
+}
+
 // One-based visible indices for the control socket. A minimized tile
 // retains its width but takes no space in the output.
 pub struct Position { column: i64, row: i64, rows: i64 }

@@ -181,7 +181,8 @@ jihoop test --offline --groups
 jihoop test --offline --list
 jihoop test --offline --show layout/restore
 jihoop test --offline layout/scroll layout/viewport layout/columns columns control/columns
-jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview desktop/stack desktop/stack_ctl desktop/spatial
+jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
+jihoop ci display --offline -O3 -- desktop/stack desktop/stack_ctl desktop/spatial desktop/column_resize
 jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```

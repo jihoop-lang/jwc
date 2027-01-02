@@ -210,7 +210,7 @@ fn perform(a: *App, action: act.Request) {
         }
         act.Layout(mode) => { layout(a, mode) }
         act.Ratio(dx) => {
-            if a.drag.kind == Divide || a.drag.kind == Pan { cancel(a) }
+            if a.drag.kind == Divide || a.drag.kind == Pan || a.drag.kind == ColumnResize { cancel(a) }
             desk.adjust(&a.model, dx)
             animate(a)
         }

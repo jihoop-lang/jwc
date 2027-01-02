@@ -37,8 +37,7 @@ fn preview(m: *desk.Model, n: *desk.Window, card: g.Rect, src: g.Rect) -> g.Rect
     g.rect(box.x + (box.width - width) / 2, box.y + (available - height) / 2, width, height + bar)
 }
 
-fn arrange_item(a: *App, v: *View, n: *desk.Window, q: i64, dragging: bool) {
-    let m = &a.model
+fn arrange_item(a: *App, m: *desk.Model, v: *View, n: *desk.Window, q: i64, dragging: bool) {
     let space = n.space
     if space < 0 || space >= desk.SPACES { return }
     let overview = a.panel == cli.Overview
@@ -86,8 +85,7 @@ fn arrange_item(a: *App, v: *View, n: *desk.Window, q: i64, dragging: bool) {
     v.count = count + 1
 }
 
-fn arrange_view(a: *App, v: *View, q: i64) {
-    let m = &a.model
+fn arrange_model(a: *App, m: *desk.Model, v: *View, q: i64) {
     if a.panel == cli.Desktop && q == 1000 && (a.drag.kind == Idle || a.drag.kind == Divide) {
         v.divider = desk.divider(m, view_ratio(a, m.current))
     }
@@ -99,10 +97,21 @@ fn arrange_view(a: *App, v: *View, q: i64) {
     var top: *desk.Window = null
     for slot in desk.ordered(m, -1, true, true, &order) {
         let n = slot.window
-        if a.drag.started && n.id == a.drag.id { top = n }
-        else { arrange_item(a, v, n, q, false) }
+        if a.drag.started && a.drag.kind != ColumnResize && n.id == a.drag.id { top = n }
+        else { arrange_item(a, m, v, n, q, false) }
     }
-    if top != null { arrange_item(a, v, top, q, true) }
+    if top != null { arrange_item(a, m, v, top, q, true) }
+}
+
+// Preview the entire stack and viewport together. Client configures and
+// control queries continue to see the committed model until release.
+fn arrange_view(a: *App, v: *View, q: i64) {
+    let d = &a.drag
+    if d.kind == ColumnResize && d.started && d.id == desk.active(&a.model) {
+        var preview = a.model
+        desk.adjust(&preview, d.ratio - desk.column_percent(&preview) * 10)
+        arrange_model(a, &preview, v, q)
+    } else { arrange_model(a, &a.model, v, q) }
 }
 
 // Geometry is sampled in the compositor so a slow or replaced shell

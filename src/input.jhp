@@ -33,7 +33,7 @@ fn cancel(a: *App) {
 // previews also depend on the other windows in the current workspace.
 fn cancel_preview(a: *App, n: *desk.Window) {
     let kind = a.drag.kind
-    let shared = kind == Swap || kind == Divide || kind == Pan
+    let shared = kind == Swap || kind == Divide || kind == Pan || kind == ColumnResize
     if a.drag.id == n.id || (shared && n.space == a.model.current) { cancel(a) }
 }
 
@@ -173,6 +173,8 @@ fn update_drag(a: *App) {
     let box = desk.work(m)
     if d.kind == Pan {
         d.offset = desk.pan_offset(m, dx)
+    } else if d.kind == ColumnResize {
+        d.ratio = desk.column_at(m, dx) * 10
     } else if d.kind == Divide {
         d.ratio = desk.ratio_at(m, d.origin.x + d.origin.width / 2 + dx)
     } else if d.kind == Transfer {
@@ -226,6 +228,13 @@ fn finish_drag(a: *App) {
     if d.kind == Pan {
         if d.started { desk.pan(&a.model, d.offset) }
         animate(a)
+        return
+    }
+    if d.kind == ColumnResize {
+        if d.started && d.id == desk.active(&a.model) {
+            desk.adjust(&a.model, d.ratio - desk.column_percent(&a.model) * 10)
+        }
+        invalidate(a)
         return
     }
     if d.kind == Divide {

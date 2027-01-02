@@ -13,6 +13,7 @@ Start `./out/jwc --layout scroll` and open three terminals with **Super+Enter**.
 | Super+I / Super+Shift+I | Place the window below the windows in the column on the left / right. |
 | Super+O / Super+Shift+O | Pull the window out to a new column on the right / left. |
 | Super+[ / ] | Narrow / widen the column for every row. |
+| Super+right button drag | Drag right to widen or left to narrow the column. Release to apply or press Esc to cancel. |
 
 **Super+←/→** still navigates between columns. **Super+↑/↓** maximizes or restores a window. The shortcuts stop at an edge. You can substitute Ctrl+Alt for Super.
 

@@ -223,7 +223,7 @@ fn sync(a: *App, revised: bool) {
     if a.drag.kind == Divide && (changed || desk.divider(&a.model, current(a).ratio).width == 0) {
         cancel(a)
     }
-    if changed && a.drag.kind == Pan { cancel(a) }
+    if changed && (a.drag.kind == Pan || a.drag.kind == ColumnResize) { cancel(a) }
     if changed { animate(a) }
     if a.seat.buttons != 0 && !way.mapped(way.window(s, a.seat.grab.id)) { release_pointer(a) }
 }

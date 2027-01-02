@@ -140,6 +140,12 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
             keyboard(a)
             if current(a).offset != before { animate(a) } else { invalidate(a) }
         }
+        if code == 0x111 && modifier(a) && (hit.part == Body || hit.part == Title) &&
+            current(a).mode == desk.Scroll && desk.tiled(&a.model, n) && !n.fullscreen && !n.maximized {
+            begin_drag(a, ColumnResize, n.id, 0, code)
+            a.drag.ratio = n.column * 10
+            return
+        }
         if hit.part != Body {
             if left { title_press(a, hit, previous) }
             else if code == 0x111 && hit.part == Title { open_menu(a, hit.id, x - 14, y - 14) }

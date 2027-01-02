@@ -344,3 +344,19 @@ pub fn test_floating_navigation() {
     expect_equal(desk.toward(&m, desk.Right), 1)
     expect_equal(desk.toward(&m, desk.Left), 0)
 }
+
+// Pointer width previews round symmetrically and never alter the source.
+pub fn test_width_drag() {
+    var m = zeroed(desk.Model)
+    setup(&m, 3)
+    expect(desk.join(&m, -1))
+    let original = area(&m, 2)
+    for percent in 25..=100 {
+        let dx = (desk.work(&m).width + desk.GAP) * (percent - 50) / 100
+        expect_equal(desk.column_at(&m, dx), percent)
+    }
+    expect_equal(desk.column_at(&m, -9223372036854775807), 25)
+    expect_equal(desk.column_at(&m, 9223372036854775807), 100)
+    expect_equal(area(&m, 2), original)
+    expect_equal(desk.column_percent(&m), 50)
+}

@@ -539,6 +539,53 @@ pub fn test_stack(ctx: *Context) {
     desk.close(d)
 }
 
+// Right-dragging the lower tile previews the whole column. The upper
+// tile changes pixels while both client buffers retain their old sizes.
+pub fn test_column_resize(ctx: *Context) {
+    let d = desk.columns(ctx)
+    let w = d.w
+    key(d, "Super+i")
+    panel(d, "desktop")
+    let beta = window(d, "Beta", fn n => num(n, "rows") == 2)
+    let gamma = active(d, "Gamma")
+    let x = coord(gamma, "frame", 0) + 150
+    let y = coord(gamma, "frame", 1) + 100
+    let test_x = coord(beta, "frame", 0) - 80
+    let test_y = coord(beta, "frame", 1) + 110
+    let pixel = (1280 * test_y + test_x) * 4 + 2
+    way.wait_pixels(w, fn img => desk.channel(img, pixel) == 33)
+    way.key_down(w, "Super")
+    way.motion(w, x, y)
+    way.button(w, "right", true)
+    way.motion(w, x + 188, y)
+    way.wait_pixels(w, fn img => desk.channel(img, pixel) == 223)
+    expect_equal(num(active(d, "Gamma"), "column_width"), 50)
+    expect_equal(coord(window(d, "Beta", fn n => true), "size", 0), coord(beta, "size", 0))
+    key(d, "Escape")
+    way.button(w, "right", false)
+    way.wait_pixels(w, fn img => desk.channel(img, pixel) == 33)
+    expect_equal(num(active(d, "Gamma"), "column_width"), 50)
+    way.motion(w, x, y)
+    way.button(w, "right", true)
+    way.motion(w, x + 188, y)
+    way.button(w, "right", false)
+    let wide = window(d, "Beta", fn n => num(n, "column_width") == 65 && coord(n, "size", 0) > coord(beta, "size", 0))
+    window(d, "Gamma", fn n => coord(n, "size", 0) == coord(wide, "size", 0))
+    way.wait_pixels(w, fn img => desk.channel(img, pixel) == 223)
+    // A later command cancels a pending resize even if the button
+    // release is delivered after the command.
+    way.motion(w, x, y)
+    way.button(w, "right", true)
+    way.motion(w, x - 188, y)
+    way.wait_pixels(w, fn img => desk.channel(img, pixel) == 33)
+    desk.ctl(d, ["width", "41"])
+    way.button(w, "right", false)
+    way.key_up(w, "Super")
+    panel(d, "desktop")
+    expect_equal(num(active(d, "Gamma"), "column_width"), 41)
+    desk.close(d)
+}
+
 // Only a valid operation mutates the model. Hidden tiles and pinned
 // utilities stay out of the viewport and recover the shared width.
 pub fn test_stack_ctl(ctx: *Context) {
