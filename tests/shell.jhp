@@ -16,6 +16,7 @@ import std.process as proc
 import std.string { to_c }
 import libjihoop.linux as os
 import std.task as task
+import std.text { join }
 import std.testing { expect, expect_equal }
 import std.time
 
@@ -27,6 +28,120 @@ fn ready(d: *desk.Desktop) -> *json.Value {
     json.decode(d.ctx.mem, raw)
 }
 
+// A rejected reload keeps the old profile and menu open. A successful
+// one updates future placements and shortcuts without replaying startup.
+pub fn test_reload_config(ctx: *task.Context) {
+    let exe = desk.fixture(ctx)
+    var first = jwc.app("One", [exe, "Original"])
+    first.autostart = true
+    let path = desk.write_profile(ctx, jwc.profile([jwc.workspace("Old", jwc.Grid)], [first]))
+    let d = desk.open(ctx, ["--no-motion", "--config", path])
+    let original = active(d, "Original")
+    let before = ready(d)
+    expect_equal(num(before, "config_revision"), 1)
+    key(d, "Super+Space")
+    desk.panel(d, "launcher")
+    for invalid in [`{"apps":`, `{"shell":"another"}`, `{"plugin":"example"}`, `{"bindings":{"Super+q":"bad"}}`] {
+        task.replace_file(ctx, path, str(invalid))
+        expect_equal(desk.send(d, ["reload-config"]).code, 1)
+        desk.panel(d, "launcher")
+        let state = desk.status(d)
+        expect_equal(num(state, "config_revision"), 1)
+        expect(!json.enabled(state, "config_pending"))
+        expect_equal(desk.field(space(d, 1), "name"), "Old")
+    }
+    let target = json.encode_string(ctx.mem, exe)
+    let new: str = `{"workspaces":[{"name":"New","layout":"master","master":65}],
+        "rules":[{"title":"Original","workspace":4},{"title":"Second","workspace":2,"pinned":true}],
+        "bindings":{"Super+Shift+F6":"reload-config"},
+        "apps":[{"name":"Two","key":"F8","autostart":true,"argv":[`
+    task.replace_file(ctx, path, join(ctx.mem, [new, target, `,"Second"]}]}`], ""))
+    expect_equal(desk.ctl(d, ["reload-config"]), "ok\n")
+    desk.panel(d, "desktop")
+    let next = ready(d)
+    expect_equal(num(next, "config_revision"), 2)
+    expect_equal(num(next, "shell_pid"), num(before, "shell_pid"))
+    expect_equal(num(next, "windows"), 1)
+    let s = space(d, 1)
+    expect_equal(desk.field(s, "name"), "New")
+    expect_equal(desk.field(s, "layout"), "master")
+    expect_equal(num(s, "master"), 65)
+    expect_equal(num(active(d, "Original"), "id"), num(original, "id"))
+    key(d, "Super+F8")
+    window(d, "Second", fn w => num(w, "space") == 2 && json.enabled(w, "pinned"))
+    expect_equal(num(ready(d), "windows"), 2)
+    task.replace_file(ctx, path, "{}")
+    key(d, "Super+Shift+F6")
+    desk.until(d, "status", fn raw => num(json.decode(ctx.mem, raw), "config_revision") == 3)
+    expect_equal(desk.field(space(d, 1), "layout"), "float")
+    expect_equal(num(active(d, "Original"), "pid"), num(original, "pid"))
+    expect_equal(num(ready(d), "windows"), 2)
+    desk.close(d)
+}
+
+// An in-flight click for an old app cannot start the new app at the
+// same index. Reload-shell can still use the original program path.
+pub fn test_config_epoch(ctx: *task.Context) {
+    let shell = format(ctx.mem, f"{ctx.tmp}/slow shell")
+    task.jihoop(ctx, ["build", "--offline", "testing/profile_reply.jhp", "-o", shell])
+    task.set_env(ctx, "JWC_TEST_REPLY", ctx.tmp)
+    var app = jwc.app("Old", ["/bin/true"])
+    app.space = 2
+    var config = jwc.profile(zeroed([]jwc.Workspace), [app])
+    config.shell = shell
+    let path = desk.write_profile(ctx, config)
+    let d = desk.open(ctx, ["--config", path, "--no-motion"])
+    let old = num(ready(d), "shell_pid")
+    expect(old > 1)
+    key(d, "Super+Space")
+    let pending = to_c(ctx.mem, format(ctx.mem, f"{ctx.tmp}/pending"))
+    let until = time.millis() + 2000
+    while os.os_file_info(pending, false).status != 0 {
+        if time.millis() >= until { desk.stop(d, "no pending launcher action") }
+        time.sleep_ms(1)
+    }
+    app.name = "New"
+    app.space = 4
+    let revised = [app]
+    config.apps = revised[..]
+    task.replace_file(ctx, path, jwc.encode(ctx.mem, config))
+    desk.ctl(d, ["reload-config"])
+    task.write(ctx, format(ctx.mem, f"{ctx.tmp}/release"), "ready")
+    expect_equal(num(ready(d), "space"), 1)
+    desk.ctl(d, ["reload-shell"])
+    let state = ready(d)
+    expect(num(state, "shell_pid") > 1 && num(state, "shell_pid") != old)
+    expect_equal(num(state, "config_revision"), 2)
+    desk.close(d)
+}
+
+// Repeated shortcut reloads need no desktop shell.
+pub fn test_config_bare(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/reload.json")
+    task.write(ctx, path, "{}")
+    let d = desk.open(ctx, ["--config", path, "--no-shell", "--no-motion"])
+    for i in 0..6 {
+        task.replace_file(ctx, path, if i % 2 == 0 { `{"workspaces":[{"layout":"grid"}]}` } else { "{}" })
+        key(d, "Super+F5")
+        desk.until(d, "status", fn raw => num(json.decode(ctx.mem, raw), "config_revision") == i + 2)
+        expect_equal(desk.field(space(d, 1), "layout"), if i % 2 == 0 { "grid" } else { "float" })
+    }
+    desk.close(d)
+}
+
+// A Jihoop profile is a startup program. Reloading a JSON profile
+// must never implicitly rerun such a program.
+pub fn test_config_source(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/program.jhp")
+    task.write(ctx, path, `println("{}")`)
+    let d = desk.open(ctx, ["--config", path, "--no-shell", "--no-motion"])
+    task.replace_file(ctx, path, `println("{\"workspaces\":[{\"layout\":\"grid\"}]}")`)
+    expect_equal(desk.send(d, ["reload-config"]).code, 1)
+    expect_equal(num(desk.status(d), "config_revision"), 1)
+    expect_equal(desk.field(space(d, 1), "layout"), "float")
+    desk.close(d)
+}
+
 // With no shell the whole output belongs to clients and shell actions fail explicitly.
 pub fn test_bare(ctx: *task.Context) {
     let d = desk.open(ctx, ["--no-shell", "--no-motion", "--layout", "grid",
@@ -34,6 +149,8 @@ pub fn test_bare(ctx: *task.Context) {
     let s = ready(d)
     expect_equal(num(s, "shell_pid"), 0)
     expect_equal(num(s, "title_height"), 0)
+    expect_equal(num(s, "config_revision"), 0)
+    expect_equal(desk.send(d, ["reload-config"]).code, 1)
     expect(desk.send(d, ["overview"]).code != 0 && desk.send(d, ["reload-shell"]).code != 0)
     key(d, "Super+Space")
     key(d, "Super+Tab")

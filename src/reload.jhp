@@ -1,0 +1,125 @@
+// Keep file access and JSON processing off the Wayland dispatch thread.
+// The worker sees only a borrowed argv path and its own arena. Only the
+// compositor can publish its result, after a successful join.
+import std.thread
+import std.text { ends_with }
+import std.slice { clone }
+
+struct ProfileRead { path: str, memory: *mem.Arena, config: cfg.Config, error: str }
+struct Profiles {
+    revision: i64, memory: *mem.Arena
+    worker: thread.Thread, pending: ProfileRead, deadline: i64
+}
+
+fn initial_profile(a: *App, ctx: *task.Context) -> str {
+    let o = &a.session.options
+    let config = &a.session.config
+    var loader = *ctx
+    a.profiles.memory = mem.arena()
+    loader.mem = a.profiles.memory
+    let why = cfg.load(&loader, config, o.config)
+    if why.len > 0 { return why }
+    // The launch options outlive a configuration arena. A later shell
+    // replacement must still be able to find the original executable.
+    if !o.bare && o.shell.len == 0 { o.shell = str(clone(u8, ctx.mem, config.shell)) }
+    if o.plugin.len == 0 { o.plugin = str(clone(u8, ctx.mem, config.plugin)) }
+    a.profiles.revision = 1
+    ""
+}
+
+fn close_profiles(p: *Profiles) {
+    if thread.joinable(&p.worker) { thread.join(&p.worker); }
+    if p.pending.memory != null { mem.release(p.pending.memory) }
+    if p.memory != null { mem.release(p.memory) }
+}
+
+fn read_profile(job: *ProfileRead) {
+    job.error = cfg.read(job.memory, &job.config, job.path)
+}
+
+fn reloading(a: *App) -> bool { thread.joinable(&a.profiles.worker) }
+
+// Both the shortcut and the control socket reload the originally selected
+// static file. Neither can select a new path or run a Jihoop program.
+fn reload_config(a: *App) -> str {
+    let path = a.session.options.config
+    if path.len == 0 || ends_with(path, ".jhp") { return "error: reload-config requires --config with a static JSON file" }
+    if !a.started || a.closing { return "error: session is starting or closing" }
+    if host.live(&a.replacement) { return "error: shell is reloading" }
+    if reloading(a) { return "error: configuration is already reloading" }
+    let p = &a.profiles
+    p.pending.path = path
+    p.pending.memory = mem.arena()
+    if thread.spawn(&p.worker, &p.pending, read_profile) <= 0 {
+        mem.release(p.pending.memory)
+        p.pending = zeroed(ProfileRead)
+        return "error: cannot start configuration reader"
+    }
+    p.deadline = time.millis() + 1500
+    ""
+}
+
+fn config_error(a: *App, message: str) {
+    put(2, "jwc: ")
+    put(2, to_c(a.temp, message))
+    put(2, "\n")
+    notify(a, "Configuration reload failed")
+}
+
+fn apply_profile(a: *App, job: *ProfileRead) {
+    let p = &a.profiles
+    let previous = p.memory
+    let c = &a.session.config
+    // Discard queued input, old hit targets and in-flight menu choices
+    // before a launcher index can acquire a different command.
+    panel(a, cli.Desktop)
+    cancel(a)
+    clear_events(a)
+    a.epoch += 1
+    a.areas.count = 0
+    a.seat.field = false
+    a.seat.over_button = 0
+    a.seat.hover = 0
+    interrupt_click(a)
+    let changed = cfg.reconfigure(&a.model, c, &job.config, &a.session.options)
+    *c = job.config
+    p.memory = job.memory
+    job.memory = null
+    p.revision += 1
+    mem.release(previous)
+    if changed { animate(a) } else { invalidate(a) }
+    keyboard(a)
+    configure(a)
+    notify(a, "Configuration reloaded")
+    ctl.finish_reload(&a.control, "ok")
+}
+
+fn service_config(a: *App, now: i64) {
+    let p = &a.profiles
+    if !reloading(a) { return }
+    if p.deadline != 0 && now >= p.deadline {
+        // Discard even a valid late result after telling the caller it failed.
+        p.deadline = 0
+        let error: str = "error: configuration reload timed out"
+        config_error(a, error)
+        ctl.finish_reload(&a.control, error)
+    }
+    if !thread.finished(&p.worker) || thread.join(&p.worker) != 0 { return }
+    let job = &p.pending
+    if p.deadline != 0 {
+        let c = &a.session.config
+        if a.closing { job.error = "session is closing" }
+        if job.error.len == 0 && (job.config.shell != c.shell || job.config.plugin != c.plugin) {
+            job.error = "changing shell or plugin requires a new session"
+        }
+        if job.error.len == 0 { apply_profile(a, job) }
+        else {
+            let error = format(a.temp, f"error: {job.error}")
+            config_error(a, error)
+            ctl.finish_reload(&a.control, error)
+        }
+    }
+    if job.memory != null { mem.release(job.memory) }
+    *job = zeroed(ProfileRead)
+    p.deadline = 0
+}

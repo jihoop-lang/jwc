@@ -1,0 +1,33 @@
+// Delay an old launcher action until after the test has changed the
+// meaning of app index 0. No GPU or display input access is needed.
+import "../src/protocol.jhp" as p
+import "../src/protocol/client.jhp" as client
+import libjihoop.linux as os
+import std.arena as mem
+import std.string { to_c }
+import std.task
+import std.time
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let ctx = task.context(argc, argv)
+    defer mem.release(ctx.mem)
+    let c = mem.alloc_one(client.Client, ctx.mem)
+    if !client.connect(c, ctx.mem, 0) { return 1 }
+    defer client.close(c)
+    let path = task.getenv(ctx, "JWC_TEST_REPLY")
+    if path.len == 0 { return 1 }
+    let release = to_c(ctx.mem, format(ctx.mem, f"{path}/release"))
+    while client.next(c) {
+        if c.state.panel == p.Launcher {
+            task.write(ctx, format(ctx.mem, f"{path}/pending"), "ready")
+            let until = time.millis() + 2000
+            while os.os_file_info(release, false).status != 0 {
+                if time.millis() >= until { return 1 }
+                time.sleep_ms(1)
+            }
+            if !p.request(&c.frame, p.Configured(0)) { return 1 }
+        }
+        if !client.commit(c) { return 1 }
+    }
+    0
+}

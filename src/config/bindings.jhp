@@ -3,7 +3,10 @@
 fn key_slot(key: str) -> i64 {
     let shift = text.starts_with(key, "Shift+")
     let base = if shift && key.len > 6 { str(key[6..]) } else { key }
-    let code = keys.code(base)
+    // Letter case is a display convention. Only an explicit Shift+
+    // changes layers. Normalize aliases before duplicate detection.
+    let code = if base.len == 1 && base[0] >= 'A' && base[0] <= 'Z' { keys.physical(base, true) }
+        else if base == "Enter" { keys.code("Return") } else { keys.code(base) }
     if code <= 1 || code >= 256 || code == 29 || code == 42 || code == 56 || code == 125 { return -1 }
     if shift { 256 + code } else { code }
 }
@@ -13,6 +16,7 @@ fn shifted(key: str) -> Binding { Builtin(keys.code(key), true) }
 
 fn named_binding(name: str) -> Binding {
     if name == "none" { return Disabled }
+    if name == "reload-config" { return builtin("F5") }
     if name == "launcher" { return builtin("Space") }
     if name == "overview" { return builtin("Tab") }
     if name == "shortcuts" { return builtin("/") }
@@ -63,6 +67,7 @@ fn read_bindings(a: *mem.Arena, c: *Config, values: *json.Value) -> str {
         if key.len <= 6 || key.len > 38 || !text.starts_with(key, "Super+") {
             return "expected Super+KEY or Super+Shift+KEY"
         }
+        for b in key { if b < 32 || b == 127 { return "invalid shortcut" } }
         let i = key_slot(str(key[6..]))
         if i < 0 || i >= bindings.len || i >= c.shortcuts.len { return format(a, f"invalid shortcut '{key}'") }
         if c.shortcuts[i] != 0 || bindings[i] != Default { return format(a, f"duplicate shortcut '{key}'") }

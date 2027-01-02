@@ -21,7 +21,7 @@ import std.time { millis }
 pub type Request = Status | List | Spaces | Focus(i64) | Close(i64) | Hide(i64) | Pin(i64, bool) |
     Send(i64, i64) | Space(i64) | StepSpace(i64) | Back | Layout(desk.Mode) |
     Direction(desk.Direction, bool) | Join(i64) | Split(i64) | Width(i64) | Center |
-    Overview | Wallpaper(i64) | ReloadShell | Quit
+    Overview | Wallpaper(i64) | ReloadShell | ReloadConfig | Quit
 
 const LIMIT = 96
 // Room for 32 windows with both metadata fields fully JSON-escaped.
@@ -40,6 +40,7 @@ fn parse(args: []str) -> Option(Request) {
         if name == "center" { return Some(Center) }
         if name == "overview" { return Some(Overview) }
         if name == "reload-shell" { return Some(ReloadShell) }
+        if name == "reload-config" { return Some(ReloadConfig) }
         if name == "quit" { return Some(Quit) }
         return None
     }
@@ -83,6 +84,7 @@ fn parse(args: []str) -> Option(Request) {
 struct Peer {
     fd: i64, until: i64, line: [LIMIT]u8, used: i64
     owner: *mem.Arena, reply: *u8, size: i64, sent: i64
+    reloading: bool
 }
 
 pub struct Control {
@@ -132,7 +134,7 @@ pub fn watches(c: *Control, set: *way.Watches) -> bool {
     add(c, set, c.listener.fd, os.POLLIN)
     for i in 0..c.peers.len {
         let p = &c.peers[i]
-        if p.until != 0 { add(c, set, p.fd, if p.reply == null { os.POLLIN } else { os.POLLOUT }) }
+        if p.until != 0 && !p.reloading { add(c, set, p.fd, if p.reply == null { os.POLLIN } else { os.POLLOUT }) }
     }
     true
 }
@@ -162,7 +164,19 @@ fn reply(p: *Peer, text: str) {
     }
 }
 
+// Only one validation worker runs at a time. A zero-length reply to
+// ReloadConfig parks the requester while other peers keep dispatching.
+pub fn finish_reload(c: *Control, result: str) {
+    for i in 0..c.peers.len {
+        let p = &c.peers[i]
+        if !p.reloading { continue }
+        p.reloading = false
+        reply(p, result)
+    }
+}
+
 fn advance(p: *Peer, a: *mem.Arena, context: *u8, comptime handler: fn(*u8, Request, *mem.Arena) -> str) {
+    if p.reloading { return }
     if p.reply == null {
         let before = p.used
         if before < 0 || before >= LIMIT { retire(p); return }
@@ -175,7 +189,15 @@ fn advance(p: *Peer, a: *mem.Arena, context: *u8, comptime handler: fn(*u8, Requ
             if p.line[i] != '\n' { continue }
             if i + 1 != end { reply(p, "error: expected one command"); break }
             match parse(collect(a, split(str(p.line[..i]), " "))) {
-                Some(request) => { reply(p, handler(context, request, a)) }
+                Some(request) => {
+                    let answer = handler(context, request, a)
+                    if request == ReloadConfig && answer.len == 0 {
+                        p.reloading = true
+                        p.until = millis() + LIFETIME
+                        return
+                    }
+                    reply(p, answer)
+                }
                 None => { reply(p, "error: invalid command") }
             }
             break

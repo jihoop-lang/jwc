@@ -42,6 +42,7 @@ fn record(context: *u8, req: ctl.Request, a: *mem.Arena) -> str {
         ctl.Center => "center"
         ctl.Overview => "overview"
         ctl.ReloadShell => "reload-shell"
+        ctl.ReloadConfig => ""
         ctl.Wallpaper(n) => format(a, f"wallpaper {n}")
         ctl.Quit => "quit"
     }
@@ -111,13 +112,31 @@ pub fn test_commands(ctx: *Context) {
     for invalid in ["", "focus 0", "focus 9223372036854775808", "space +1", "space 5",
         "space next 2", "space back 1", "space previous", "send 1 prev", "space 0",
         "send 1", "send 1 0", "hide -2", "foo", "quit now", "layout unknown",
-        "wallpaper 6", "send 3 4 extra", "pin", "unpin -1", "pin 3 4"] {
+        "wallpaper 6", "send 3 4 extra", "pin", "unpin -1", "pin 3 4", "reload-config file"] {
         check(ctx, &s, str(invalid), "error: invalid command")
     }
     check(ctx, &s, "list\0", "error: invalid command")
     check(ctx, &s, repeat(ctx.mem, "x", 95), "error: invalid command")
     check(ctx, &s, repeat(ctx.mem, "x", 96), "error: command too long")
     expect_equal(s.calls, 22)
+    ctl.close(&s.control)
+}
+
+// Keep a reload client waiting for the actual result, without delaying
+// another caller or dispatching the same operation a second time.
+pub fn test_reload(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    let fd = connect(ctx, &s, "reload-config\n")
+    dispatch(&s)
+    var set = zeroed(way.Watches)
+    expect(ctl.watches(&s.control, &set) && set.count == 1)
+    check(ctx, &s, "status", "{}")
+    expect_equal(s.calls, 2)
+    ctl.finish_reload(&s.control, "error: missing profile")
+    dispatch(&s)
+    response(ctx, fd, "error: missing profile")
+    expect_equal(s.calls, 2)
     ctl.close(&s.control)
 }
 

@@ -207,9 +207,9 @@ pub fn test_bindings(ctx: *Context) {
     let raw: str = `{
         "apps":[{"name":"App","argv":["test"],"key":"Shift+F8"}],
         "bindings":{
-            "Super+F8":"send-next","Super+Shift+Return":"workspace-3",
+            "Super+F8":"send-next","Super+Shift+Enter":"workspace-3",
             "Super+1":"workspace-back","Super+2":"send-4",
-            "Super+Space":"overview","Super+Tab":"launcher","Super+q":"none",
+            "Super+Space":"overview","Super+Tab":"launcher","Super+Q":"none",
             "Super+F1":"layout-master","Super+F2":"layout-scroll",
             "Super+F3":"toggle-motion","Super+F4":"next-window"
         }
@@ -234,7 +234,8 @@ pub fn test_invalid_bindings(ctx: *Context) {
     var c = zeroed(cfg.Config)
     expect_equal(cfg.parse(ctx.mem, &c, `{"bindings":{"Super+q":"none"}}`), "")
     for invalid in [`[]`, `null`, `{"F1":"overview"}`, `{"Super+Escape":"overview"}`,
-        `{"Super+Shift+Alt":"overview"}`, `{"Super+Shift+A":"overview"}`, `{"Super+Shift+":"overview"}`,
+        `{"Super+Shift+Alt":"overview"}`, `{"Super+Shift+!":"overview"}`, `{"Super+Shift+":"overview"}`,
+        `{"Super+a":"terminal","Super+A":"overview"}`, `{"Super+Return":"close","Super+Enter":"none"}`,
         `{"Super+b":"bad"}`, `{"Super+a":"workspace-0"}`, `{"Super+F5":"send-02"}`,
         `{"Super+F5":"layout-unknown"}`, `{"Super+/":"launcher","Super+/":"close"}`,
         `{"Super+Shift+n":"terminal"}`, `{"Super+x":null}`, `{"Super+n":true}`] {
@@ -243,4 +244,37 @@ pub fn test_invalid_bindings(ctx: *Context) {
         expect(cfg.parse(ctx.mem, &c, raw).len != 0)
         expect(cfg.binding(&c, keys.code("q"), false) == cfg.Disabled)
     }
+}
+
+// Only edited settings replace live workspace choices. Removing one
+// restores its startup default. A CLI override still has priority.
+pub fn test_reconfigure(ctx: *Context) {
+    var old = zeroed(cfg.Config)
+    var edited = zeroed(cfg.Config)
+    var removed = zeroed(cfg.Config)
+    let values: str = `{"workspaces":[{"layout":"master","master":62,"wallpaper":2,"column_width":75}]}`
+    expect_equal(cfg.parse(ctx.mem, &old, values), "")
+    expect_equal(cfg.parse(ctx.mem, &edited, `{"workspaces":[{"layout":"scroll","master":62,
+        "wallpaper":2,"column_width":50}],"bindings":{"Super+F1":"reload-config"}}`), "")
+    expect_equal(cfg.parse(ctx.mem, &removed, "{}"), "")
+    var m = zeroed(desk.Model)
+    var o = zeroed(cli.Options)
+    desk.size(&m, 1280, 800)
+    cfg.configure(&m, &old, &o)
+    let s = &m.spaces[0]
+    s.ratio = 660
+    s.wallpaper = 3
+    expect(desk.add(&m, 1, 0, 480, 240))
+    expect(cfg.reconfigure(&m, &old, &edited, &o))
+    expect(s.mode == desk.Scroll && s.column == 50)
+    expect_equal(desk.find(&m, 1).column, 75)
+    expect_equal(s.ratio, 660)
+    expect_equal(s.wallpaper, 3)
+    expect(cfg.reconfigure(&m, &edited, &removed, &o))
+    expect(s.mode == desk.Float && s.ratio == 580 && s.column == 50 && s.wallpaper == 0)
+    s.mode = desk.Grid
+    s.wallpaper = 4
+    expect(cli.parse(&o, ["--layout", "grid", "--wallpaper", "photo.png"]))
+    cfg.reconfigure(&m, &removed, &old, &o)
+    expect(s.mode == desk.Grid && s.wallpaper == 4 && s.ratio == 620)
 }

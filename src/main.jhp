@@ -50,6 +50,7 @@ struct App {
     server: way.Server, cache: gpu.Cache(g.Window, g.Image), session: app.Session
     monitor: *direct.Monitor, signals: direct.Signals, control: ctl.Control, listener: endpoint.Listener
     model: desk.Model, previous_space: i64, targets: [way.MAX_WINDOWS]Target, pending: i64
+    profiles: Profiles
     seat: Seat, drag: Gesture, panel: cli.Panel, menu: Menu
     menu_hidden: bool
     areas: act.Areas, epoch: i64, paste_epoch: i64, events: act.Events, queue: *mem.Arena, queued: i64
@@ -65,6 +66,7 @@ include "input.jhp"
 include "render.jhp"
 include "bridge.jhp"
 include "policy.jhp"
+include "reload.jhp"
 
 fn fail(message: *u8) -> i64 {
     put(2, "jwc: ")
@@ -75,6 +77,7 @@ fn fail(message: *u8) -> i64 {
 
 fn timeout(a: *App, now: i64) -> i64 {
     var delay = 60000
+    if reloading(a) { delay = if a.profiles.deadline == 0 { 150 } else { 8 } }
     if a.session.count > 0 { delay = min(delay, 150) }
     if a.until != 0 { delay = min(delay, max(0, a.until - now)) }
     if a.started && (a.repaint || a.full || a.moving || (a.monitor != null && a.monitor.dirty)) {
@@ -86,6 +89,7 @@ fn timeout(a: *App, now: i64) -> i64 {
 }
 
 fn tick(a: *App, now: i64) {
+    service_config(a, now)
     if a.until != 0 && now >= a.until { a.until = 0; refresh_shell(a) }
     if a.shell.wake != 0 && now >= a.shell.wake {
         a.shell.wake = 0
@@ -285,16 +289,14 @@ fn run(ctx: *task.Context) -> i64 {
     }
     if args.len > 0 && args[0] == "ctl" { return ctl.client(ctx, args[1..]) }
     let a = mem.alloc_one(App, ctx.mem)
+    defer close_profiles(&a.profiles)
     let o = &a.session.options
     if !cli.parse(o, args) { cli.usage(2); return 2 }
     if o.backend == cli.Probe { return direct.outputs(&o.kms, ctx.mem) }
     if o.language.len != 0 { task.set_env(ctx, "JWC_LANG", o.language) }
     if o.config.len != 0 {
-        let config = &a.session.config
-        let error = cfg.load(ctx, config, o.config)
+        let error = initial_profile(a, ctx)
         if error.len > 0 { return fail(to_c(ctx.mem, error)) }
-        if !o.bare && o.shell.len == 0 { o.shell = config.shell }
-        if o.plugin.len == 0 { o.plugin = config.plugin }
     }
     // A standalone installation needs no desktop files. Explicitly
     // requested components must still exist.

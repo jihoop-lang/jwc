@@ -2,6 +2,7 @@
 // its applications. Static files and Jihoop profiles share one validator.
 import std.arena as mem
 import std.file
+import libjihoop.linux as os
 import std.io { write_all }
 import std.task as task
 import std.process as proc
@@ -32,6 +33,7 @@ pub struct Rule {
 
 pub struct Config {
     spaces: [desk.SPACES]Workspace, apps: [MAX_APPS]Entry, count: i64
+    layout_set: [desk.SPACES]bool
     shell: str, plugin: str, shortcuts: [512]i64, bindings: [var]Binding
     rules: [64]Rule, rule_count: i64
 }
@@ -45,6 +47,8 @@ fn fields(a: *mem.Arena, v: *json.Value, allowed: []str) -> str {
         let key = child.key
         if key == null { return "expected an object key" }
         let name = str(key)
+        if name.len > 96 { return "configuration key is too long" }
+        for b in name { if b < 32 || b == 127 { return "invalid configuration key" } }
         var known = false
         for key in allowed { if key == name { known = true; break } }
         if !known { return format(a, f"unknown key '{name}'") }
@@ -162,6 +166,7 @@ pub fn parse(a: *mem.Arena, config: *Config, raw: str) -> str {
         if i < 0 || i >= next.spaces.len { return "at most four workspaces are supported" }
         let why = workspace(a, &next.spaces[i], v)
         if why.len != 0 { return format(a, f"workspace {i+1}: {why}") }
+        next.layout_set[i] = json.field(v, "layout") != null
     }
     let apps = json.field(root, "apps")
     if apps != null && apps.kind != json.ARRAY { return "apps must be an array" }
@@ -203,8 +208,26 @@ pub fn binding(c: *Config, code: i64, shift: bool) -> Binding {
 }
 
 pub fn read(a: *mem.Arena, config: *Config, path: str) -> str {
-    let bytes = file.read(a, to_c(a, path), 131072)
-    if bytes == null { return "cannot read configuration (expected a regular file up to 128 KiB)" }
+    let error: str = "cannot read configuration (expected a regular file up to 128 KiB)"
+    let name = to_c(a, path)
+    if name == null { return error }
+    let before = os.os_file_info(name, true)
+    if before.status != 0 || before.kind != os.OS_REGULAR { return error }
+    // The file can be replaced between stat and open. Even a FIFO in
+    // its place must not block startup or hold a reload worker forever.
+    let fd = os.os_open_flags(name, 0x80900, 0) // CLOEXEC | NONBLOCK | NOCTTY
+    if fd < 0 { return error }
+    let info = os.os_fd_info(fd)
+    if info.status != 0 || info.kind != os.OS_REGULAR || info.size < 0 || info.size > 131072 {
+        os.os_close(fd)
+        return error
+    }
+    let bytes = file.read_stream(a, fd, 131072)
+    os.os_close(fd)
+    if bytes == null { return error }
+    let after = os.os_file_info(name, true)
+    if bytes.len != info.size || after.status != 0 || after.device != info.device || after.inode != info.inode ||
+        after.size != info.size || after.mtime_ns != info.mtime_ns { return "configuration changed while reading" }
     parse(a, config, str(view(bytes)))
 }
 
@@ -234,6 +257,33 @@ pub fn configure(m: *desk.Model, config: *Config, o: *cli.Options) {
         if pref.master > 0 { space.ratio = pref.master * 10 }
         if pref.column_width > 0 { space.column = pref.column_width }
     }
+}
+
+// Apply just the edited settings. Changing an app shortcut must not
+// reset a live split or wallpaper. Removing a preference restores the
+// corresponding startup default. Existing columns keep their own width.
+pub fn reconfigure(m: *desk.Model, old: *Config, next: *Config, o: *cli.Options) -> bool {
+    var fresh = zeroed(desk.Model)
+    desk.size(&fresh, m.width, m.height)
+    configure(&fresh, next, o)
+    var changed = false
+    for i in 0..desk.SPACES {
+        let before = &old.spaces[i]
+        let after = &next.spaces[i]
+        let s = &m.spaces[i]
+        let desired = &fresh.spaces[i]
+        if !o.layout_set && (before.mode != after.mode || old.layout_set[i] != next.layout_set[i]) {
+            s.mode = desired.mode
+            desk.reveal(m, i)
+            changed = true
+        }
+        if before.wallpaper != after.wallpaper && (o.wallpaper.len == 0 || o.space != i) {
+            s.wallpaper = desired.wallpaper
+        }
+        if before.master != after.master { s.ratio = desired.ratio; changed = true }
+        if before.column_width != after.column_width { s.column = desired.column }
+    }
+    changed
 }
 
 pub fn rule_for(c: *Config, app_id: str, title: str) -> *Rule {

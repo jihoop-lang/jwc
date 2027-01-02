@@ -365,6 +365,11 @@ fn shortcut(a: *App, code: i64) {
 }
 
 fn builtin(a: *App, code: i64, shift: bool) {
+    if !shift && code == keys.code("F5") {
+        let error = reload_config(a)
+        if error.len > 0 { config_error(a, error) }
+        return
+    }
     // A minimized task can be the only member of its workspace. In
     // that case there is no focused window to send with Shift+number.
     if a.panel == cli.WindowMenu && shift && code >= 2 && code < 2 + desk.SPACES {

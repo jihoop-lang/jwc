@@ -283,6 +283,7 @@ fn status(a: *App, arena: *mem.Arena) -> str {
     append(b, format(arena, f"\"backend\":\"{mode}\",\"device\":{device},\"size\":[{a.win.width},{a.win.height}],"))
     append(b, format(arena, f"\"space\":{a.model.current+1},\"active\":{desk.active(&a.model)},\"windows\":{a.model.count},"))
     append(b, format(arena, f"\"previous_space\":{a.previous_space+1},"))
+    append(b, format(arena, f"\"config_revision\":{a.profiles.revision},\"config_pending\":{boolean(reloading(a))},"))
     append(b, format(arena, f"\"panel\":\"{overlay}\",\"motion\":{boolean(a.motion)},\"moving\":{boolean(a.moving)},"))
     append(b, format(arena, f"\"pointer\":[{a.seat.x},{a.seat.y}],\"inside\":{boolean(a.seat.inside)},\"pending\":{a.pending},"))
     append(b, format(arena, f"\"frames\":{a.frames},\"damage_pixels\":{render.damage_pixels},\"frame_ns\":{render.frame_ns}"))
@@ -378,7 +379,9 @@ fn command(context: *u8, req: ctl.Request, arena: *mem.Arena) -> str {
             if !host.live(&a.shell) { return "error: no shell" }
             perform(a, act.Show(cli.Overview))
         }
+        ctl.ReloadConfig => { return reload_config(a) }
         ctl.ReloadShell => {
+            if reloading(a) { return "error: configuration is reloading" }
             if a.session.options.bare { return "error: shell disabled" }
             if host.live(&a.replacement) { return "error: shell is already reloading" }
             if !restart_shell(a) { return "error: cannot launch shell" }
