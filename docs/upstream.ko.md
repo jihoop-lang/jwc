@@ -2,7 +2,7 @@
 
 [English](upstream.md) · [사용 안내](guide.ko.md)
 
-JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](https://github.com/jihoop-lang/jway)를 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요. GTK 테스트에는 `interop/disconnect`를 포함해 화면을 그리는 도중 클라이언트가 종료돼도 디스플레이가 계속 작동하는지 확인하세요.
+JWC는 Jihoop과 [jway](https://github.com/jihoop-lang/jway)의 `main` 브랜치를 사용합니다. 의존성 버전을 바꿀 때 아래 내용을 다시 확인하세요. GTK 테스트에는 `interop/disconnect`를 포함해 화면을 그리는 도중 클라이언트가 종료돼도 디스플레이가 계속 작동하는지 확인하세요.
 
 ## 소켓 정리
 
@@ -36,4 +36,4 @@ JWC는 Jihoop 0.26.0과 [잠금 파일](../jihoop.lock)에 고정된 [jway](http
 
 ## 데스크톱 셸 설치
 
-Jihoop 0.26.0은 [project.jhp](../project.jhp)의 `companion` 선언을 지원합니다. `jihoop stage`와 `jihoop install`은 선택한 대상에 맞게 `jwc`와 `jwc-shell`을 같은 디렉터리에 빌드합니다. 개발용 빌드도 같은 선언을 읽습니다. [단독 빌드 매니페스트](../core/project.jhp)에는 셸 리소스를 추가하지 마세요.
+Jihoop main은 [project.jhp](../project.jhp)의 `companion` 선언을 지원합니다. `jihoop stage`와 `jihoop install`은 선택한 대상에 맞게 `jwc`와 `jwc-shell`을 같은 디렉터리에 빌드합니다. 개발용 빌드도 같은 선언을 읽습니다. [단독 빌드 매니페스트](../core/project.jhp)에는 셸 리소스를 추가하지 마세요.

@@ -6,7 +6,7 @@ Run `./out/jwc --help` after building. The commands below assume a source checko
 
 ## Install or move the desktop
 
-After `jihoop fetch --locked`, use Jihoop 0.26.0 or later to prepare the complete desktop.
+After `jihoop fetch`, use Jihoop main to prepare the complete desktop.
 
 - `jihoop install . --offline` installs the checkout and exposes the `jwc` command. The compositor finds `jwc-shell` beside its real executable, even when launched through a symlink.
 - `jihoop stage --offline --dest out/desktop` builds a portable directory. Choose a fresh destination. Start it with `./out/desktop/bin/jwc`. The shortcut `jihoop build desktop --offline` uses the same destination.
@@ -176,7 +176,7 @@ jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu 
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
-`ci display` builds a private parent from the locked jway revision. Set `JWAY` to use an existing executable. `interop/registry` uses wayland-info, `interop/gtk` uses Zenity and `interop/edit` uses Jem (override with `JEM`).
+`ci display` builds a private parent from the cached jway checkout. Set `JWAY` to use an existing executable. `interop/registry` uses wayland-info, `interop/gtk` uses Zenity and `interop/edit` uses Jem (override with `JEM`).
 
 With GTK 3 (`libgtk-3.so.0`) installed, run `jihoop ci display --offline -O3 -- interop/dialog interop/reparent interop/disconnect`. The first two cases set a parent before and after opening a dialog. The last exits GTK during a resize and checks that the other app keeps receiving input and drawing new frames.
 

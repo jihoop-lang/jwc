@@ -12,17 +12,17 @@ JWC needs glibc, a Vulkan loader and driver, libxkbcommon and XKB keyboard data.
 
 **Linux downloads** · Choose the `x86_64-linux` or `aarch64-linux` archive from [Releases](https://github.com/jihoop-lang/jwc/releases). Extract it into a new directory and run `./bin/jwc --lang en` there. Keep the shell, fonts and wallpapers together. Running the included desktop needs no compiler. To load a `.jhp` profile, plugin or shell, put Jihoop on PATH.
 
-**Install with Jihoop** · With Git and [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) or later, install the desktop from the `main` branch and start it.
+**Install with Jihoop** · With Git and [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main), install the desktop from the `main` branch and start it.
 
 ```sh
 jihoop install jwc
 jihoop tool run jwc
 ```
 
-**Build a local checkout** · Use the same Jihoop version. The [lockfile](jihoop.lock) pins the GUI revision for Jihoop Gori, widgets and icons. Run these commands from the repository root.
+**Build a local checkout** · Use the same Jihoop version. The [manifest](project.jhp) selects GUI `main` for Jihoop Gori, widgets and icons. Run these commands from the repository root.
 
 ```sh
-jihoop fetch --locked
+jihoop fetch
 jihoop build --offline -O3
 ./out/jwc --lang en
 ```

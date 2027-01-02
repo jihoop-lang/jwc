@@ -6,7 +6,7 @@
 
 ## 데스크톱 설치와 이동
 
-Jihoop 0.26.0 이상에서 `jihoop fetch --locked`로 의존성을 받은 뒤 다음 방법으로 데스크톱을 준비할 수 있습니다.
+Jihoop main에서 `jihoop fetch`로 의존성을 받은 뒤 다음 방법으로 데스크톱을 준비할 수 있습니다.
 
 - `jihoop install . --offline`은 현재 저장소에서 데스크톱을 설치하고 `jwc` 명령을 등록합니다. 심볼릭 링크로 실행해도 컴포지터는 실제 실행 파일 옆에서 `jwc-shell`을 찾습니다.
 - `jihoop stage --offline --dest out/desktop`은 통째로 옮길 수 있는 디렉터리를 만듭니다. 새 경로를 지정하세요. `./out/desktop/bin/jwc`로 실행할 수 있습니다. `jihoop build desktop --offline`도 같은 경로에 빌드합니다.
@@ -176,7 +176,7 @@ jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu 
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
 
-`ci display`는 고정된 jway로 테스트 전용 부모를 빌드합니다. `JWAY`로 기존 실행 파일을 지정할 수도 있습니다. `interop/registry`는 wayland-info, `interop/gtk`는 Zenity, `interop/edit`은 Jem(`JEM`으로 실행 파일 지정 가능)이 필요합니다.
+`ci display`는 캐시된 jway로 테스트 전용 부모를 빌드합니다. `JWAY`로 기존 실행 파일을 지정할 수도 있습니다. `interop/registry`는 wayland-info, `interop/gtk`는 Zenity, `interop/edit`은 Jem(`JEM`으로 실행 파일 지정 가능)이 필요합니다.
 
 GTK 3(`libgtk-3.so.0`)이 설치돼 있다면 `jihoop ci display --offline -O3 -- interop/dialog interop/reparent interop/disconnect`를 실행하세요. 앞의 두 테스트는 대화상자를 열기 전후에 부모 창을 지정합니다. 마지막 테스트는 창 크기를 바꾸는 도중 GTK 앱이 종료돼도 다른 앱이 계속 입력을 받고 새 프레임을 그리는지 확인합니다.
 

@@ -2,7 +2,7 @@
 
 [Guide](guide.md) · [Korean](upstream.ko.md)
 
-JWC uses Jihoop 0.26.0 and the [jway](https://github.com/jihoop-lang/jway) revision in [the lockfile](../jihoop.lock). Revisit these notes when updating the pins. Keep `interop/disconnect` in the GTK checks to verify that a client exiting during presentation leaves the display usable.
+JWC follows `main` for Jihoop and [jway](https://github.com/jihoop-lang/jway). Revisit these notes after refreshing dependencies. Keep `interop/disconnect` in the GTK checks to verify that a client exiting during presentation leaves the display usable.
 
 ## Listener cleanup
 
@@ -36,4 +36,4 @@ A listener that stops accepting connections with its queue full can delay `jwc c
 
 ## Installing the desktop shell
 
-Jihoop 0.26.0 supports `companion` in [project.jhp](../project.jhp). Both `jihoop stage` and `jihoop install` build `jwc-shell` alongside `jwc` for the selected target. The development build reads the same declaration. Keep the [standalone manifest](../core/project.jhp) free of shell resources.
+Jihoop main supports `companion` in [project.jhp](../project.jhp). Both `jihoop stage` and `jihoop install` build `jwc-shell` alongside `jwc` for the selected target. The development build reads the same declaration. Keep the [standalone manifest](../core/project.jhp) free of shell resources.

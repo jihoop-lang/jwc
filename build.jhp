@@ -36,7 +36,7 @@ pub fn desktop(ctx: *Context) {
     stage(ctx, dest)
 }
 
-// Build jwc and a private parent display from the locked jway revision.
+// Build jwc and a private parent display from the cached jway checkout.
 pub fn display(ctx: *Context) {
     build(ctx)
     let source = trim(capture(ctx, [ctx.compiler, "path", "jway"]))

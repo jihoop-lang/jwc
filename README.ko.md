@@ -12,17 +12,17 @@ glibc, Vulkan 로더와 드라이버, libxkbcommon과 XKB 키보드 데이터가
 
 **Linux용 다운로드** · [릴리스](https://github.com/jihoop-lang/jwc/releases)에서 `x86_64-linux` 또는 `aarch64-linux` 파일을 받아 새 디렉터리에 압축을 풀고 그 안에서 `./bin/jwc --lang ko`를 실행하세요. 셸, 글꼴, 배경화면은 함께 옮겨야 합니다. 기본 데스크톱은 컴파일러 없이 실행할 수 있습니다. `.jhp` 설정, 플러그인 또는 셸을 쓰려면 PATH에 Jihoop을 추가하세요.
 
-**Jihoop으로 설치** · Git과 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상이 있다면 아래 명령으로 `main` 브랜치의 데스크톱을 설치하고 실행할 수 있습니다.
+**Jihoop으로 설치** · Git과 [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main)이 있다면 아래 명령으로 `main` 브랜치의 데스크톱을 설치하고 실행할 수 있습니다.
 
 ```sh
 jihoop install jwc
 jihoop tool run jwc
 ```
 
-**로컬 저장소에서 빌드** · 같은 버전의 Jihoop을 사용하세요. Jihoop Gori 글꼴, 위젯, 아이콘은 [잠금 파일](jihoop.lock)에 고정한 GUI에서 가져옵니다. 저장소 루트에서 아래 명령을 실행하세요.
+**로컬 저장소에서 빌드** · 같은 버전의 Jihoop을 사용하세요. Jihoop Gori 글꼴, 위젯, 아이콘은 [프로젝트](project.jhp)에서 지정한 GUI의 `main` 브랜치에서 가져옵니다. 저장소 루트에서 아래 명령을 실행하세요.
 
 ```sh
-jihoop fetch --locked
+jihoop fetch
 jihoop build --offline -O3
 ./out/jwc --lang ko
 ```
