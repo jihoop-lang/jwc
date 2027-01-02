@@ -189,7 +189,7 @@ jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 
 `ci display`는 캐시된 jway로 테스트 전용 부모를 빌드합니다. `JWAY`로 기존 실행 파일을 지정할 수도 있습니다. `interop/registry`는 wayland-info, `interop/gtk`는 Zenity, `interop/edit`은 Jem(`JEM`으로 실행 파일 지정 가능)이 필요합니다.
 
-GTK 3(`libgtk-3.so.0`)이 설치돼 있다면 `jihoop ci display --offline -O3 -- interop/dialog interop/reparent interop/disconnect`를 실행하세요. 앞의 두 테스트는 대화상자를 열기 전후에 부모 창을 지정합니다. 마지막 테스트는 창 크기를 바꾸는 도중 GTK 앱이 종료돼도 다른 앱이 계속 입력을 받고 새 프레임을 그리는지 확인합니다.
+GTK 3(`libgtk-3.so.0`)이 설치돼 있다면 `jihoop ci display --offline -O3 -- interop/dialog interop/reparent interop/scroll_dialog interop/disconnect`를 실행하세요. 앞의 두 테스트는 대화상자를 열기 전후에 부모 창을 지정합니다. 세 번째 테스트는 대화상자를 열면 화면 밖의 문서도 함께 나타나는지 확인합니다. 마지막 테스트는 창 크기를 바꾸는 도중 GTK 앱이 종료돼도 다른 앱이 계속 입력을 받고 새 프레임을 그리는지 확인합니다.
 
 `virtual/monitor`는 `vkms`가 유일한 DRM 장치인 일회용 게스트에서만 실행합니다. debugfs를 마운트하고 `JWC_VKMS=/dev/dri/card0`을 명시해야 합니다.
 

@@ -154,6 +154,50 @@ pub fn test_dialog(ctx: *task.Context) { dialog(ctx, false) }
 // GTK can turn a visible tile into a transient for a document already on another workspace.
 pub fn test_reparent(ctx: *task.Context) { dialog(ctx, true) }
 
+// A dialog opened by an offscreen GTK document must appear over its
+// own row. Refocusing it also brings back the parent column.
+pub fn test_scroll_dialog(ctx: *task.Context) {
+    let g = gtk_client(ctx)
+    let exe = desk.fixture(ctx)
+    var doc = jwc.app("Document", [g.exe, g.attach, g.show, g.done])
+    doc.autostart = true
+    var beta = jwc.app("Beta", [exe, "Beta"])
+    var gamma = jwc.app("Gamma", [exe, "Gamma"])
+    var delta = jwc.app("Delta", [exe, "Delta"])
+    beta.key = "F8"
+    gamma.key = "F9"
+    delta.key = "F10"
+    let config = desk.write_profile(ctx, jwc.profile(zeroed([]jwc.Workspace), [doc, beta, gamma, delta]))
+    let d = desk.open(ctx, ["--no-motion", "--layout", "scroll", "--config", config])
+    let id = desk.num(desk.active(d, "Document"), "id")
+    desk.key(d, "Super+F8")
+    desk.active(d, "Beta")
+    desk.key(d, "Super+i")
+    desk.window(d, "Document", fn n => desk.num(n, "rows") == 2)
+    desk.key(d, "Super+F9")
+    desk.active(d, "Gamma")
+    desk.key(d, "Super+F10")
+    let last = desk.num(desk.active(d, "Delta"), "id")
+    desk.window(d, "Document", fn n => desk.coord(n, "frame", 0) < 0)
+    task.write(ctx, g.attach, "1")
+    task.write(ctx, g.show, "1")
+    let dialog = desk.active(d, "Save changes")
+    let child = desk.num(dialog, "id")
+    expect_equal(desk.num(dialog, "transient_for"), id)
+    let owner = desk.window(d, "Document", fn n => desk.coord(n, "frame", 0) >= 0)
+    for axis in 0..2 {
+        let room = desk.coord(owner, "frame", axis + 2) - desk.coord(dialog, "frame", axis + 2)
+        expect_equal(desk.coord(dialog, "frame", axis), desk.coord(owner, "frame", axis) + room / 2)
+    }
+    desk.ctl(d, ["focus", format(ctx.mem, f"{last}")])
+    desk.window(d, "Document", fn n => desk.coord(n, "frame", 0) < 0)
+    desk.ctl(d, ["focus", format(ctx.mem, f"{child}")])
+    desk.window(d, "Document", fn n => desk.coord(n, "frame", 0) >= 0)
+    task.write(ctx, g.done, "1")
+    desk.window(d, "Beta", fn n => desk.num(n, "rows") == 1)
+    desk.close(d)
+}
+
 // A GTK client can exit during presentation without taking the other tile's input or frames with it.
 pub fn test_disconnect(ctx: *task.Context) {
     let g = gtk_client(ctx)

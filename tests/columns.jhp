@@ -394,3 +394,32 @@ pub fn test_insert_row() {
     expect(!desk.stack_at(&m, 2, 1, false))
     at(&m, 1, 1, 1, 4)
 }
+
+// An active dialog exposes its parent stack, even through an intermediate
+// dialog. Unrelated floating utilities leave the viewport alone.
+pub fn test_dialog_anchor() {
+    var m = zeroed(desk.Model)
+    setup(&m, 4)
+    expect(desk.stack_at(&m, 2, 1, false))
+    expect(area(&m, 1).x < 0)
+    expect(desk.add_window(&m, 5, 0, 240, 120, true))
+    expect(area(&m, 1).x < 0)
+    expect(desk.reparent(&m, 5, 1))
+    let owner = area(&m, 1)
+    let dialog = area(&m, 5)
+    expect_equal(owner.x, desk.work(&m).x)
+    expect_equal(dialog.x, owner.x + (owner.width - dialog.width) / 2)
+    expect_equal(dialog.y, owner.y + (owner.height - dialog.height) / 2)
+    desk.focus(&m, 4)
+    expect(area(&m, 1).x < 0)
+    expect(desk.add_window(&m, 6, 0, 200, 96, true))
+    expect(desk.reparent(&m, 6, 5))
+    expect_equal(area(&m, 1), owner)
+    expect_equal(desk.active(&m), 6)
+    desk.hide(&m, 1)
+    desk.focus(&m, 4)
+    let offset = desk.current(&m).offset
+    desk.focus(&m, 6)
+    expect_equal(desk.current(&m).offset, offset)
+    expect(desk.find(&m, 1).hidden)
+}

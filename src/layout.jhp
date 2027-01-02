@@ -256,14 +256,17 @@ pub fn reparent(m: *Model, id: i64, parent_id: i64) -> bool {
     }
     n.parent_id = parent_id
     n.dialog = parent != null
-    if parent != null {
-        transfer(m, n, parent.space, false)
-        let box = area(m, parent)
-        n.loose.x = box.x + (box.width - n.loose.width) / 2
-        n.loose.y = box.y + (box.height - n.loose.height) / 2
-        n.loose = fit(work(m), n.loose)
-    }
+    if parent != null { transfer(m, n, parent.space, false) }
+    // A dialog may belong to an offscreen row. Resolve the viewport
+    // before centering in its parent's actual frame.
     reveal(m, n.space)
+    if parent != null {
+        let box = area(m, parent)
+        var frame = n.loose
+        frame.x = box.x + (box.width - frame.width) / 2
+        frame.y = box.y + (box.height - frame.height) / 2
+        place(n, fit(work(m), frame))
+    }
     true
 }
 
@@ -477,7 +480,12 @@ pub fn reveal(m: *Model, space: i64) {
     if space < 0 || space >= SPACES { return }
     let d = &m.spaces[space]
     if d.mode != Scroll { return }
-    let n = find(m, d.active)
+    var n = find(m, d.active)
+    // Follow visible transient ancestors on this workspace without
+    // restoring a hidden parent or following a separately moved dialog.
+    while n != null && n.dialog && !n.hidden && n.space == space {
+        n = find(m, n.parent_id)
+    }
     let box = work(m)
     var s = zeroed(Strip)
     let list = strip(m, space, n, &s)
