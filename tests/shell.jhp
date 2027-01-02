@@ -330,6 +330,7 @@ pub fn test_no_clipboard(ctx: *task.Context) {
     var h = zeroed(host.Host)
     var w = zeroed(g.Window)
     task.set_env(ctx, "JIHOOP_GUI_ASSETS", format(ctx.mem, f"{ctx.root}/out/assets"))
+    task.set_env(ctx, "JWC_NO_DESKTOP_APPS", "1")
     expect(host.open(&h, ctx, &s, false))
     defer host.close(&h, &w)
     var msg = zeroed(p.State)

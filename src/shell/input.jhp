@@ -69,7 +69,11 @@ fn panel(a: *App, next: cli.Panel) {
 
 fn results(a: *App, r: *act.Result) {
     r.ko = a.paint.ko
-    act.results(a.paint.temp, r, a.state, ui.value(a.search))
+    if a.scan_apps {
+        a.catalog = apps.catalog(a.ctx, r.ko)
+        a.scan_apps = false
+    }
+    act.with_apps(a.paint.temp, r, a.state, ui.value(a.search), a.catalog)
     a.selection = act.selected(a.selection, r.count, 0)
 }
 

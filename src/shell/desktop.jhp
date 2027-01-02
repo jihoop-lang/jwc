@@ -30,6 +30,7 @@ import "../date.jhp" as date
 import "../layout.jhp" as desk
 import "../layout.jhp" { max, min, limit }
 import "actions.jhp" as act
+import "apps.jhp" as apps
 import "icons.jhp" as marks
 import "gallery.jhp" as art
 import "look.jhp" as look
@@ -82,6 +83,7 @@ pub struct App {
     private picker: Picker, private can_pick: bool
     private search: *ui.Field, private selection: i64, private first_row: i64, private current_month: i64
     private preview_id: i64
+    private scan_apps: bool, private catalog: []apps.Application
     private date: date.Date, private panel: cli.Panel, private epoch: i64
     private x: i64, private y: i64, private focused: bool
     private can_open_menu: bool
@@ -202,6 +204,7 @@ fn setup(a: *App, ctx: *task.Context) -> bool {
         a.board = a.design.board
     }
     a.search = ui.field(ctx.mem, 512)
+    a.scan_apps = task.getenv(ctx, "JWC_LAUNCH_ARGV") == "1" && task.getenv(ctx, "JWC_NO_DESKTOP_APPS") != "1"
     a.can_pick = task.getenv(ctx, "JWC_CUSTOM_WALLPAPER") == "1"
     a.picker.field = ui.field(ctx.mem, 4095)
     a.picker.home = task.getenv(ctx, "HOME")

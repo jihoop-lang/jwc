@@ -48,14 +48,15 @@ fn copy(a: *mem.Arena, value: str) -> str { str(clone(u8, a, value)) }
 fn keep(s: *Scan, item: Application) {
     // Expanded field codes can be much longer than the source line.
     let a = s.store
-    var size = item.id.len + item.name.len + item.program.len + item.key.len + item.aliases.len + item.cwd.len
+    var size = item.id.len + item.name.len + item.program.len + item.key.len + item.alternate.len + item.aliases.len + item.cwd.len
     for arg in item.argv { size += arg.len }
     if size > BYTE_LIMIT - s.saved { return }
     s.saved += size
     let words = mem.alloc_slice(str, a, item.argv.len)
     for i, arg in item.argv { words[i] = copy(a, arg) }
     vec.push(s.apps, Application { id: copy(a, item.id), name: copy(a, item.name), program: copy(a, item.program),
-        key: copy(a, item.key), aliases: copy(a, item.aliases), icon: item.icon, argv: words, cwd: copy(a, item.cwd) })
+        key: copy(a, item.key), alternate: copy(a, item.alternate), aliases: copy(a, item.aliases),
+        icon: item.icon, argv: words, cwd: copy(a, item.cwd) })
 }
 
 fn read(s: *Scan, filename: *u8, id: str) {

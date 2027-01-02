@@ -13,7 +13,7 @@ import std.vec
 import "../protocol.jhp" as proto
 
 pub struct Application {
-    id: str, name: str, program: str, key: str, aliases: str, icon: icons.Icon
+    id: str, name: str, program: str, key: str, alternate: str, aliases: str, icon: icons.Icon
     argv: []str, cwd: str
 }
 
@@ -261,7 +261,9 @@ pub fn parse(a: *mem.Arena, ctx: Context, source: str, id: str, file: str, out: 
     if !proto.launchable(command, e.cwd) { return false }
     let hints = text.join(a, [id, program, labels(a, e.name), labels(a, e.generic), labels(a, e.keywords)], " ")
     if hints.len > 8192 { return false }
+    let other = title(&e.name, !ctx.ko)
     *out = Application { id, name, program, key: text.casefold_nfc(a, name),
+        alternate: if other == name { "" } else { text.casefold_nfc(a, other) },
         aliases: text.casefold_nfc(a, hints), icon: symbol(&e), argv: command, cwd: e.cwd }
     true
 }

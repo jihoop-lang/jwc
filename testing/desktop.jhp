@@ -34,6 +34,9 @@ fn start(ctx: *task.Context, extra: []str, terminal_child: str, theme: str) -> *
     task.set_env(ctx, "JWC_THEME", theme)
     task.set_env(ctx, "XDG_STATE_HOME", format(ctx.mem, f"{ctx.tmp}/state"))
     task.set_env(ctx, "HOME", ctx.tmp)
+    // Keep launcher results independent of the host desktop and its installed applications.
+    task.set_env(ctx, "XDG_DATA_HOME", format(ctx.mem, f"{ctx.tmp}/share"))
+    task.set_env(ctx, "XDG_DATA_DIRS", format(ctx.mem, f"{ctx.tmp}/system"))
     task.set_env(ctx, "SHELL", terminal_child)
     task.set_env(ctx, "JWC_LANG", "en")
     task.unset_env(ctx, "JTERM_FONT")

@@ -6,6 +6,8 @@ import "../layout.jhp" as desk
 import "../language.jhp" as lang
 import "../protocol/modes.jhp" as cli
 import "icons.jhp" as marks
+import "apps.jhp" as apps
+import "search.jhp" as search
 import std.arena as mem
 import std.text
 import std.utf8
@@ -18,7 +20,7 @@ pub type Action = Ignore | Show(cli.Panel) | Month(i64) | Task(i64, bool) |
     Search | Slider | Select(i64) | Run(str) | Command(shell.Request) | Browse(str) | ApplyImage | Edit | Reload | Arrange(EditorAction) | Drag(i64, bool)
 
 pub struct Entry { title: str, hint: str, icon: marks.Mark, action: Action }
-pub struct Result { items: [64]Entry, count: i64, ko: bool, literal: bool }
+pub struct Result { items: [64]Entry, count: i64, ko: bool, literal: bool, private scores: [64]i64 }
 
 pub fn caption(w: *shell.Window) -> str {
     if w == null { return "" }
@@ -32,49 +34,73 @@ pub fn caption(w: *shell.Window) -> str {
     if end <= 0 || end > name.len { "Untitled" } else { str(name[..end]) }
 }
 
-// A search can span a name and its aliases in either order. Normalize
-// each field once per result, regardless of the number of search terms.
-fn matches(a: *mem.Arena, query: []str, title: str, alias: str, alternate: str) -> bool {
-    if query.len == 0 { return true }
-    let name = text.casefold_nfc(a, title)
-    let keywords = text.casefold_nfc(a, alias)
-    let other = if title == alternate { "" } else { text.casefold_nfc(a, alternate) }
-    for term in query {
-        if !text.contains(name, term) && !text.contains(keywords, term) && !text.contains(other, term) {
-            return false
-        }
+// Inserting only the best 64 keeps the launcher bounded without hiding a
+// strong match merely because its desktop file sorted late in the catalog.
+fn add(r: *Result, score: i64, title: str, hint: str, glyph: marks.Mark, action: Action) {
+    let count = r.count
+    if score < 0 || count < 0 || count > r.items.len { return }
+    var slot = count
+    if slot == r.items.len {
+        slot -= 1
+        if score <= r.scores[slot] { return }
+    } else { r.count += 1 }
+    while slot > 0 && slot < r.items.len && r.scores[slot-1] < score {
+        r.scores[slot] = r.scores[slot-1]
+        r.items[slot] = r.items[slot-1]
+        slot -= 1
     }
-    true
+    if slot < 0 || slot >= r.items.len { return }
+    r.scores[slot] = score
+    r.items[slot] = Entry { title, hint: lang.label(r.ko, hint), icon: glyph, action }
 }
 
-fn add(r: *Result, title: str, hint: str, glyph: marks.Mark, action: Action) {
-    let count = r.count
-    if count < 0 || count >= r.items.len { return }
-    r.items[count] = Entry { title, hint: lang.label(r.ko, hint), icon: glyph, action }
-    r.count = count + 1
+fn rank(a: *mem.Arena, query: []str, title: str, aliases: str, alternate: str, priority: i64) -> i64 {
+    if query.len == 0 { return 0 }
+    let name = text.casefold_nfc(a, title)
+    let other = if title == alternate { "" } else { text.casefold_nfc(a, alternate) }
+    let score = search.score(query, name, other, text.casefold_nfc(a, aliases))
+    // Preserve the preference for matching windows and configured apps.
+    // A weak abbreviation should never displace a direct match.
+    if score >= 100 { score + 200 * priority } else { score }
 }
 
 fn offer(a: *mem.Arena, r: *Result, query: []str, title: str, alias: str, hint: str, glyph: marks.Mark, action: Action) {
     let translated = lang.label(true, title)
-    if matches(a, query, title, alias, translated) {
-        add(r, if r.ko { translated } else { title }, hint, glyph, action)
+    let score = rank(a, query, title, alias, translated, 0)
+    add(r, score, if r.ko { translated } else { title }, hint, glyph, action)
+}
+
+fn installed(a: *mem.Arena, r: *Result, query: []str, catalog: []apps.Application) {
+    for app in catalog {
+        if query.len == 0 && r.count >= r.items.len { break }
+        let score = search.score(query, app.key, app.alternate, app.aliases)
+        if score < 0 { continue }
+        let hint = if r.ko { format(a, f"앱  ·  {app.program}") } else { format(a, f"App  ·  {app.program}") }
+        add(r, score, app.name, hint, marks.Shared(app.icon), Command(shell.Launch(app.argv, app.cwd)))
     }
 }
 
-// Rebuild from one snapshot both for painting and for activation.
 pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
+    with_apps(a, r, s, raw, zeroed([]apps.Application))
+}
+
+// Rebuild from one snapshot both for painting and for activation.
+pub fn with_apps(a: *mem.Arena, r: *Result, s: *shell.State, raw: str, catalog: []apps.Application) {
     r.count = 0
     let m = &s.model
-    r.literal = text.starts_with(text.trim(raw), ">")
+    let clean = text.trim(raw)
+    r.literal = text.starts_with(clean, ">")
     if r.literal {
         let name = executable(raw)
-        if name.len > 0 { add(r, name, "Run executable", marks.Shared(icons.Terminal), Run(name)) }
+        if name.len > 0 { add(r, 0, name, "Run executable", marks.Shared(icons.Terminal), Run(name)) }
         return
     }
-    let query = text.collect(a, text.unicode_words(text.casefold_nfc(a, raw)))
+    let only = clean.len > 0 && clean[0] == '@'
+    let input = if only && clean.len > 0 { str(clean[1..]) } else { clean }
+    let query = text.collect(a, text.unicode_words(text.casefold_nfc(a, input)))
+    if only { installed(a, r, query, catalog); return }
     var storage = zeroed(desk.Order)
     let order = desk.ordered(m, -1, true, true, &storage)
-    // During search put open matches first, including minimized clients.
     if query.len != 0 {
         for i in 0..order.len { window(a, r, s, order[order.len - 1 - i], query) }
     }
@@ -82,11 +108,12 @@ pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
     if count < 0 || count > s.apps.len { return }
     for i in 0..count {
         let entry = &s.apps[i]
-        if !matches(a, query, entry.name, entry.keywords, "") { continue }
+        let score = rank(a, query, entry.name, entry.keywords, "", 1)
+        if score < 0 { continue }
         let hint = if entry.space == 0 { "Open application" }
         else if r.ko { format(a, f"{entry.space}번 공간에서 열기") }
         else { format(a, f"Open on workspace {entry.space}") }
-        add(r, entry.name, hint, marks.Shared(icons.Window), Command(shell.Configured(i)))
+        add(r, score, entry.name, hint, marks.Shared(icons.Window), Command(shell.Configured(i)))
     }
     offer(a, r, query, "New terminal", "shell jterm 터미널", "Super + Enter", marks.Shared(icons.Terminal), Command(shell.Terminal))
     if query.len == 0 {
@@ -103,6 +130,7 @@ pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
     }
     offer(a, r, query, "Show desktop", "hide restore minimize", "Super + D", marks.Shared(icons.Window), Command(shell.ShowDesktop))
     offer(a, r, query, "End session", "exit quit power 종료", "", marks.Shared(icons.Power), Show(cli.Power))
+    installed(a, r, query, catalog)
 }
 
 fn window(a: *mem.Arena, r: *Result, s: *shell.State, slot: desk.Slot, query: []str) {
@@ -112,11 +140,12 @@ fn window(a: *mem.Arena, r: *Result, s: *shell.State, slot: desk.Slot, query: []
     let w = &s.titles[index]
     let shown = caption(w)
     // The byte limit on the title bar must not hide matches in a long path.
-    if !matches(a, query, shown, w.app_id, w.title) { return }
+    let score = rank(a, query, shown, w.app_id, w.title, 2)
+    if score < 0 { return }
     let hint = if r.ko {
         if n.hidden { format(a, f"복원   ·   {n.space+1}") } else { format(a, f"작업 공간 {n.space+1}") }
     } else if n.hidden { format(a, f"Restore   ·   {n.space+1}") } else { format(a, f"Workspace {n.space+1}") }
-    add(r, shown, hint, marks.Shared(icons.Window), Command(shell.Activate(n.id)))
+    add(r, score, shown, hint, marks.Shared(icons.Window), Command(shell.Activate(n.id)))
 }
 
 // An explicit '>' is followed by a single literal program name. Arguments

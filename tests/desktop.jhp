@@ -4,6 +4,9 @@ import jway.automation as way
 import gui.design as iris
 import std.json
 import std.task { Context }
+import std.task as task
+import std.path
+import std.string { to_c }
 import std.testing { expect, expect_equal }
 import std.text
 
@@ -1486,5 +1489,29 @@ pub fn test_menu(ctx: *Context) {
     key(d, "Super+w")
     key(d, "Return")
     window(d, "Alpha", fn n => coord(n, "size", 0) == coord(alpha, "size", 0))
+    desk.close(d)
+}
+
+// A Korean name reaches a real Wayland client as one argument through
+// a quoted executable path, a localized field code and an absent file list.
+pub fn test_apps(ctx: *Context) {
+    let exe = desk.fixture(ctx)
+    let folder = format(ctx.mem, f"{ctx.tmp}/share/applications")
+    task.run(ctx, ["mkdir", "-p", folder])
+    task.unset_env(ctx, "JWC_NO_DESKTOP_APPS")
+    let name = "우주 메모 %k"
+    let entry = format(ctx.mem, f"[Desktop Entry]\nType=Application\nName=Orbit Notes\nName[ko]={name}\nExec=\"{exe}\" %c 388 236 %F\nPath={folder}\n")
+    task.write(ctx, format(ctx.mem, f"{folder}/notes.desktop"), entry)
+    let d = desk.open(ctx, ["--launcher", "--lang", "ko", "--no-motion"])
+    panel(d, "launcher")
+    way.text(d.w, "@ㅇㅈㅁㅁ", "", -1, -1)
+    key(d, "Return")
+    panel(d, "desktop")
+    let n = active(d, name)
+    expect_equal(coord(n, "size", 0), 388)
+    expect_equal(coord(n, "size", 1), 236)
+    let pid = num(n, "pid")
+    let cwd = path.canonical(ctx.mem, to_c(ctx.mem, format(ctx.mem, f"/proc/{pid}/cwd")))
+    expect_equal(cwd, path.canonical(ctx.mem, to_c(ctx.mem, folder)))
     desk.close(d)
 }

@@ -202,3 +202,21 @@ pub fn test_gtk(ctx: *task.Context) {
     let image = task.read(ctx, path)
     expect(text.starts_with(image, "BM") && image.len >= 1280 * 800 * 3 + 54)
 }
+
+// A Terminal=true app launches through jterm with the application's
+// title and literal arguments, independent of the user's default shell.
+pub fn test_terminal_app(ctx: *task.Context) {
+    let dir = format(ctx.mem, f"{ctx.tmp}/share/applications")
+    task.run(ctx, ["mkdir", "-p", dir])
+    task.unset_env(ctx, "JWC_NO_DESKTOP_APPS")
+    let entry = "[Desktop Entry]\nType=Application\nName=Read Input\nTerminal=true\nExec=/usr/bin/cat -u\n"
+    task.write(ctx, format(ctx.mem, f"{dir}/input.desktop"), entry)
+    let d = desk.open(ctx, ["--launcher", "--no-motion"])
+    desk.panel(d, "launcher")
+    way.type_text(d.w, "read input")
+    desk.key(d, "Return")
+    desk.active(d, "Read Input")
+    desk.key(d, "Ctrl+d")
+    desk.until(d, "list", fn reply => reply.len == 0)
+    desk.close(d)
+}

@@ -1,3 +1,5 @@
+import "../src/shell/apps.jhp" as apps
+import std.text
 import "../src/shell/actions.jhp" as act
 import "../src/protocol.jhp" as proto
 import "../src/layout.jhp" as desk
@@ -74,4 +76,69 @@ pub fn test_literal() {
     expect_equal(r.items[0].action, act.Run("/path/to/My  Café　앱"))
     act.results(a, &r, &s, ">  ")
     expect(r.literal && r.count == 0)
+}
+
+// Ordered names, aliases and Korean initials use the same ranked view.
+// A direct application name beats an abbreviation of a window title.
+pub fn test_rank() {
+    let a = mem.arena()
+    defer mem.release(a)
+    var s = zeroed(proto.State)
+    var r = zeroed(act.Result)
+    desk.size(&s.model, 1280, 800)
+    expect(desk.add(&s.model, 18, 1, 300, 220))
+    proto.find(&s, 18).title = "Firefox"
+    s.count = 1
+    s.apps[0] = proto.Program { name: "Firefox", keywords: "browser", space: 1 }
+    var catalog = zeroed([3]apps.Application)
+    for i, title in ["Old Firefox Profile", "Firefox", "FRFX"] {
+        catalog[i].name = str(title)
+        catalog[i].key = text.casefold_nfc(a, str(title))
+        catalog[i].argv = ["app"][..]
+    }
+    catalog[1].aliases = "브라우저 browse"
+    act.with_apps(a, &r, &s, "firefox", catalog[..])
+    expect_equal(r.count, 4)
+    expect_equal(r.items[0].action, act.Command(proto.Activate(18)))
+    expect_equal(r.items[1].action, act.Command(proto.Configured(0)))
+    expect_equal(r.items[2].title, "Firefox")
+    expect_equal(r.items[3].title, "Old Firefox Profile")
+    act.with_apps(a, &r, &s, "frfx", catalog[..])
+    expect_equal(r.items[0].title, "FRFX")
+    act.with_apps(a, &r, &s, "@frfx", catalog[..])
+    expect_equal(r.count, 3)
+    expect_equal(r.items[1].title, "Firefox")
+    act.with_apps(a, &r, &s, "@ㅂㄹㅇㅈ　BROWSE", catalog[..])
+    expect_equal(r.count, 1)
+    expect_equal(r.items[0].title, "Firefox")
+    act.with_apps(a, &r, &s, "ㄷㄹ", catalog[..])
+    expect_equal(r.items[0].action, act.Show(proto.Calendar))
+    act.with_apps(a, &r, &s, "  ", catalog[..])
+    expect_equal(r.items[0].action, act.Command(proto.Configured(0)))
+    act.with_apps(a, &r, &s, "  > @frfx", catalog[..])
+    expect_equal(r.count, 1)
+    expect_equal(r.items[0].action, act.Run("@frfx"))
+}
+
+// A late exact hit displaces the weakest result, preserving the order
+// of all equal scores even when the catalog exceeds the fixed list size.
+pub fn test_capacity() {
+    let a = mem.arena()
+    defer mem.release(a)
+    var s = zeroed(proto.State)
+    var r = zeroed(act.Result)
+    var catalog = zeroed([96]apps.Application)
+    for i in 0..catalog.len {
+        let name = if i == 95 { "text" } else { format(a, f"text editor {i}") }
+        catalog[i].name = name
+        catalog[i].key = name
+    }
+    act.with_apps(a, &r, &s, "@text", catalog[..])
+    expect_equal(r.count, r.items.len)
+    expect_equal(r.items[0].title, "text")
+    expect_equal(r.items[1].title, "text editor 0")
+    expect_equal(r.items[63].title, "text editor 62")
+    act.with_apps(a, &r, &s, "@editor 89", catalog[..])
+    expect_equal(r.count, 1)
+    expect_equal(r.items[0].title, "text editor 89")
 }
