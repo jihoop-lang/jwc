@@ -184,7 +184,8 @@ fn scroll(a: *App, dx: i64, dy: i64) {
             let total = b.dx + (if dx != 0 { dx } else { dy })
             let step = if total > 0 { 1 } else { -1 }
             var remaining = limit(total / WHEEL_STEP, -way.MAX_WINDOWS, way.MAX_WINDOWS)
-            while remaining != 0 && navigate(a, step, false) { remaining -= step }
+            let direction = if step < 0 { desk.Left } else { desk.Right }
+            while remaining != 0 && directional(a, direction, false) { remaining -= step }
             b.dx = total % WHEEL_STEP
         } else {
             b.dx = 0

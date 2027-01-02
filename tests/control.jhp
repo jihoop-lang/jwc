@@ -32,6 +32,14 @@ fn record(context: *u8, req: ctl.Request, a: *mem.Arena) -> str {
         ctl.Layout(mode) => match mode {
             desk.Float => "float", desk.Stack => "stack", desk.Grid => "grid", desk.Scroll => "scroll"
         }
+        ctl.Direction(d, move) => {
+            let word = match d { desk.Left => "left", desk.Down => "down", desk.Up => "up", desk.Right => "right" }
+            if move { format(a, f"swap {word}") } else { format(a, f"focus {word}") }
+        }
+        ctl.Join(step) => format(a, f"join {step}")
+        ctl.Split(step) => format(a, f"split {step}")
+        ctl.Width(n) => format(a, f"width {n}")
+        ctl.Center => "center"
         ctl.Overview => "overview"
         ctl.ReloadShell => "reload-shell"
         ctl.Wallpaper(n) => format(a, f"wallpaper {n}")
@@ -254,4 +262,26 @@ pub fn test_client(ctx: *Context) {
     expect_equal(s.calls, 1)
     ctl.close(&s.control)
     expect_equal(ctl.client(ctx, [s.path, "list"]), 1)
+}
+
+// Directional focus shares the numeric focus verb. No extra, malformed
+// or out-of-range argument may reach the compositor.
+pub fn test_columns(ctx: *Context) {
+    var s = zeroed(Session)
+    start(ctx, &s)
+    for command in ["focus left", "focus right", "focus up", "focus down",
+        "swap left", "swap right", "swap up", "swap down", "width 25", "width 100", "center"] {
+        check(ctx, &s, str(command), str(command))
+    }
+    check(ctx, &s, "join left", "join -1")
+    check(ctx, &s, "join right", "join 1")
+    check(ctx, &s, "split left", "split -1")
+    check(ctx, &s, "split right", "split 1")
+    for invalid in ["focus left 2", "focus diagonal", "join", "join right 1", "join up", "join 2", "split",
+        "split 0", "split down", "swap", "swap 1", "swap left right", "center 3", "width 24", "width 101",
+        "width 37.5", "width -25", "width 80%", "width 50 60"] {
+        check(ctx, &s, str(invalid), "error: invalid command")
+    }
+    expect_equal(s.calls, 15)
+    ctl.close(&s.control)
 }

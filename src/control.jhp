@@ -20,6 +20,7 @@ import std.time { millis }
 
 pub type Request = Status | List | Spaces | Focus(i64) | Close(i64) | Hide(i64) | Pin(i64, bool) |
     Send(i64, i64) | Space(i64) | StepSpace(i64) | Back | Layout(desk.Mode) |
+    Direction(desk.Direction, bool) | Join(i64) | Split(i64) | Width(i64) | Center |
     Overview | Wallpaper(i64) | ReloadShell | Quit
 
 const LIMIT = 96
@@ -36,6 +37,7 @@ fn parse(args: []str) -> Option(Request) {
         if name == "status" { return Some(Status) }
         if name == "list" { return Some(List) }
         if name == "spaces" { return Some(Spaces) }
+        if name == "center" { return Some(Center) }
         if name == "overview" { return Some(Overview) }
         if name == "reload-shell" { return Some(ReloadShell) }
         if name == "quit" { return Some(Quit) }
@@ -49,6 +51,18 @@ fn parse(args: []str) -> Option(Request) {
         if args[1] == "next" { return Some(StepSpace(1)) }
         if args[1] == "back" { return Some(Back) }
     }
+    if (name == "focus" || name == "swap") && args.len == 2 {
+        let move = name == "swap"
+        if args[1] == "left" { return Some(Direction(desk.Left, move)) }
+        if args[1] == "right" { return Some(Direction(desk.Right, move)) }
+        if args[1] == "up" { return Some(Direction(desk.Up, move)) }
+        if args[1] == "down" { return Some(Direction(desk.Down, move)) }
+    }
+    if (name == "join" || name == "split") && args.len == 2 {
+        if args[1] != "left" && args[1] != "right" { return None }
+        let step = if args[1] == "left" { -1 } else { 1 }
+        return if name == "join" { Some(Join(step)) } else { Some(Split(step)) }
+    }
     let n = cli.integer(args[1])
     if n < 1 { return None }
     if args.len == 3 {
@@ -57,6 +71,7 @@ fn parse(args: []str) -> Option(Request) {
         return None
     }
     if name == "focus" { return Some(Focus(n)) }
+    if name == "width" && n >= 25 && n <= 100 { return Some(Width(n)) }
     if name == "close" { return Some(Close(n)) }
     if name == "hide" { return Some(Hide(n)) }
     if name == "pin" || name == "unpin" { return Some(Pin(n, name == "pin")) }

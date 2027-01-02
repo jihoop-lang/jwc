@@ -1,0 +1,61 @@
+// Work in the requested axis. Doubled centers retain the half pixel
+// that distinguishes two equally spaced tiles on odd-sized outputs.
+fn oriented(r: g.Rect, vertical: bool) -> g.Rect {
+    if vertical { g.rect(r.y, r.x, r.height, r.width) } else { r }
+}
+
+struct Candidate { window: *Window, diagonal: bool, distance: i64, skew: i64 }
+
+fn closer(a: Candidate, b: Candidate) -> bool {
+    if b.window == null { return true }
+    if a.diagonal != b.diagonal { return !a.diagonal }
+    if a.distance != b.distance { return a.distance < b.distance }
+    if a.skew != b.skew { return a.skew < b.skew }
+    a.window.depth > b.window.depth
+}
+
+fn swappable(n: *Window) -> bool { !n.dialog && !n.pinned && !zoomed(n) }
+
+// Tiles prefer a shared edge, then alignment. Overlapping floating
+// windows use center distance so a small offset is enough to navigate.
+fn spatial(m: *Model, n: *Window, step: i64, vertical: bool, moving: bool) -> i64 {
+    if moving && !swappable(n) { return 0 }
+    let origin = oriented(area(m, n), vertical)
+    var best = zeroed(Candidate)
+    for i in 0..m.windows.len {
+        let v = &m.windows[i]
+        if v.id == 0 || v == n || v.space != n.space || v.hidden { continue }
+        if moving && !swappable(v) { continue }
+        if current(m).mode != Float && !tiled(m, v) { continue }
+        let r = oriented(area(m, v), vertical)
+        let along = (2 * (r.x - origin.x) + r.width - origin.width) * step
+        if along <= 0 { continue }
+        let cross = 2 * (r.y - origin.y) + r.height - origin.height
+        let skew = max(cross, -cross)
+        let gap = along - r.width - origin.width
+        let side = skew - r.height - origin.height
+        let tiles = tiled(m, n) && !zoomed(n) && !zoomed(v)
+        // A master spanning the full height has no neighbor above or
+        // below it. Avoid jumping to a distant, almost perpendicular tile.
+        if (tiles && gap < 0) || side > along { continue }
+        let distance = if tiles { gap } else { along * along + skew * skew }
+        let choice = Candidate { window: v, diagonal: side >= 0, distance, skew }
+        if closer(choice, best) { best = choice }
+    }
+    if best.window == null { 0 } else { best.window.id }
+}
+
+fn vertical(d: Direction) -> bool { d == Up || d == Down }
+fn step(d: Direction) -> i64 { if d == Left || d == Up { -1 } else { 1 } }
+
+fn exchange_frames(a: *Window, b: *Window) {
+    let loose = a.loose
+    let preferred = a.preferred
+    let snap = a.snap
+    a.loose = b.loose
+    a.preferred = b.preferred
+    a.snap = b.snap
+    b.loose = loose
+    b.preferred = preferred
+    b.snap = snap
+}

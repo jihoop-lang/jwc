@@ -83,7 +83,9 @@ For a tiled window, use **Super+P** first to float it above the tiles. For a sna
 
 Start with `./out/jwc --layout scroll`. In a running session choose **Scroll** in Settings, search for **Scroll layout** in the launcher, or run `jwc ctl /path/to/control layout scroll` for the current workspace.
 
-Each tiled window gets its own full-height column. Open three terminals with **Super+Enter**. The first is centered, two fit side by side, and opening the third moves the first off the left edge. New columns appear to the right of the selected one. Existing columns keep their widths. Pinned windows and dialogs float above them.
+Each tile starts in its own full-height column. Open three terminals with **Super+Enter**. The first is centered, two fit side by side, and opening the third moves the first off the left edge. New columns appear to the right of the selected one. Existing columns keep their widths. Pinned windows and dialogs float above them.
+
+Press **Super+I** to stack the third window below the second. Use **Super+J/K** to move between them and **Super+O** to split them again. [Stacking windows, directional focus and control commands](columns.md)
 
 | Input | Action |
 | --- | --- |
@@ -98,7 +100,7 @@ With **Super** held, a wheel event can span several workspaces or columns. Small
 
 Each workspace remembers its own position. The top bar arrows step between columns. Choosing a title, a launcher result or a preview in the overview brings the whole column into view. **Alt+Tab** still wraps around and includes minimized windows.
 
-The width is a percentage of the work area including a share of the gap. With no tile focused, changing the width sets the default for new columns. A window keeps its width when you move it or change layouts. To snap a tiled window to one side in floating mode, use **Tile left** or **Tile right** from its title menu.
+All rows in a column share its width, a percentage of the work area including a share of the gap. With no tile focused, changing the width sets the default for new columns. A window keeps its width when you move it or change layouts. To snap a tiled window to one side in floating mode, use **Tile left** or **Tile right** from its title menu.
 
 ## Move a window between workspaces
 
@@ -178,8 +180,8 @@ jihoop check --offline
 jihoop test --offline --groups
 jihoop test --offline --list
 jihoop test --offline --show layout/restore
-jihoop test --offline layout/scroll layout/viewport layout/columns
-jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
+jihoop test --offline layout/scroll layout/viewport layout/columns columns control/columns
+jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview desktop/stack desktop/stack_ctl desktop/spatial
 jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```

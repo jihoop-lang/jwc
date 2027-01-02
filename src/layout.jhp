@@ -693,6 +693,37 @@ pub fn swap(m: *Model, id: i64, other: i64) -> bool {
     true
 }
 
+pub type Direction = Left | Down | Up | Right
+
+include "direction.jhp"
+
+pub fn toward(m: *Model, d: Direction) -> i64 {
+    let n = find(m, active(m))
+    if n == null { return 0 }
+    if current(m).mode != Scroll { return spatial(m, n, step(d), vertical(d), false) }
+    if !vertical(d) { return neighbor(m, step(d)) }
+    let row = adjacent(m, n, step(d), true)
+    if row == null { 0 } else { row.id }
+}
+
+// Keep focus on the moving window. In floating mode exchange actual
+// frames, including each snap and its restore geometry.
+pub fn shift(m: *Model, d: Direction) -> bool {
+    let n = find(m, active(m))
+    if n == null { return false }
+    let mode = current(m).mode
+    if mode == Scroll {
+        if !vertical(d) { return move_column(m, step(d)) }
+        return swap(m, n.id, toward(m, d))
+    }
+    let target = spatial(m, n, step(d), vertical(d), true)
+    if mode != Float { return swap(m, n.id, target) }
+    let v = find(m, target)
+    if v == null { return false }
+    exchange_frames(n, v)
+    true
+}
+
 // xdg edges are bit masks. Clamp against the opposite edge before
 // changing the position so it stays still even at a size constraint.
 pub fn resized(box: g.Rect, title: i64, origin: g.Rect, edge: i64, dx: i64, dy: i64,

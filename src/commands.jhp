@@ -311,6 +311,10 @@ fn list_windows(a: *App, arena: *mem.Arena) -> str {
         let space = n.space
         if space >= 0 && space < desk.SPACES && a.model.spaces[space].mode == desk.Scroll && desk.tiled(&a.model, n) {
             append(b, format(arena, f"\"column_width\":{n.column},"))
+            if !n.hidden {
+                let p = desk.position(&a.model, n)
+                append(b, format(arena, f"\"column\":{p.column},\"row\":{p.row},\"rows\":{p.rows},"))
+            }
         }
         append(b, format(arena, f"\"frame\":[{r.x},{r.y},{r.width},{r.height}],\"size\":[{w.width},{w.height}]"))
         append(b, "}\n")
@@ -331,6 +335,7 @@ fn list_spaces(a: *App, arena: *mem.Arena) -> str {
         append(b, "{")
         append(b, format(arena, f"\"name\":{name},\"master\":{space.ratio/10},"))
         if space.mode == desk.Scroll {
+            append(b, format(arena, f"\"columns\":{desk.columns(&a.model, i)},"))
             append(b, format(arena, f"\"column_width\":{space.column},\"offset\":{space.offset},"))
         }
         append(b, format(arena, f"\"space\":{i+1},\"current\":{boolean(a.model.current == i)},\"windows\":{count},"))
@@ -359,6 +364,16 @@ fn command(context: *u8, req: ctl.Request, arena: *mem.Arena) -> str {
         ctl.StepSpace(step) => { switch_to(a, desk.relative_space(&a.model, step)) }
         ctl.Back => { switch_to(a, a.previous_space) }
         ctl.Layout(mode) => { layout(a, mode) }
+        ctl.Direction(d, move) => {
+            if !directional(a, d, move) { return "error: no eligible window in that direction" }
+        }
+        ctl.Join(step) => { if !regroup(a, step, false) { return "error: cannot join that column" } }
+        ctl.Split(step) => { if !regroup(a, step, true) { return "error: cannot split this column" } }
+        ctl.Width(percent) => {
+            if current(a).mode != desk.Scroll { return "error: width requires scroll layout" }
+            perform(a, act.Ratio((percent - desk.column_percent(&a.model)) * 10))
+        }
+        ctl.Center => { if !center_column(a) { return "error: no column to center" } }
         ctl.Overview => {
             if !host.live(&a.shell) { return "error: no shell" }
             perform(a, act.Show(cli.Overview))

@@ -297,14 +297,47 @@ fn space_key(a: *App, dest: i64) {
     else { switch_to(a, dest) }
 }
 
-fn navigate(a: *App, step: i64, move: bool) -> bool {
+// Keyboard, wheel and socket navigation share the same target policy.
+fn directional(a: *App, direction: desk.Direction, move: bool) -> bool {
     let m = &a.model
-    let other = desk.neighbor(m, step)
-    if other == 0 { return false }
-    if !move { choose(a, other); return true }
+    if !move {
+        let other = desk.toward(m, direction)
+        if other == 0 { return false }
+        choose(a, other)
+        return true
+    }
+    if !desk.shift(m, direction) { return false }
     switch_to(a, m.current)
-    if !desk.swap(m, desk.active(m), other) { return false }
     animate(a)
+    true
+}
+
+fn regroup(a: *App, step: i64, split: bool) -> bool {
+    let changed = if split { desk.split(&a.model, step) } else { desk.join(&a.model, step) }
+    if !changed { return false }
+    switch_to(a, a.model.current)
+    animate(a)
+    true
+}
+
+fn center_column(a: *App) -> bool {
+    let n = desk.find(&a.model, desk.active(&a.model))
+    if current(a).mode != desk.Scroll || n == null || !desk.tiled(&a.model, n) || n.fullscreen { return false }
+    cancel(a)
+    if desk.center(&a.model) { animate(a) }
+    true
+}
+
+fn directional_key(a: *App, code: i64, shift: bool) -> bool {
+    let scroll = current(a).mode == desk.Scroll
+    if code == keys.code("h") || (scroll && code == keys.code("Left")) { directional(a, desk.Left, shift) }
+    else if code == keys.code("l") || (scroll && code == keys.code("Right")) { directional(a, desk.Right, shift) }
+    else if code == keys.code("j") { directional(a, desk.Down, shift) }
+    else if code == keys.code("k") { directional(a, desk.Up, shift) }
+    else if scroll && code == keys.code("i") { regroup(a, if shift { 1 } else { -1 }, false) }
+    else if scroll && code == keys.code("o") { regroup(a, if shift { -1 } else { 1 }, true) }
+    else if scroll && code == keys.code("c") { center_column(a) }
+    else { return false }
     true
 }
 
@@ -329,19 +362,7 @@ fn shortcut(a: *App, code: i64) {
         begin_placement(a, if code == keys.code("g") { Move } else { Resize })
         return
     }
-    if current(a).mode == desk.Scroll {
-        if code == keys.code("c") {
-            cancel(a)
-            if desk.center(&a.model) { animate(a) }
-            return
-        }
-        let left = code == keys.code("Left") || code == keys.code("h")
-        let right = code == keys.code("Right") || code == keys.code("l")
-        if left || right {
-            navigate(a, if left { -1 } else { 1 }, shifted(a))
-            return
-        }
-    }
+    if directional_key(a, code, shifted(a)) { return }
     if code == keys.code("Space") { perform(a, act.Show(cli.Launcher)) }
     else if code == keys.code("Tab") { perform(a, act.Show(cli.Overview)) }
     else if code == keys.code("/") { perform(a, act.Show(cli.Shortcuts)) }

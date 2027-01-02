@@ -83,7 +83,9 @@ Jihoop main에서 `jihoop fetch`로 의존성을 받은 뒤 다음 방법으로 
 
 `./out/jwc --lang ko --layout scroll`로 시작하세요. 실행 중에는 설정에서 **스크롤**을 선택하거나 실행기에서 **스크롤 배치**를 검색하세요. 제어 소켓을 사용한다면 `jwc ctl /path/to/control layout scroll`로 현재 작업 공간의 배치를 바꿀 수 있습니다.
 
-한 열에 창 하나가 작업 영역의 높이를 채웁니다. **Super+Enter**로 터미널을 세 개 열어 보세요. 첫 창은 가운데에, 두 번째 창은 첫 창 옆에 놓입니다. 세 번째 창을 열면 첫 창은 화면 왼쪽 밖으로 이동합니다. 새 열은 선택한 열 오른쪽에 생기며 기존 열의 너비는 그대로입니다. 고정 창과 대화상자는 열 위에 떠 있습니다.
+처음에는 각 창이 한 열의 높이를 채웁니다. **Super+Enter**로 터미널을 세 개 열어 보세요. 첫 창은 가운데에, 두 번째 창은 첫 창 옆에 놓입니다. 세 번째 창을 열면 첫 창은 화면 왼쪽 밖으로 이동합니다. 새 열은 선택한 열 오른쪽에 생기며 기존 열의 너비는 그대로입니다. 고정 창과 대화상자는 열 위에 떠 있습니다.
+
+**Super+I**로 세 번째 창을 두 번째 창 아래에 놓아 보세요. **Super+J/K**로 두 창을 오가고 **Super+O**로 다시 분리하세요. [한 열에 여러 창 놓기, 방향별 창 선택과 제어 명령](columns.ko.md)
 
 | 입력 | 동작 |
 | --- | --- |
@@ -98,7 +100,7 @@ Jihoop main에서 `jihoop fetch`로 의존성을 받은 뒤 다음 방법으로 
 
 작업 공간마다 스크롤 위치를 기억합니다. 상단 바의 화살표로도 옆 열로 이동할 수 있습니다. 상단 바의 제목, 실행기 검색 결과, 전체 보기의 미리보기에서 창을 고르면 해당 열이 온전히 보이도록 화면이 이동합니다. **Alt+Tab**은 최소화한 창까지 포함하고 마지막 창에서 처음으로 돌아옵니다.
 
-열 너비는 창 사이 간격을 포함한 작업 영역의 비율입니다. 타일을 선택하지 않은 상태에서 조절하면 앞으로 열릴 창의 기본 너비를 바꿉니다. 창을 옮기거나 다른 배치로 전환해도 각 열의 너비는 유지됩니다. 창을 자유 배치로 전환해 한쪽에 붙이려면 제목 표시줄 메뉴에서 **왼쪽에 배치** 또는 **오른쪽에 배치**를 고르세요.
+한 열에 있는 창은 모두 너비가 같습니다. 열 너비는 창 사이 간격을 포함한 작업 영역의 비율입니다. 타일을 선택하지 않은 상태에서 조절하면 앞으로 열릴 창의 기본 너비를 바꿉니다. 창을 옮기거나 다른 배치로 전환해도 각 열의 너비는 유지됩니다. 창을 자유 배치로 전환해 한쪽에 붙이려면 제목 표시줄 메뉴에서 **왼쪽에 배치** 또는 **오른쪽에 배치**를 고르세요.
 
 ## 다른 작업 공간으로 창 보내기
 
@@ -178,8 +180,8 @@ jihoop check --offline
 jihoop test --offline --groups
 jihoop test --offline --list
 jihoop test --offline --show layout/restore
-jihoop test --offline layout/scroll layout/viewport layout/columns
-jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
+jihoop test --offline layout/scroll layout/viewport layout/columns columns control/columns
+jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview desktop/stack desktop/stack_ctl desktop/spatial
 jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```
