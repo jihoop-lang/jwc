@@ -525,31 +525,31 @@ pub fn neighbor(m: *Model, step: i64) -> i64 {
     list[i].recent.id
 }
 
-// Append the focused tile below its neighbor, adopting that stack's
-// width. Re-number even the hidden rows before appending at the end.
+pub fn row_tile(m: *Model, n: *Window) -> bool {
+    current(m).mode == Scroll && column(n, m.current) && !zoomed(n)
+}
+
+// A keyboard join appends to the stack. Dragging can target either
+// side of a specific row, including a row within the same stack.
 pub fn join(m: *Model, step: i64) -> bool {
     let n = find(m, active(m))
     let other = adjacent(m, n, step, false)
-    if other == null || zoomed(n) { return false }
-    let key = key_of(other)
-    var order = zeroed(Order)
-    var row = 0
-    for slot in ordered(m, m.current, false, true, &order) {
-        let v = slot.window
-        if key_of(v) != key { continue }
-        v.order = key + row
-        row += 1
-    }
-    n.order = key + row
-    n.column = other.column
-    reveal(m, m.current)
+    if other == null || zoomed(n) || zoomed(other) { return false }
+    insert_row(m, n, other, key_of(other) + ROW_STRIDE)
+    true
+}
+
+pub fn stack_at(m: *Model, id: i64, other: i64, before: bool) -> bool {
+    let n = find(m, id)
+    let target = find(m, other)
+    if n == target || !row_tile(m, n) || !row_tile(m, target) { return false }
+    insert_row(m, n, target, target.order + (if before { 0 } else { 1 }))
     true
 }
 
 pub fn split(m: *Model, step: i64) -> bool {
     let n = find(m, active(m))
-    if current(m).mode != Scroll || !column(n, m.current) || (step != 1 && step != -1) ||
-        zoomed(n) || !stacked(m, n) { return false }
+    if !row_tile(m, n) || (step != 1 && step != -1) || !stacked(m, n) { return false }
     new_column(m, n, n, step < 0)
     reveal(m, m.current)
     true

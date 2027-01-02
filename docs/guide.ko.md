@@ -100,7 +100,7 @@ Jihoop main에서 `jihoop fetch`로 의존성을 받은 뒤 다음 방법으로 
 
 작업 공간마다 스크롤 위치를 기억합니다. 상단 바의 화살표로도 옆 열로 이동할 수 있습니다. 상단 바의 제목, 실행기 검색 결과, 전체 보기의 미리보기에서 창을 고르면 해당 열이 온전히 보이도록 화면이 이동합니다. **Alt+Tab**은 최소화한 창까지 포함하고 마지막 창에서 처음으로 돌아옵니다.
 
-한 열에 있는 창은 모두 너비가 같습니다. 열 너비는 창 사이 간격을 포함한 작업 영역의 비율입니다. 타일을 선택하지 않은 상태에서 조절하면 앞으로 열릴 창의 기본 너비를 바꿉니다. 창을 옮기거나 다른 배치로 전환해도 각 열의 너비는 유지됩니다. 창을 자유 배치로 전환해 한쪽에 붙이려면 제목 표시줄 메뉴에서 **왼쪽에 배치** 또는 **오른쪽에 배치**를 고르세요.
+한 열에 있는 창은 모두 너비가 같습니다. 열 너비는 창 사이 간격을 포함한 작업 영역의 비율입니다. 타일을 선택하지 않은 상태에서 조절하면 앞으로 열릴 창의 기본 너비를 바꿉니다. 다른 작업 공간으로 창을 보내면 열 너비를 유지하고, 다른 열에 창을 합치면 그 열의 너비에 맞춥니다. 창을 자유 배치로 전환해 한쪽에 붙이려면 제목 표시줄 메뉴에서 **왼쪽에 배치** 또는 **오른쪽에 배치**를 고르세요.
 
 ## 다른 작업 공간으로 창 보내기
 
@@ -182,7 +182,7 @@ jihoop test --offline --list
 jihoop test --offline --show layout/restore
 jihoop test --offline layout/scroll layout/viewport layout/columns columns control/columns
 jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
-jihoop ci display --offline -O3 -- desktop/stack desktop/stack_ctl desktop/spatial desktop/column_resize
+jihoop ci display --offline -O3 -- desktop/stack desktop/stack_ctl desktop/spatial desktop/column_resize desktop/stack_drop
 jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```

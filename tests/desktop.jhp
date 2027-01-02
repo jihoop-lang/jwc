@@ -539,6 +539,57 @@ pub fn test_stack(ctx: *Context) {
     desk.close(d)
 }
 
+// Shift can turn an ordinary swap into an insertion while the button
+// stays down. Only the selected half is lit and Escape restores the strip.
+pub fn test_stack_drop(ctx: *Context) {
+    let d = desk.columns(ctx)
+    let w = d.w
+    panel(d, "desktop")
+    let gamma = active(d, "Gamma")
+    let beta = window(d, "Beta", fn n => num(n, "column") == 2)
+    let start = coord(gamma, "frame", 0) + 130
+    let x = coord(beta, "frame", 0) + 160
+    let y = coord(beta, "frame", 1)
+    let h = coord(beta, "frame", 3)
+    let upper = (1280 * (y + h / 4) + x + 195) * 4 + 2
+    let lower = (1280 * (y + h * 3 / 4) + x + 195) * 4 + 2
+    way.wait_pixels(w, fn img => desk.channel(img, upper) == 223 && desk.channel(img, lower) == 223)
+    way.motion(w, start, y + 16)
+    way.button(w, "left", true)
+    way.motion(w, x, y + h / 4)
+    way.key_down(w, "Shift")
+    way.wait_pixels(w, fn img => desk.channel(img, upper) != 223 && desk.channel(img, lower) == 223)
+    way.motion(w, x, y + h * 3 / 4)
+    way.wait_pixels(w, fn img => desk.channel(img, upper) == 223 && desk.channel(img, lower) != 223)
+    expect_equal(num(space(d, 1), "columns"), 3)
+    key(d, "Escape")
+    way.button(w, "left", false)
+    way.key_up(w, "Shift")
+    panel(d, "desktop")
+    expect_equal(num(active(d, "Gamma"), "column"), 3)
+    way.motion(w, start, y + 16)
+    way.button(w, "left", true)
+    way.key_down(w, "Shift")
+    way.motion(w, x, y + h / 4)
+    way.button(w, "left", false)
+    way.key_up(w, "Shift")
+    let stacked = window(d, "Gamma", fn n => num(n, "rows") == 2)
+    expect_equal(num(stacked, "row"), 1)
+    expect_equal(num(space(d, 1), "columns"), 2)
+    panel(d, "desktop")
+    let target = window(d, "Beta", fn n => num(n, "row") == 2)
+    let column = coord(target, "frame", 0) + 110
+    way.motion(w, column, coord(stacked, "frame", 1) + 16)
+    way.button(w, "left", true)
+    way.key_down(w, "Shift")
+    way.motion(w, column, coord(target, "frame", 1) + coord(target, "frame", 3) - 75)
+    way.button(w, "left", false)
+    way.key_up(w, "Shift")
+    window(d, "Gamma", fn n => num(n, "row") == 2)
+    expect_equal(num(active(d, "Gamma"), "rows"), 2)
+    desk.close(d)
+}
+
 // Right-dragging the lower tile previews the whole column. The upper
 // tile changes pixels while both client buffers retain their old sizes.
 pub fn test_column_resize(ctx: *Context) {

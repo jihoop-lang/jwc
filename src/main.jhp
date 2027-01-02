@@ -42,7 +42,7 @@ type Drag = Idle | Move | Resize | Swap | Transfer | Divide | Pan | ColumnResize
 struct Gesture {
     kind: Drag, keyboard: bool, id: i64, origin: g.Rect, box: g.Rect, x: i64, y: i64
     button: i64, edge: i64, started: bool, snap: desk.Snap, other: i64, dest: i64, ratio: i64
-    offset: i64, maximize_on_click: bool
+    offset: i64, maximize_on_click: bool, insert_before: bool
 }
 struct App {
     ctx: *task.Context, temp: *mem.Arena, win: g.Window

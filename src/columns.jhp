@@ -24,7 +24,8 @@ fn stacked(m: *Model, n: *Window) -> bool {
 // Insert a separate column on either side of a group, or append when
 // there is no anchor. Include hidden and floating rows in the ordering.
 fn new_column(m: *Model, n: *Window, anchor: *Window, left: bool) {
-    let before = if anchor == null { COLUMN_BASE + ROW_STRIDE * ROW_STRIDE } else { key_of(anchor) + (if left { 0 } else { ROW_STRIDE }) }
+    let before = if anchor == null { COLUMN_BASE + ROW_STRIDE * ROW_STRIDE }
+        else { key_of(anchor) + (if left { 0 } else { ROW_STRIDE }) }
     var order = zeroed(Order)
     var key = COLUMN_BASE - ROW_STRIDE
     var last = -1
@@ -47,6 +48,29 @@ fn new_column(m: *Model, n: *Window, anchor: *Window, left: bool) {
         row += 1
     }
     if n.order == 0 { n.order = key + ROW_STRIDE }
+}
+
+// Renumber the destination in one pass, including detached rows.
+// Determine the insertion edge from the old order before changing it.
+fn insert_row(m: *Model, n: *Window, target: *Window, edge: i64) {
+    let key = key_of(target)
+    var order = zeroed(Order)
+    var row = 0
+    var inserted = false
+    for slot in ordered(m, n.space, false, true, &order) {
+        let v = slot.window
+        if v == n || key_of(v) != key { continue }
+        if !inserted && v.order >= edge {
+            n.order = key + row
+            row += 1
+            inserted = true
+        }
+        v.order = key + row
+        row += 1
+    }
+    if !inserted { n.order = key + row }
+    n.column = target.column
+    reveal(m, n.space)
 }
 
 // A newly mapped or transferred tile opens to the right of the entire

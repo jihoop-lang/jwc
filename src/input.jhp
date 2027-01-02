@@ -160,6 +160,31 @@ fn interrupt_click(a: *App) {
     a.drag.maximize_on_click = false
 }
 
+fn stacking(a: *App) -> bool {
+    a.drag.kind == Swap && current(a).mode == desk.Scroll && shifted(a)
+}
+
+// Shift changes the preview for the existing target. Re-picking when
+// only a modifier changed could redirect a stationary workspace drop.
+fn swap_preview(a: *App) {
+    let d = &a.drag
+    let x = a.seat.x
+    let y = a.seat.y
+    let r = d.origin
+    d.box = g.rect(r.x + x - d.x, r.y + y - d.y, r.width, r.height)
+    d.insert_before = false
+    if d.other == 0 || !stacking(a) { return }
+    let m = &a.model
+    let it = item(&a.shown, d.other)
+    if it == null || !desk.row_tile(m, desk.find(m, d.id)) || !desk.row_tile(m, desk.find(m, d.other)) ||
+        r.width <= 0 || r.height <= 0 { d.other = 0; return }
+    d.insert_before = y < it.frame.y + it.frame.height / 2
+    // A compact live preview leaves the destination visible.
+    let w = min(r.width, limit(r.width * 144 / r.height, 80, 216))
+    let h = limit(r.height * w / r.width, 56, 144)
+    d.box = g.rect(x - w / 2, y - h / 2, w, h)
+}
+
 fn update_drag(a: *App) {
     let d = &a.drag
     let m = &a.model
@@ -192,8 +217,6 @@ fn update_drag(a: *App) {
                 d.other = if peer != null && desk.tiled(m, peer) { it.id } else { 0 }
             }
         }
-        d.box.x = d.origin.x + dx
-        d.box.y = d.origin.y + dy
     } else if d.kind == Move {
         d.snap = desk.edge(m, x, y)
         var r = d.origin
@@ -210,17 +233,19 @@ fn update_drag(a: *App) {
         // swap underneath it. Leaving the button resumes the preview.
         d.dest = act.workspace_at(&a.areas, x, y)
         if d.dest >= 0 { d.snap = desk.Free; d.other = 0 }
+        if d.kind == Swap { swap_preview(a) }
     }
     // The compositor can move an existing layer at input speed. Only
     // changes to its decoration or drop affordance require a new commit.
     a.full = true
-    if !before.started || before.snap != d.snap || before.other != d.other ||
+    if !before.started || before.snap != d.snap || before.other != d.other || before.insert_before != d.insert_before ||
         before.dest != d.dest || before.ratio != d.ratio || before.box.width != d.box.width {
         refresh_shell(a)
     }
 }
 
 fn finish_drag(a: *App) {
+    let stack = stacking(a)
     let d = a.drag
     a.drag = zeroed(Gesture)
     // The client initiating xdg move or resize must receive its release.
@@ -263,7 +288,8 @@ fn finish_drag(a: *App) {
         if !d.started { choose(a, d.id); return }
         if d.dest >= 0 { send_window(a, d.id, d.dest, false); enqueue(a, act.Highlight(d.dest)) }
     } else if d.started {
-        if d.kind == Swap { desk.swap(&a.model, d.id, d.other); }
+        if stack { desk.stack_at(&a.model, d.id, d.other, d.insert_before); }
+        else if d.kind == Swap { desk.swap(&a.model, d.id, d.other); }
         else if d.snap == desk.Fill { zoom(a, d.id, true, false) }
         else {
             if n.maximized { zoom(a, d.id, false, false) }
@@ -423,6 +449,11 @@ fn raw(a: *App, code: i64, down: bool) {
     if modified != modifier(a) || (modified && shift != shifted(a)) {
         a.seat.dx = 0
         a.seat.dy = 0
+    }
+    // Shift can change a drop without any pointer motion.
+    if shift != shifted(a) && a.drag.kind == Swap && a.drag.started && current(a).mode == desk.Scroll {
+        swap_preview(a)
+        invalidate(a)
     }
     if code == 125 || code == 126 { return }
     if !down {

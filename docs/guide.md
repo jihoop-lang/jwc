@@ -100,7 +100,7 @@ With **Super** held, a wheel event can span several workspaces or columns. Small
 
 Each workspace remembers its own position. The top bar arrows step between columns. Choosing a title, a launcher result or a preview in the overview brings the whole column into view. **Alt+Tab** still wraps around and includes minimized windows.
 
-All rows in a column share its width, a percentage of the work area including a share of the gap. With no tile focused, changing the width sets the default for new columns. A window keeps its width when you move it or change layouts. To snap a tiled window to one side in floating mode, use **Tile left** or **Tile right** from its title menu.
+All rows in a column share its width, a percentage of the work area including a share of the gap. With no tile focused, changing the width sets the default for new columns. A window keeps its width when sent to another workspace. Joining a stack uses the width of the destination column. To snap a tiled window to one side in floating mode, use **Tile left** or **Tile right** from its title menu.
 
 ## Move a window between workspaces
 
@@ -182,7 +182,7 @@ jihoop test --offline --list
 jihoop test --offline --show layout/restore
 jihoop test --offline layout/scroll layout/viewport layout/columns columns control/columns
 jihoop ci display --offline -O3 -- desktop/scroll desktop/pan desktop/scroll_drag desktop/scroll_overview
-jihoop ci display --offline -O3 -- desktop/stack desktop/stack_ctl desktop/spatial desktop/column_resize
+jihoop ci display --offline -O3 -- desktop/stack desktop/stack_ctl desktop/spatial desktop/column_resize desktop/stack_drop
 jihoop ci display --offline -O3 -- desktop/menu desktop/tasks desktop/task_menu desktop/task_hidden
 jihoop ci display --offline -O3 -- shell/profile shell/restart shell/reload
 ```

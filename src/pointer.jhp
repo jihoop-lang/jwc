@@ -141,7 +141,7 @@ fn pointer(a: *App, code: i64, down: bool, x: i64, y: i64) {
             if current(a).offset != before { animate(a) } else { invalidate(a) }
         }
         if code == 0x111 && modifier(a) && (hit.part == Body || hit.part == Title) &&
-            current(a).mode == desk.Scroll && desk.tiled(&a.model, n) && !n.fullscreen && !n.maximized {
+            desk.row_tile(&a.model, n) {
             begin_drag(a, ColumnResize, n.id, 0, code)
             a.drag.ratio = n.column * 10
             return

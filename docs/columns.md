@@ -17,7 +17,9 @@ Start `./out/jwc --layout scroll` and open three terminals with **Super+Enter**.
 
 **Super+←/→** still navigates between columns. **Super+↑/↓** maximizes or restores a window. The shortcuts stop at an edge. You can substitute Ctrl+Alt for Super.
 
-Dragging one tile onto another exchanges just those two windows. A new window opens beside the stack. Each row keeps its place while minimized or pinned. A window sent to a different workspace leaves its stack. A maximized or fullscreen window gets a separate column until restored. On a short display, extra rows temporarily occupy additional columns to leave room for the titles and content.
+Drag a title bar over another tile to exchange just those two windows. Hold **Shift** to insert the window above or below that tile. The highlighted half shows where it will go. Dropping on a workspace button with **Shift** still sends the window and follows it.
+
+A new window opens beside the stack. Each row keeps its place while minimized or pinned. A window sent to a different workspace leaves its stack. A maximized or fullscreen window gets a separate column until restored. On a short display, extra rows temporarily occupy additional columns to leave room for the titles and content.
 
 ## Other layouts
 
