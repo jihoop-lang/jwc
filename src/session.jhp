@@ -116,16 +116,30 @@ fn add_window(a: *App, id: i64) {
         if program.space > 0 { space = program.space - 1 }
     }
     if parent != null { space = parent.space }
+    // A mapped dialog can precede its parent in the same dispatch.
+    // Always let reconciliation resolve its placement.
+    let info = metadata(w)
+    let rule = if w.transient_for == 0 { cfg.rule_for(&a.session.config, info.app_id, info.title) } else { null }
+    if rule != null && rule.space > 0 { space = rule.space - 1 }
+    if space < 0 || space >= m.spaces.len { return }
+    let offset = m.spaces[space].offset
     if !desk.add_window(m, id, space, w.width, w.height, parent != null) { return }
     let n = desk.find(m, id)
     n.fullscreen = w.fullscreen
     n.maximized = w.maximized
-    if n.fullscreen || n.maximized { desk.reveal(m, n.space) }
+    if rule != null {
+        cfg.place(m, n, rule, w.min_w, w.min_h, w.max_w, w.max_h)
+        // Insertion revealed a default column. Start again at the old
+        // viewport so a newly pinned utility does not scroll its peers.
+        m.spaces[space].offset = offset
+    }
+    if rule != null || n.fullscreen || n.maximized { desk.reveal(m, n.space) }
     for i in 0..way.MAX_WINDOWS {
         if m.windows[i].id == id {
             let t = &a.targets[i]
             *t = zeroed(Target)
             t.id = id
+            if rule != null { t.policy_serial = -1 }
             break
         }
     }

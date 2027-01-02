@@ -1,0 +1,58 @@
+fn read_rule(a: *mem.Arena, r: *Rule, v: *json.Value) -> str {
+    let err = fields(a, v, ["app_id", "title", "workspace", "pinned", "column_width", "size", "position"])
+    if err.len != 0 { return err }
+    if json.field(v, "app_id") != null {
+        r.app_id = setting(json.field(v, "app_id"), 256, true)
+        if r.app_id.len == 0 { return "expected an app_id of 1 to 256 bytes" }
+    }
+    if json.field(v, "title") != null {
+        r.title = setting(json.field(v, "title"), 256, true)
+        if r.title.len == 0 { return "expected a title substring of 1 to 256 bytes" }
+    }
+    if r.app_id.len == 0 && r.title.len == 0 { return "specify app_id or title" }
+    if json.field(v, "workspace") != null {
+        r.space = json.integer(json.field(v, "workspace"))
+        if r.space < 1 || r.space > desk.SPACES { return "workspace must be between 1 and 4" }
+    }
+    let pin = json.field(v, "pinned")
+    if pin != null {
+        if pin.kind != json.BOOLEAN { return "pinned must be a boolean" }
+        r.pinned = json.enabled(v, "pinned")
+    }
+    if json.field(v, "column_width") != null {
+        r.column_width = json.integer(json.field(v, "column_width"))
+        if r.column_width < 25 || r.column_width > 100 { return "column width must be between 25 and 100 percent" }
+    }
+    let size = json.field(v, "size")
+    if size != null {
+        r.width = json.integer(json.at(size, 0))
+        r.height = json.integer(json.at(size, 1))
+        if json.at(size, 2) != null || r.width < 164 || r.width > 8192 || r.height < 96 || r.height > 8192 {
+            return "size must be [width, height] between [164, 96] and [8192, 8192]"
+        }
+    }
+    let pos = json.field(v, "position")
+    if pos != null {
+        r.x = value_or(json.as_int(json.at(pos, 0)), -1)
+        r.y = value_or(json.as_int(json.at(pos, 1)), -1)
+        if json.at(pos, 2) != null || r.x < 0 || r.x > 100 || r.y < 0 || r.y > 100 {
+            return "position must be [x, y] in whole percentages from 0 to 100"
+        }
+        r.positioned = true
+    }
+    if r.space == 0 && pin == null && r.column_width == 0 && size == null && pos == null {
+        return "specify at least one placement setting"
+    }
+    ""
+}
+
+fn read_rules(a: *mem.Arena, c: *Config, rules: *json.Value) -> str {
+    if rules != null && rules.kind != json.ARRAY { return "rules must be an array" }
+    for i, v in json.children(rules) {
+        if i < 0 || i >= c.rules.len { return "at most 64 rules are supported" }
+        let reason = read_rule(a, &c.rules[i], v)
+        if reason.len > 0 { return format(a, f"rule {i+1}: {reason}") }
+        c.rule_count += 1
+    }
+    ""
+}

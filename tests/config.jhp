@@ -137,3 +137,65 @@ pub fn test_shortcuts(ctx: *Context) {
     expect(cfg.parse(ctx.mem, &c, "{\"plugin\":\"program\\n\"}").len != 0)
     expect_equal(c.shell, "kept")
 }
+
+// Require every matcher in a rule. An earlier exception can precede
+// a general application rule. Titles are literal UTF-8 substrings.
+pub fn test_rules(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    let raw: str = `{"rules":[
+        {"app_id":"org.example.app","title":"작업","workspace":3,"size":[480,330],
+         "position":[100,100],"pinned":true},
+        {"app_id":"org.example.app","workspace":2,"column_width":40},
+        {"title":"Picture-in-Picture","position":[0,0],"pinned":true}
+    ]}`
+    expect_equal(cfg.parse(ctx.mem, &c, raw), "")
+    expect_equal(c.rule_count, 3)
+    let first = cfg.rule_for(&c, "org.example.app", "문서 작업 1")
+    expect(first != null && first.space == 3 && first.pinned)
+    let second = cfg.rule_for(&c, "org.example.app", "")
+    expect(second != null && second.space == 2 && second.column_width == 40)
+    expect(cfg.rule_for(&c, "org.example.App", "작업") == null)
+    expect(cfg.rule_for(&c, "", "Picture-in-Picture").pinned)
+    expect(cfg.rule_for(&c, "", "picture-in-picture") == null)
+    var m = zeroed(desk.Model)
+    desk.size(&m, 1000, 600)
+    expect(desk.reserve(&m, desk.Insets { left: 10, top: 30, right: 20, bottom: 10, title: 30 }))
+    m.spaces[2].mode = desk.Grid
+    expect(desk.add(&m, 1, 2, 800, 500))
+    let n = desk.find(&m, 1)
+    cfg.place(&m, n, first, 600, 0, 0, 240)
+    expect(n.pinned && !desk.tiled(&m, n))
+    let r = desk.area(&m, n)
+    expect_equal(r.width, 600)
+    expect_equal(r.height, 270)
+    expect_equal(r.x, 380)
+    expect_equal(r.y, 320)
+    desk.size(&m, 640, 400)
+    expect_equal(desk.area(&m, n).x, 20)
+    desk.size(&m, 1000, 600)
+    expect(desk.area(&m, n) == r)
+}
+
+// An invalid rule must keep the entire previous profile, including
+// strings borrowed from its arena and all of its placement settings.
+pub fn test_invalid_rules(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    expect_equal(cfg.parse(ctx.mem, &c, `{"rules":[{"title":"keep","workspace":2}]}`), "")
+    for invalid in [`{}`, `{"workspace":1}`, `{"title":"x"}`, `{"title":"","app_id":"a","workspace":1}`,
+        `{"app_id":false,"pinned":true}`, `{"title":"a\u0000b","workspace":2}`, `{"title":"x","workspace":5}`,
+        `{"title":"x","pinned":1}`, `{"title":"x","pin":true}`, `{"title":"x","workspace":1,"workspace":2}`,
+        `{"title":"x","size":[163,96]}`, `{"title":"x","size":[164,95]}`, `{"title":"x","size":[500]}`,
+        `{"title":"x","size":[420,300,0]}`, `{"title":"x","size":[8193,300]}`,
+        `{"title":"x","column_width":101}`, `{"title":"x","position":[-1,0]}`,
+        `{"title":"x","position":[0,100.0]}`, `{"title":"x","position":["0",1]}`,
+        `{"title":"x","position":[0,101]}`, `{"title":"x","position":[10]}`] {
+        let raw = text.join(ctx.mem, [`{"rules":[`, str(invalid), "]}"], "")
+        expect(cfg.parse(ctx.mem, &c, raw).len != 0)
+    }
+    let many = text.repeat(ctx.mem, `{"app_id":"a","pinned":true},`, 64)
+    let raw = text.join(ctx.mem, [`{"rules":[`, many, `{"app_id":"x","workspace":2}]}`], "")
+    expect(cfg.parse(ctx.mem, &c, raw).len > 0)
+    expect(cfg.parse(ctx.mem, &c, `{"rules":false}`).len > 0)
+    expect_equal(c.rule_count, 1)
+    expect_equal(cfg.rule_for(&c, "", "keep").space, 2)
+}

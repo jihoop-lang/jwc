@@ -16,6 +16,10 @@ fn main(argc: i64, argv: **u8) -> i64 {
     let height = if argc >= 4 { dimension(argv[3]) } else { 320 }
     if name == null || width <= 0 || height <= 0 { return 2 }
     if !g.open(&w, name, width, height, argv + argc + 1) { return 3 }
+    if argc >= 5 {
+        let id = argv[4]
+        if id == null || !g.set_app_id(&w, str(id)) { return 3 }
+    }
     g.enable_keyboard(&w)
     let base = if str(name) == "Beta" { 0xdfb573 } else { 0x212326 }
     var color = base

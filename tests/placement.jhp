@@ -2,8 +2,33 @@ import "../testing/desktop.jhp" as desk
 import "../testing/desktop.jhp" { num, coord, key, active, space, window, panel, click }
 import jway.automation as way
 import std.json
-import std.task { Context }
+import std.task { Context, write }
 import std.testing { expect_equal }
+
+// Rule placement wins over a plugin and remains a one-time operation.
+// Check a real app ID and content size without a shell or a title bar.
+pub fn test_rules(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/rules.json")
+    write(ctx, path, `{"plugin":"examples/rules.jhp","rules":[
+        {"app_id":"org.example.editor","title":"Picture","workspace":3,
+         "pinned":true,"size":[424,216],"position":[100,0]}
+    ]}`)
+    let d = desk.open(ctx, ["--no-motion", "--layout", "grid", "--no-shell", "--config", path,
+            "--", desk.fixture(ctx), "Picture-in-Picture", "600", "360", "org.example.editor"])
+    let w = window(d, "Picture-in-Picture", fn v => num(v, "space") == 3 && json.enabled(v, "pinned") &&
+        coord(v, "size", 0) == 424 && coord(v, "size", 1) == 216)
+    expect_equal(coord(w, "frame", 0), 856)
+    expect_equal(coord(w, "frame", 1), 0)
+    expect_equal(num(space(d, 1), "windows"), 0)
+    let value = num(w, "id")
+    let id = format(ctx.mem, f"{value}")
+    desk.ctl(d, ["unpin", id])
+    desk.ctl(d, ["send", id, "1"])
+    desk.until(d, "status", fn raw => !json.enabled(json.decode(ctx.mem, raw), "plugin_pending"))
+    window(d, "Picture-in-Picture", fn v => num(v, "space") == 1 && !json.enabled(v, "pinned") &&
+        coord(v, "size", 0) == 1280)
+    desk.close(d)
+}
 
 // Move with Super still held, switch to resize and apply both changes once.
 pub fn test_move(ctx: *Context) {
