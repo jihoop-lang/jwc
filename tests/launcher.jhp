@@ -1,4 +1,5 @@
 import "../src/shell/apps.jhp" as apps
+import "../src/shell/search.jhp" as search
 import std.text
 import "../src/shell/actions.jhp" as act
 import "../src/protocol.jhp" as proto
@@ -97,6 +98,7 @@ pub fn test_rank() {
         catalog[i].argv = ["app"][..]
     }
     catalog[1].aliases = "브라우저 browse"
+    catalog[1].leads = "ㅂㄹㅇㅈ"
     act.with_apps(a, &r, &s, "firefox", catalog[..])
     expect_equal(r.count, 4)
     expect_equal(r.items[0].action, act.Command(proto.Activate(18)))
@@ -138,7 +140,20 @@ pub fn test_capacity() {
     expect_equal(r.items[0].title, "text")
     expect_equal(r.items[1].title, "text editor 0")
     expect_equal(r.items[63].title, "text editor 62")
-    act.with_apps(a, &r, &s, "@editor 89", catalog[..])
+    act.with_apps(a, &r, &s, "@editor 89 editor 89", catalog[..])
     expect_equal(r.count, 1)
     expect_equal(r.items[0].title, "text editor 89")
+}
+
+// Repeated initials can overlap. A phrase may span spaces within one
+// label while a separate alias cannot complete a partial phrase.
+pub fn test_initials() {
+    let a = mem.arena()
+    defer mem.release(a)
+    let key = search.initials(a, "가가가 나;가;너;프로그램")
+    expect_equal(key, "ㄱㄱㄱㄴ ㄱ ㄴ ㅍㄹㄱㄹ")
+    expect(search.score(["ㄱㄱㄴ"], "", "", "", key) > 0)
+    expect(search.score(["ㄴㅍ"], "", "", "", key) < 0)
+    let query = search.terms(a, "Foo  fOo  한글   한글")
+    expect_equal(query, ["foo", "한글"][..])
 }

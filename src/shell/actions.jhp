@@ -58,7 +58,8 @@ fn rank(a: *mem.Arena, query: []str, title: str, aliases: str, alternate: str, p
     if query.len == 0 { return 0 }
     let name = text.casefold_nfc(a, title)
     let other = if title == alternate { "" } else { text.casefold_nfc(a, alternate) }
-    let score = search.score(query, name, other, text.casefold_nfc(a, aliases))
+    let leads = if search.needs_initials(query) { search.initials(a, text.join(a, [name, other, aliases], ";")) } else { "" }
+    let score = search.score(query, name, other, text.casefold_nfc(a, aliases), leads)
     // Preserve the preference for matching windows and configured apps.
     // A weak abbreviation should never displace a direct match.
     if score >= 100 { score + 200 * priority } else { score }
@@ -73,7 +74,7 @@ fn offer(a: *mem.Arena, r: *Result, query: []str, title: str, alias: str, hint: 
 fn installed(a: *mem.Arena, r: *Result, query: []str, catalog: []apps.Application) {
     for app in catalog {
         if query.len == 0 && r.count >= r.items.len { break }
-        let score = search.score(query, app.key, app.alternate, app.aliases)
+        let score = search.score(query, app.key, app.alternate, app.aliases, app.leads)
         if score < 0 { continue }
         let hint = if r.ko { format(a, f"앱  ·  {app.program}") } else { format(a, f"App  ·  {app.program}") }
         add(r, score, app.name, hint, marks.Shared(app.icon), Command(shell.Launch(app.argv, app.cwd)))
@@ -97,7 +98,7 @@ pub fn with_apps(a: *mem.Arena, r: *Result, s: *shell.State, raw: str, catalog: 
     }
     let only = clean.len > 0 && clean[0] == '@'
     let input = if only && clean.len > 0 { str(clean[1..]) } else { clean }
-    let query = text.collect(a, text.unicode_words(text.casefold_nfc(a, input)))
+    let query = search.terms(a, input)
     if only { installed(a, r, query, catalog); return }
     var storage = zeroed(desk.Order)
     let order = desk.ordered(m, -1, true, true, &storage)

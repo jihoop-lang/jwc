@@ -1,6 +1,8 @@
 // Search keys are already case-folded and NFC-normalized. Avoid making
 // a new copy of the installed catalog on each keypress or pointer motion.
 import std.option { value_or }
+import std.arena as mem
+import std.string { append, view }
 import std.text
 import std.utf8
 import "../layout.jhp" { min, max }
@@ -17,32 +19,55 @@ fn literal(term: str, key: str) -> i64 {
     140
 }
 
-// Korean keyboard initials, in the same order as the Unicode syllable
-// blocks. For example ㅁㅇㅅㅍㄷ matches 마우스패드.
-fn initial(syllable: i64) -> i64 {
-    let letters = [0x3131, 0x3132, 0x3134, 0x3137, 0x3138, 0x3139, 0x3141,
-        0x3142, 0x3143, 0x3145, 0x3146, 0x3147, 0x3148, 0x3149, 0x314a, 0x314b, 0x314c, 0x314d, 0x314e]
-    if syllable < 0xac00 || syllable > 0xd7a3 { return 0 }
-    let slot = (syllable - 0xac00) / 588
-    if slot < 0 || slot >= letters.len { 0 } else { letters[slot] }
+// Only repeated query terms are redundant. Every distinct term must
+// match the same result, even beyond the first visible page.
+pub fn terms(a: *mem.Arena, raw: str) -> []str {
+    let words = text.collect(a, text.unicode_words(text.casefold_nfc(a, raw)))
+    var count = 0
+    for i, word in words {
+        if count < 0 || count > i || count >= words.len { break }
+        var repeat = false
+        for previous in words[..count] { if word == previous { repeat = true; break } }
+        if !repeat { words[count] = word; count += 1 }
+    }
+    if count < 0 || count > words.len { return words }
+    words[..count]
 }
 
-fn initials(term: str, key: str) -> bool {
-    if term.len < 6 { return false }
-    let first = utf8.decode_at(term, 0)
-    if first.code < 0x3131 || first.code > 0x314e { return false }
-    var at = 0
-    for ch in text.chars(key) {
-        let c = utf8.decode_slice(ch).code
-        if c == 32 { continue }
-        let lead = initial(c)
-        let expected = utf8.decode_at(term, at)
-        if lead != 0 && lead == expected.code {
-            at += expected.width
-            if at >= term.len { return true }
-        } else { at = if lead == first.code { first.width } else { 0 } }
-    }
+fn initial_query(term: str) -> bool {
+    if term.len < 6 || term[0] != 0xe3 { return false }
+    let first = utf8.decode_at(term, 0).code
+    first >= 0x3131 && first <= 0x314e
+}
+
+pub fn needs_initials(query: []str) -> bool {
+    for term in query { if initial_query(term) { return true } }
     false
+}
+
+// Index Korean initials once. Skip spaces in a phrase, preserving the
+// boundaries between names and aliases. ㅁㅇㅅㅍㄷ matches 마우스패드.
+pub fn initials(a: *mem.Arena, key: str) -> str {
+    let letters = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+    let alphabet = str(letters)
+    let b = mem.buffer(a)
+    var gap = false
+    var pos = 0
+    while pos >= 0 && pos < key.len {
+        let c = key[pos]
+        if c == ' ' { pos += 1; continue }
+        // U+AC00..U+D7A3 starts with EA..ED in UTF-8.
+        if c < 0xea || c > 0xed { gap = true; pos += 1; continue }
+        let scalar = utf8.decode_at(key, pos)
+        pos += scalar.width
+        if !scalar.valid || scalar.code < 0xac00 || scalar.code > 0xd7a3 { gap = true; continue }
+        let start = (scalar.code - 0xac00) / 588 * 3
+        if start < 0 || start + 3 > alphabet.len { continue }
+        if gap && b.len > 0 { mem.push(b, 32) }
+        append(b, alphabet[start..start+3])
+        gap = false
+    }
+    str(view(b))
 }
 
 // Short Latin abbreviations like "frfx" should not pick up distant
@@ -70,14 +95,14 @@ fn abbreviation(term: str, key: str) -> i64 {
 
 // Every word has to match the same result. Keep any abbreviation below
 // full matches, then use the average strength to order the remaining ties.
-pub fn score(query: []str, name: str, other: str, aliases: str) -> i64 {
+pub fn score(query: []str, name: str, other: str, aliases: str, leads: str) -> i64 {
     if query.len == 0 { return 0 }
     var total = 0
     var weakest = 220
     for term in query {
         var points = max(literal(term, name), literal(term, other))
-        points = max(points, literal(term, aliases) - 40)
-        if points == 0 && (initials(term, name) || initials(term, other) || initials(term, aliases)) { points = 90 }
+        if points < 180 { points = max(points, literal(term, aliases) - 40) }
+        if points == 0 && initial_query(term) && text.contains(leads, term) { points = 90 }
         if points == 0 { points = max(abbreviation(term, name), abbreviation(term, other)) }
         if points == 0 { return -1 }
         weakest = min(weakest, points)

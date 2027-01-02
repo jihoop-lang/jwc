@@ -11,9 +11,10 @@ import std.text
 import std.utf8
 import std.vec
 import "../protocol.jhp" as proto
+import "search.jhp" as search
 
 pub struct Application {
-    id: str, name: str, program: str, key: str, alternate: str, aliases: str, icon: icons.Icon
+    id: str, name: str, program: str, key: str, alternate: str, aliases: str, leads: str, icon: icons.Icon
     argv: []str, cwd: str
 }
 
@@ -224,7 +225,7 @@ fn executable(a: *mem.Arena, ctx: Context, cwd: *u8, name: str) -> bool {
 }
 
 fn labels(a: *mem.Arena, group: Localized) -> str {
-    text.join(a, [group.base, group.ko, group.kr, group.en, group.us], " ")
+    text.join(a, [group.base, group.ko, group.kr, group.en, group.us], ";")
 }
 
 pub fn parse(a: *mem.Arena, ctx: Context, source: str, id: str, file: str, out: *Application) -> bool {
@@ -259,11 +260,12 @@ pub fn parse(a: *mem.Arena, ctx: Context, source: str, id: str, file: str, out: 
         command = vec.view(wrap)
     }
     if !proto.launchable(command, e.cwd) { return false }
-    let hints = text.join(a, [id, program, labels(a, e.name), labels(a, e.generic), labels(a, e.keywords)], " ")
+    let hints = text.join(a, [id, program, labels(a, e.name), labels(a, e.generic), labels(a, e.keywords)], ";")
     if hints.len > 8192 { return false }
     let other = title(&e.name, !ctx.ko)
     *out = Application { id, name, program, key: text.casefold_nfc(a, name),
         alternate: if other == name { "" } else { text.casefold_nfc(a, other) },
-        aliases: text.casefold_nfc(a, hints), icon: symbol(&e), argv: command, cwd: e.cwd }
+        aliases: text.casefold_nfc(a, hints), leads: search.initials(a, hints),
+        icon: symbol(&e), argv: command, cwd: e.cwd }
     true
 }
