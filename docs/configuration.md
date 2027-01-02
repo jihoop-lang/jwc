@@ -81,5 +81,7 @@ Each chord overrides exactly one default. Other shortcuts remain available. Use 
 | Desktop | `launcher`, `overview`, `settings`, `shortcuts`, `terminal`, `show-desktop`, `toggle-motion`, `reload-config`, `end-session` |
 | Windows | `window-menu`, `next-window`, `prev-window`, `move`, `resize`, `maximize`, `restore`, `pin`, `fullscreen`, `minimize`, `close` |
 | Placement | `cycle-layout`, `layout-float`, `layout-master`, `layout-grid`, `layout-scroll`, `narrower`, `wider`, `center-column` |
+| Navigate and swap | `focus-left`, `focus-right`, `focus-up`, `focus-down`, `swap-left`, `swap-right`, `swap-up`, `swap-down` |
+| [Stack columns](columns.md) | `join-left`, `join-right`, `split-left`, `split-right` |
 | Change workspace | `workspace-1`–`workspace-4`, `workspace-next`, `workspace-prev`, `workspace-back` |
 | Send and follow | `send-1`–`send-4`, `send-next`, `send-prev`, `send-back` |

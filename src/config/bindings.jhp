@@ -37,6 +37,18 @@ fn named_binding(name: str) -> Binding {
     if name == "narrower" { return builtin("[") }
     if name == "wider" { return builtin("]") }
     if name == "center-column" { return builtin("c") }
+    if name == "focus-left" { return builtin("h") }
+    if name == "focus-down" { return builtin("j") }
+    if name == "focus-up" { return builtin("k") }
+    if name == "focus-right" { return builtin("l") }
+    if name == "swap-left" { return shifted("h") }
+    if name == "swap-down" { return shifted("j") }
+    if name == "swap-up" { return shifted("k") }
+    if name == "swap-right" { return shifted("l") }
+    if name == "join-left" { return builtin("i") }
+    if name == "join-right" { return shifted("i") }
+    if name == "split-left" { return shifted("o") }
+    if name == "split-right" { return builtin("o") }
     if name == "next-window" { return Cycle(1) }
     if name == "prev-window" { return Cycle(-1) }
     if name == "toggle-motion" { return Motion }

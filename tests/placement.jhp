@@ -1,10 +1,47 @@
 import "../testing/desktop.jhp" as desk
+import "../src/profile.jhp" as jwc
 import "../testing/desktop.jhp" { num, coord, key, active, space, window, panel, click }
 import jway.automation as way
 import std.json
 import std.task { Context, write }
 import std.testing { expect_equal }
 import std.text { join }
+
+// Remapped column operations use the action's direction even when the
+// trigger has the opposite Shift state or the native key launches an app.
+pub fn test_bound_columns(ctx: *Context) {
+    let exe = desk.fixture(ctx)
+    var alpha = jwc.app("Alpha", [exe, "Alpha"])
+    alpha.autostart = true
+    var beta = jwc.app("Beta", [exe, "Beta"])
+    beta.key = "h"
+    let p = jwc.profile([jwc.workspace("Columns", jwc.Scroll)], [alpha, beta])
+    let keys = [
+        jwc.bind("Super+Shift+F1", "join-left"), jwc.bind("Super+Shift+F2", "focus-up"),
+        jwc.bind("Super+F3", "swap-down"), jwc.bind("Super+Shift+F4", "split-right"),
+        jwc.bind("Super+Shift+Left", "focus-left"), jwc.bind("Super+F6", "swap-right")
+    ]
+    let path = format(ctx.mem, f"{ctx.tmp}/columns.json")
+    write(ctx, path, jwc.encode_with(ctx.mem, p, zeroed([]jwc.Rule), keys))
+    let d = desk.open(ctx, ["--no-motion", "--no-shell", "--config", path])
+    active(d, "Alpha")
+    key(d, "Super+h")
+    active(d, "Beta")
+    key(d, "Super+Shift+F1")
+    window(d, "Beta", fn w => num(w, "row") == 2)
+    key(d, "Super+Shift+F2")
+    active(d, "Alpha")
+    key(d, "Super+F3")
+    window(d, "Alpha", fn w => num(w, "row") == 2)
+    key(d, "Super+Shift+F4")
+    window(d, "Alpha", fn w => num(w, "column") == 2)
+    key(d, "Super+Shift+Left")
+    active(d, "Beta")
+    key(d, "Super+F6")
+    window(d, "Beta", fn w => num(w, "column") == 2)
+    expect_equal(num(space(d, 1), "windows"), 2)
+    desk.close(d)
+}
 
 // Shift belongs to the chosen command, not the physical trigger. An
 // app and a compositor action can share the same key in different layers.

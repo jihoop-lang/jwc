@@ -81,5 +81,7 @@ cp examples/live.json "$dir/profile.json"
 | 데스크톱 | `launcher`, `overview`, `settings`, `shortcuts`, `terminal`, `show-desktop`, `toggle-motion`, `reload-config`, `end-session` |
 | 창 관리 | `window-menu`, `next-window`, `prev-window`, `move`, `resize`, `maximize`, `restore`, `pin`, `fullscreen`, `minimize`, `close` |
 | 배치 | `cycle-layout`, `layout-float`, `layout-master`, `layout-grid`, `layout-scroll`, `narrower`, `wider`, `center-column` |
+| 창 선택과 위치 교환 | `focus-left`, `focus-right`, `focus-up`, `focus-down`, `swap-left`, `swap-right`, `swap-up`, `swap-down` |
+| [열 합치기와 분리](columns.ko.md) | `join-left`, `join-right`, `split-left`, `split-right` |
 | 공간 전환 | `workspace-1`~`workspace-4`, `workspace-next`, `workspace-prev`, `workspace-back` |
 | 창과 함께 이동 | `send-1`~`send-4`, `send-next`, `send-prev`, `send-back` |
