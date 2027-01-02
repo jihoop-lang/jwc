@@ -1,0 +1,267 @@
+// Parse one freedesktop application. Values and expanded arguments borrow
+// the input and the caller's arena. Reading an entry never runs a program.
+import gui.icons as icons
+import libjihoop.linux as os
+import std.arena as mem
+import std.option { value_or }
+import std.path
+import std.process
+import std.string { append, to_c, view }
+import std.text
+import std.utf8
+import std.vec
+import "../protocol.jhp" as proto
+
+pub struct Application {
+    id: str, name: str, program: str, key: str, aliases: str, icon: icons.Icon
+    argv: []str, cwd: str
+}
+
+pub struct Context { ko: bool, desktops: str, path: *u8 }
+
+struct Localized { base: str, en: str, us: str, ko: str, kr: str }
+struct Entry {
+    name: Localized, generic: Localized, keywords: Localized
+    kind: str, exec: str, check: str, cwd: str, icon: str, terminal: str
+    categories: str, only: str, except: str
+}
+
+fn localized(item: *Localized, suffix: str) -> *str {
+    if suffix == "" { return &item.base }
+    if suffix == "[ko]" { return &item.ko }
+    if suffix == "[ko_KR]" { return &item.kr }
+    if suffix == "[en]" { return &item.en }
+    if suffix == "[en_US]" { return &item.us }
+    null
+}
+
+fn field(e: *Entry, key: str) -> *str {
+    if key.len >= 4 && text.starts_with(key, "Name") { return localized(&e.name, str(key[4..])) }
+    if key.len >= 11 && text.starts_with(key, "GenericName") { return localized(&e.generic, str(key[11..])) }
+    if key.len >= 8 && text.starts_with(key, "Keywords") { return localized(&e.keywords, str(key[8..])) }
+    if key == "Exec" { return &e.exec }
+    if key == "Type" { return &e.kind }
+    if key == "Icon" { return &e.icon }
+    if key == "TryExec" { return &e.check }
+    if key == "Path" { return &e.cwd }
+    if key == "Terminal" { return &e.terminal }
+    if key == "Categories" { return &e.categories }
+    if key == "OnlyShowIn" { return &e.only }
+    if key == "NotShowIn" { return &e.except }
+    null
+}
+
+fn title(names: *Localized, ko: bool) -> str {
+    if ko && names.kr.len > 0 { return names.kr }
+    if ko && names.ko.len > 0 { return names.ko }
+    if names.us.len > 0 { return names.us }
+    if names.en.len > 0 { return names.en }
+    names.base
+}
+
+pub fn printable(value: str) -> bool {
+    var pos = 0
+    while pos < value.len {
+        let ch = utf8.decode_at(value, pos)
+        if !ch.valid || ch.code < 32 || ch.code == 127 { return false }
+        pos += ch.width
+    }
+    true
+}
+
+// Desktop strings are unescaped once before interpreting Exec quoting.
+// A backslash in a quoted argument therefore takes four backslashes.
+fn decode(a: *mem.Arena, raw: str) -> str {
+    if !text.contains(raw, "\\") { return raw }
+    let b = mem.buffer(a)
+    var escape = false
+    for byte in raw {
+        if escape {
+            if byte == 's' { mem.push(b, 32) }
+            else if byte == 't' { mem.push(b, 9) }
+            else if byte == 'n' { mem.push(b, 10) }
+            else if byte == 'r' { mem.push(b, 13) }
+            else if byte == '\\' || byte == ';' { mem.push(b, byte as i64) }
+            else { return "" }
+            escape = false
+        } else if byte == '\\' { escape = true }
+        else { mem.push(b, byte as i64) }
+    }
+    if escape { "" } else { str(view(b)) }
+}
+
+fn read(a: *mem.Arena, source: str, e: *Entry) -> bool {
+    var main = false
+    for raw in text.lines(source) {
+        let line = text.trim(raw)
+        if line.len == 0 || line[0] == '#' { continue }
+        if line[0] == '[' {
+            if main { break } // [Desktop Action ...] has its own Exec.
+            if line != "[Desktop Entry]" { return false }
+            main = true
+            continue
+        }
+        let pos = value_or(text.index_of(line, "="), -1)
+        if !main || pos < 1 || pos >= line.len { return false }
+        let key = text.trim(str(line[..pos]))
+        let raw = text.trim(str(line[pos+1..]))
+        if key == "Hidden" || key == "NoDisplay" {
+            if raw != "false" { return false }
+            continue
+        }
+        let target = field(e, key)
+        if target == null || raw.len == 0 { continue }
+        if (*target).len != 0 || raw.len > 8192 { return false }
+        let value = decode(a, raw)
+        if value.len == 0 { return false }
+        if key != "Exec" && !printable(value) { return false }
+        *target = value
+    }
+    main && e.kind == "Application" && e.name.base.len > 0 && e.exec.len > 0 &&
+        (e.terminal == "" || e.terminal == "false" || e.terminal == "true")
+}
+
+fn matches(desktops: str, list: str) -> bool {
+    for name in text.split(list, ";") {
+        if name.len == 0 { continue }
+        for active in text.split(desktops, ":") { if name == active { return true } }
+    }
+    false
+}
+
+fn symbol(e: *Entry) -> icons.Icon {
+    if e.terminal == "true" { return icons.Terminal }
+    for category in text.split(e.categories, ";") {
+        if category == "TerminalEmulator" { return icons.Terminal }
+        if category == "TextEditor" || category == "WordProcessor" { return icons.File }
+        if category == "FileManager" { return icons.Folder }
+        if category == "Graphics" || category == "Photography" { return icons.Image }
+        if category == "Settings" { return icons.Settings }
+    }
+    icons.Window
+}
+
+// Expand codes after tokenization so a substituted name or path stays
+// one argument even when it contains quotes, whitespace or percent signs.
+struct Expansion { name: str, icon: str, path: str, files: bool }
+fn expand(a: *mem.Arena, words: *vec.Vec(str), token: str, v: *Expansion) -> bool {
+    if token == "%f" || token == "%F" || token == "%u" || token == "%U" {
+        // The launcher supplies no selected files or URLs.
+        if words.len == 0 || v.files { return false }
+        v.files = true
+        return true
+    }
+    if token == "%i" {
+        if words.len == 0 { return false }
+        if v.icon.len > 0 { vec.push(words, "--icon"); vec.push(words, v.icon) }
+        return words.len <= proto.MAX_ARGS
+    }
+    if token == "%d" || token == "%D" || token == "%n" || token == "%N" ||
+        token == "%v" || token == "%m" { return words.len > 0 }
+    var arg = token
+    if text.contains(token, "%") {
+        let b = mem.buffer(a)
+        var code = false
+        for c in token {
+            if code {
+                if c == '%' { mem.push(b, 37) }
+                else if c == 'c' && words.len > 0 { append(b, v.name) }
+                else if c == 'k' && words.len > 0 { append(b, v.path) }
+                else { return false }
+                code = false
+            } else if c == '%' { code = true }
+            else { mem.push(b, c as i64) }
+            if b.len > 4096 { return false }
+        }
+        if code { return false }
+        arg = str(view(b))
+    }
+    if arg.len > 4096 || words.len >= proto.MAX_ARGS { return false }
+    if words.len == 0 && (arg.len == 0 || text.contains(arg, "=")) { return false }
+    vec.push(words, arg)
+    true
+}
+
+fn reserved(c: u8) -> bool {
+    c == '\'' || c == '\\' || c == '$' || c == 96 || c == '>' || c == '<' ||
+        c == '~' || c == '|' || c == '&' || c == ';' || c == '#' || c == '*' ||
+        c == '?' || c == '(' || c == ')'
+}
+
+fn arguments(a: *mem.Arena, source: str, v: *Expansion, words: *vec.Vec(str)) -> bool {
+    var token = mem.buffer(a)
+    var quoted = false
+    var escape = false
+    var started = false
+    for c in source {
+        if escape {
+            if c != '\\' && c != '"' && c != '$' && c != 96 { return false }
+            escape = false
+        } else if c == '"' {
+            quoted = !quoted
+            started = true
+            continue
+        } else if quoted && c == '\\' { escape = true; continue }
+        else if !quoted && (c == ' ' || c == '\t') {
+            if !started { continue }
+            if !expand(a, words, str(view(token)), v) { return false }
+            started = false
+            token = mem.buffer(a)
+            continue
+        } else if !quoted && reserved(c) { return false }
+        if c < 32 || c == 127 { return false }
+        started = true
+        mem.push(token, c as i64)
+    }
+    if quoted || escape { return false }
+    if started && !expand(a, words, str(view(token)), v) { return false }
+    words.len > 0
+}
+
+fn executable(a: *mem.Arena, ctx: Context, cwd: *u8, name: str) -> bool {
+    if name.len == 0 || (name[0] != '/' && text.contains(name, "/")) { return false }
+    process.resolve(a, cwd, ctx.path, to_c(a, name)) != null
+}
+
+fn labels(a: *mem.Arena, group: Localized) -> str {
+    text.join(a, [group.base, group.ko, group.kr, group.en, group.us], " ")
+}
+
+pub fn parse(a: *mem.Arena, ctx: Context, source: str, id: str, file: str, out: *Application) -> bool {
+    var e = zeroed(Entry)
+    if !read(a, source, &e) { return false }
+    if e.only.len > 0 && (e.except.len > 0 || !matches(ctx.desktops, e.only)) { return false }
+    if e.except.len > 0 && matches(ctx.desktops, e.except) { return false }
+    let name = title(&e.name, ctx.ko)
+    if name.len > 512 || e.icon.len > 4096 { return false }
+    var cwd: *u8 = null
+    if e.cwd.len > 0 {
+        if e.cwd.len >= 4096 || e.cwd[0] != '/' { return false }
+        cwd = to_c(a, e.cwd)
+        if os.os_file_info(cwd, true).kind != os.OS_DIRECTORY { return false }
+    }
+    if e.check.len > 0 && !executable(a, ctx, cwd, e.check) { return false }
+    let words = vec.new(str, a)
+    var v = Expansion { name, icon: e.icon, path: file, files: false }
+    if !arguments(a, e.exec, &v, words) { return false }
+    let argv = vec.view(words)
+    for arg in argv { if !printable(arg) { return false } }
+    if argv.len == 0 || !executable(a, ctx, cwd, argv[0]) { return false }
+    let base = path.base(to_c(a, argv[0]))
+    if base == null { return false }
+    let program = str(base)
+    var command: []str = argv
+    if e.terminal == "true" {
+        if argv.len > proto.MAX_ARGS - 4 || !executable(a, ctx, cwd, "jterm") { return false }
+        let wrap = vec.new(str, a)
+        vec.append(wrap, ["jterm", "--title", name, "--"])
+        vec.append(wrap, argv)
+        command = vec.view(wrap)
+    }
+    if !proto.launchable(command, e.cwd) { return false }
+    let hints = text.join(a, [id, program, labels(a, e.name), labels(a, e.generic), labels(a, e.keywords)], " ")
+    if hints.len > 8192 { return false }
+    *out = Application { id, name, program, key: text.casefold_nfc(a, name),
+        aliases: text.casefold_nfc(a, hints), icon: symbol(&e), argv: command, cwd: e.cwd }
+    true
+}

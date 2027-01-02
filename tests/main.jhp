@@ -8,3 +8,4 @@ pub import "control.jhp" as control
 pub import "config.jhp" as config
 pub import "protocol.jhp" as protocol
 pub import "appearance.jhp" as appearance
+pub import "apps.jhp" as apps

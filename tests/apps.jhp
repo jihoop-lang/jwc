@@ -1,0 +1,119 @@
+import "../src/shell/apps.jhp" as apps
+import std.directory
+import std.string { to_c }
+import std.arena as mem
+import std.task as task
+import std.testing { expect, expect_equal, fail }
+import std.text
+import "../src/shell/desktop_entry.jhp" as entry
+
+fn parse(a: *mem.Arena, raw: str, ko: bool, out: *entry.Application) -> bool {
+    let ctx = entry.Context { ko, desktops: "JWC:Custom", path: "/usr/bin:/bin" }
+    entry.parse(a, ctx, raw, "example", "/path to/Example.desktop", out)
+}
+
+// Fields expand once after tokenization. A localized name is never a
+// source of further field codes or shell expansion.
+pub fn test_fields(ctx: *task.Context) {
+    let source = "# one application\r\n[Desktop Entry]\r\nType=Application\r\nName=Base\nName[ko]=앱\nName[ko_KR]=우리\\s앱 %k\nName[en]=English Name\nGenericName[ko]=문서 편집기\nKeywords=word;example;\nOnlyShowIn=Custom;Other;\nTryExec=/bin/echo\nIcon=Example Icon\nExec=echo \"hello  world\" \"\" %c %k %i %% --title=%c \"$HOME *\" %F\n[Desktop Action other]\nExec=/bin/false\nName=Other\n"
+    var out = zeroed(entry.Application)
+    expect(parse(ctx.mem, source, true, &out))
+    expect_equal(out.name, "우리 앱 %k")
+    expect_equal(out.program, "echo")
+    expect(text.contains(out.aliases, "english name") && text.contains(out.aliases, "문서 편집기"))
+    let expected = ["echo", "hello  world", "", "우리 앱 %k", "/path to/Example.desktop", "--icon",
+        "Example Icon", "%", "--title=우리 앱 %k", "$HOME *"]
+    expect_equal(out.argv, expected[..])
+    expect(parse(ctx.mem, source, false, &out))
+    expect_equal(out.name, "English Name")
+    expect(text.contains(out.aliases, "우리 앱"))
+}
+
+// Malformed, hidden and desktop-specific entries never become launch requests.
+pub fn test_filter(ctx: *task.Context) {
+    let header = "[Desktop Entry]\nType=Application\nName=Visible\n"
+    var out = zeroed(entry.Application)
+    for bad in ["Hidden=true\n", "NoDisplay=true\n", "OnlyShowIn=Other;\n", "NotShowIn=JWC;\n",
+            "TryExec=/no/jwc/test/tool\n", "Path=relative\n", "Terminal=maybe\n", "Exec=echo\n",
+            "Name=duplicate\n", "Name[ko]=bad\\nlabel\n", "Icon=a\x00b\n"] {
+        let src = format(ctx.mem, f"{header}{bad}Exec=echo\n")
+        if parse(ctx.mem, src, true, &out) { fail(format(ctx.mem, f"accepted {bad}")) }
+    }
+    for cmd in ["", "echo %Z", "echo %", "echo %u %F", "echo \"unfinished", "echo a | other",
+            "echo \"bad\\\\q\"", "echo xxx%F", "echo bad\\q", "%f echo", "%c", "./echo", "/missing/x", "echo bad\x00arg"] {
+        let src = format(ctx.mem, f"{header}Exec={cmd}\n")
+        if parse(ctx.mem, src, false, &out) { fail(format(ctx.mem, f"accepted {cmd}")) }
+    }
+    for cmd in ["echo", "echo %f", "echo %U", "echo %v %i %m"] {
+        let src = format(ctx.mem, f"{header}Exec={cmd}\n")
+        expect(parse(ctx.mem, src, false, &out))
+        expect_equal(out.argv.len, 1)
+    }
+}
+
+// Per-user desktop files and tombstones override the same ID at any
+// lower-priority root. Nested IDs and English/Korean sort order are stable.
+pub fn test_precedence(ctx: *task.Context) {
+    let home = format(ctx.mem, f"{ctx.tmp}/user/.local/share")
+    let first = format(ctx.mem, f"{ctx.tmp}/system")
+    let last = format(ctx.mem, f"{ctx.tmp}/last")
+    for dir in [home, first, last] {
+        expect(directory.create_all(ctx.mem, to_c(ctx.mem, format(ctx.mem, f"{dir}/applications/brand")), false))
+    }
+    task.set_env(ctx, "HOME", format(ctx.mem, f"{ctx.tmp}/user"))
+    task.set_env(ctx, "XDG_DATA_HOME", "relative")
+    task.set_env(ctx, "XDG_DATA_DIRS", format(ctx.mem, f"{first}:ignored:{last}:{first}"))
+    task.set_env(ctx, "XDG_CURRENT_DESKTOP", "JWC")
+    let data = "[Desktop Entry]\nType=Application\nExec=/bin/echo %c\n"
+    task.write(ctx, format(ctx.mem, f"{home}/applications/brand-app.desktop"), format(ctx.mem, f"{data}Name=Zebra\nName[ko]=얼룩말\n"))
+    task.write(ctx, format(ctx.mem, f"{first}/applications/brand/app.desktop"), format(ctx.mem, f"{data}Name=Overridden\n"))
+    task.write(ctx, format(ctx.mem, f"{home}/applications/gone.desktop"), "[Desktop Entry]\nHidden=true\n")
+    task.write(ctx, format(ctx.mem, f"{first}/applications/gone.desktop"), format(ctx.mem, f"{data}Name=Deleted\n"))
+    task.write(ctx, format(ctx.mem, f"{first}/applications/brand/tool.desktop"), format(ctx.mem, f"{data}Name=apple\nName[ko]=사과\n"))
+    task.write(ctx, format(ctx.mem, f"{last}/applications/brand-tool.desktop"), format(ctx.mem, f"{data}Name=Outdated\n"))
+    task.write(ctx, format(ctx.mem, f"{last}/applications/pear.desktop"), format(ctx.mem, f"{data}Name=Pear\nName[ko]=배\n"))
+    let en = apps.catalog(ctx, false)
+    if en.len != 3 { fail("wrong number of installed apps") }
+    expect_equal(en[0].name, "apple")
+    expect_equal(en[0].id, "brand-tool")
+    expect_equal(en[1].name, "Pear")
+    expect_equal(en[2].name, "Zebra")
+    let ko = apps.catalog(ctx, true)
+    if ko.len != 3 { fail("wrong number of localized apps") }
+    expect_equal(ko[0].name, "배")
+    expect_equal(ko[1].name, "사과")
+    expect_equal(ko[2].name, "얼룩말")
+    expect_equal(ko[2].argv, ["/bin/echo", "얼룩말"][..])
+}
+
+// A terminal application uses Jterm's argument delimiter. Unavailable
+// executables are omitted and no terminal is started during discovery.
+pub fn test_terminal(ctx: *task.Context) {
+    let bin = format(ctx.mem, f"{ctx.tmp}/programs with spaces")
+    expect(directory.create_all(ctx.mem, to_c(ctx.mem, bin), false))
+    let source = format(ctx.mem, f"[Desktop Entry]\nType=Application\nTerminal=true\nPath={bin}\nName=View logs\nExec=echo \"*.log\" \"hello world\"\n")
+    var out = zeroed(entry.Application)
+    var cfg = entry.Context { ko: false, desktops: "JWC", path: "/usr/bin:/bin" }
+    expect(!entry.parse(ctx.mem, cfg, source, "test", "/test.desktop", &out))
+    task.run(ctx, ["ln", "-s", "/bin/echo", format(ctx.mem, f"{bin}/jterm")])
+    cfg.path = to_c(ctx.mem, format(ctx.mem, f"{bin}:/usr/bin:/bin"))
+    expect(entry.parse(ctx.mem, cfg, source, "test", "/test.desktop", &out))
+    expect_equal(out.cwd, bin)
+    expect_equal(out.argv, ["jterm", "--title", "View logs", "--", "echo", "*.log", "hello world"][..])
+}
+
+// Quoted backslashes are decoded at the desktop-value and Exec layers.
+// Expansion and aggregate argument counts are bounded independently.
+pub fn test_quoting(ctx: *task.Context) {
+    let header = "[Desktop Entry]\nType=Application\nName=Editor\nExec="
+    var out = zeroed(entry.Application)
+    let quoted = "echo \"slash\\\\\\\\tail\" \"quote\\\\\"inside\" \"\\\\$HOME\""
+    expect(parse(ctx.mem, format(ctx.mem, f"{header}{quoted}"), false, &out))
+    expect_equal(out.argv, ["echo", "slash\\tail", "quote\"inside", "$HOME"][..])
+    let many = text.repeat(ctx.mem, " x", 64)
+    let long = text.repeat(ctx.mem, "x", 4097)
+    let large = text.repeat(ctx.mem, "%k", 256)
+    for input in [many, long, large] {
+        expect(!parse(ctx.mem, format(ctx.mem, f"{header}echo {input}"), false, &out))
+    }
+}

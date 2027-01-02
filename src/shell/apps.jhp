@@ -1,0 +1,137 @@
+// XDG directories are searched in precedence order. Keep only validated,
+// folded app metadata and literal argv in the long-lived shell arena.
+import libjihoop.linux as os
+import std.arena as mem
+import std.bytes
+import std.directory
+import std.env
+import std.file
+import std.hashmap
+import std.path
+import std.slice { clone }
+import std.sort
+import std.string
+import std.string { to_c, view }
+import std.task as task
+import std.text
+import std.vec
+import "desktop_entry.jhp" as entry
+pub import "desktop_entry.jhp" { Application }
+
+const FILE_LIMIT = 128 * 1024
+const BYTE_LIMIT = 16 * 1024 * 1024
+const NODE_LIMIT = 4096
+const APP_LIMIT = 1024
+
+struct Scan {
+    temp: *mem.Arena, scratch: *mem.Arena, store: *mem.Arena, ctx: entry.Context
+    seen: *hashmap.Map(str, bool), apps: *vec.Vec(Application)
+    directories: i64, nodes: i64, bytes: i64, saved: i64
+}
+
+fn hash(name: str) -> i64 { string.hash(name) }
+fn equal(left: str, right: str) -> bool { left == right }
+fn less(left: *u8, right: *u8) -> bool { bytes.compare(left, right) < 0 }
+
+fn earlier(left: Application, right: Application) -> bool {
+    let first = if left.key == right.key { left.id } else { left.key }
+    let second = if left.key == right.key { right.id } else { right.key }
+    for i in 0..first.len {
+        if i >= second.len { return false }
+        if first[i] != second[i] { return first[i] < second[i] }
+    }
+    first.len < second.len
+}
+
+fn copy(a: *mem.Arena, value: str) -> str { str(clone(u8, a, value)) }
+
+fn keep(s: *Scan, item: Application) {
+    // Expanded field codes can be much longer than the source line.
+    let a = s.store
+    var size = item.id.len + item.name.len + item.program.len + item.key.len + item.aliases.len + item.cwd.len
+    for arg in item.argv { size += arg.len }
+    if size > BYTE_LIMIT - s.saved { return }
+    s.saved += size
+    let words = mem.alloc_slice(str, a, item.argv.len)
+    for i, arg in item.argv { words[i] = copy(a, arg) }
+    vec.push(s.apps, Application { id: copy(a, item.id), name: copy(a, item.name), program: copy(a, item.program),
+        key: copy(a, item.key), aliases: copy(a, item.aliases), icon: item.icon, argv: words, cwd: copy(a, item.cwd) })
+}
+
+fn read(s: *Scan, filename: *u8, id: str) {
+    // Hidden entries, unavailable programs and invalid replacements all
+    // mask the same ID in lower-priority directories.
+    if filename == null || !hashmap.put(s.seen, id, true) { return }
+    mem.reset_arena(s.scratch)
+    let left = BYTE_LIMIT - s.bytes
+    let source = file.read(s.scratch, filename, if left < FILE_LIMIT { left } else { FILE_LIMIT })
+    if source == null { return }
+    s.bytes += source.len
+    var item = zeroed(Application)
+    if entry.parse(s.scratch, s.ctx, str(view(source)), id, str(filename), &item) { keep(s, item) }
+}
+
+fn directory_tree(s: *Scan, root: *u8, prefix: str, depth: i64) {
+    if root == null || depth > 4 || s.directories >= 256 || s.nodes >= NODE_LIMIT { return }
+    s.directories += 1
+    let d = directory.open_dir(s.temp, root)
+    let names = vec.new(*u8, s.temp)
+    while s.nodes < NODE_LIMIT {
+        let name = directory.next_file(d)
+        if name == null { break }
+        s.nodes += 1
+        if name[0] != '.' && entry.printable(str(name)) { vec.push(names, to_c(s.temp, str(name))) }
+    }
+    directory.close_dir(d)
+    let files = vec.view(names)
+    sort.by(files, less)
+    for name in files {
+        if s.apps.len >= APP_LIMIT || s.bytes >= BYTE_LIMIT { break }
+        if name == null { continue }
+        let full = path.join(s.temp, root, name)
+        let base = str(name)
+        if os.os_file_info(full, false).kind == os.OS_DIRECTORY {
+            directory_tree(s, full, format(s.temp, f"{prefix}{base}-"), depth + 1)
+        } else if base.len > 8 && text.ends_with(base, ".desktop") {
+            let stem = str(base[..base.len-8])
+            read(s, full, format(s.temp, f"{prefix}{stem}"))
+        }
+    }
+}
+
+fn discover(s: *Scan, root: str) {
+    if root.len == 0 || root[0] != '/' || root.len > 4000 || !entry.printable(root) { return }
+    directory_tree(s, path.join(s.temp, to_c(s.temp, root), "applications"), "", 0)
+}
+
+// Discovery runs once per shell. No directory, PATH or file lookups
+// occur while the user types or while a shell layer is being repainted.
+pub fn catalog(ctx: *task.Context, ko: bool) -> []Application {
+    let temp = mem.arena()
+    defer mem.release(temp)
+    var s = zeroed(Scan)
+    s.temp = temp
+    s.scratch = mem.arena()
+    defer mem.release(s.scratch)
+    s.store = ctx.mem
+    s.apps = vec.new(Application, ctx.mem)
+    s.seen = hashmap.new(str, bool, temp, hash, equal)
+    let desktop = task.getenv(ctx, "XDG_CURRENT_DESKTOP")
+    s.ctx = entry.Context { ko, desktops: if desktop.len > 0 { desktop } else { "JWC" },
+        path: env.get(task.environment(ctx), "PATH") }
+    let home = task.getenv(ctx, "XDG_DATA_HOME")
+    if home.len > 0 && home[0] == '/' { discover(&s, home) }
+    else {
+        let user = task.getenv(ctx, "HOME")
+        if user.len > 0 && user[0] == '/' { discover(&s, format(temp, f"{user}/.local/share")) }
+    }
+    let dirs = task.getenv(ctx, "XDG_DATA_DIRS")
+    let roots = if dirs.len == 0 { "/usr/local/share:/usr/share" } else { dirs }
+    for i, root in text.split(roots, ":") {
+        if i >= 32 || s.nodes >= NODE_LIMIT || s.apps.len >= APP_LIMIT { break }
+        discover(&s, root)
+    }
+    let result = vec.view(s.apps)
+    sort.by(result, earlier)
+    result
+}
