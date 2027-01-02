@@ -1,0 +1,24 @@
+{
+  "workspaces": [
+    { "name": "Code", "layout": "scroll", "column_width": 50 },
+    { "name": "Web", "layout": "master", "master": 62 },
+    { "name": "Notes", "layout": "grid" },
+    { "name": "Media", "layout": "float" }
+  ],
+  "apps": [
+    { "name": "Jem", "argv": ["jem"], "keywords": "editor code 편집기", "key": "Shift+e", "workspace": 1 },
+    { "name": "Firefox", "argv": ["firefox"], "keywords": "browser 웹", "key": "F8", "workspace": 2 }
+  ],
+  "bindings": {
+    "Super+F1": "shortcuts",
+    "Super+Shift+F1": "settings",
+    "Super+F2": "layout-scroll",
+    "Super+F3": "layout-master",
+    "Super+F4": "workspace-back",
+    "Super+Shift+F4": "send-back"
+  },
+  "rules": [
+    { "title": "Picture-in-Picture", "workspace": 1, "pinned": true, "size": [416, 234], "position": [100, 100] },
+    { "app_id": "firefox", "workspace": 2 }
+  ]
+}

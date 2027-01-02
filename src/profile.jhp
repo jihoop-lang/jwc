@@ -1,6 +1,6 @@
 // Typed Jihoop configuration. Arrays and strings are borrowed only during
 // publish(). A profile exits before the compositor opens the display.
-pub import "config.jhp" { Workspace, Entry }
+pub import "config.jhp" { Workspace, Entry, Rule }
 pub import "layout.jhp" { Mode, Float, Stack, Grid, Scroll }
 import "layout.jhp" as desk
 import std.arena as mem
@@ -11,6 +11,8 @@ import std.io { write_all }
 pub struct Profile {
     workspaces: []Workspace, apps: []Entry, shell: str, plugin: str
 }
+
+pub struct Shortcut { key: str, action: str }
 
 pub fn profile(workspaces: []Workspace, apps: []Entry) -> Profile {
     Profile { workspaces, apps, shell: "", plugin: "" }
@@ -24,7 +26,55 @@ pub fn app(name: str, argv: []str) -> Entry {
     Entry { name, argv, keywords: "", key: "", space: 0, autostart: false }
 }
 
+pub fn rule(app_id: str, title: str) -> Rule {
+    var r = zeroed(Rule)
+    r.app_id = app_id
+    r.title = title
+    r
+}
+
+pub fn position(r: *Rule, x: i64, y: i64) {
+    r.positioned = true
+    r.x = x
+    r.y = y
+}
+
+pub fn bind(key: str, action: str) -> Shortcut { Shortcut { key, action } }
+
+fn placements(a: *mem.Arena, b: *mem.Buffer, rules: []Rule) {
+    if rules.len == 0 { return }
+    append(b, ",\"rules\":[")
+    for i, r in rules {
+        if i != 0 { append(b, ",") }
+        append(b, if r.pinned { "{\"pinned\":true" } else { "{\"pinned\":false" })
+        if r.app_id.len > 0 { append(b, format(a, f",\"app_id\":{encode_string(a, r.app_id)}")) }
+        if r.title.len > 0 { append(b, format(a, f",\"title\":{encode_string(a, r.title)}")) }
+        if r.space != 0 { append(b, format(a, f",\"workspace\":{r.space}")) }
+        if r.column_width != 0 { append(b, format(a, f",\"column_width\":{r.column_width}")) }
+        if r.width != 0 || r.height != 0 { append(b, format(a, f",\"size\":[{r.width},{r.height}]")) }
+        if r.positioned { append(b, format(a, f",\"position\":[{r.x},{r.y}]")) }
+        append(b, "}")
+    }
+    append(b, "]")
+}
+
+fn bindings(a: *mem.Arena, b: *mem.Buffer, keys: []Shortcut) {
+    if keys.len == 0 { return }
+    append(b, ",\"bindings\":{")
+    for i, key in keys {
+        if i != 0 { append(b, ",") }
+        append(b, encode_string(a, key.key))
+        append(b, ":")
+        append(b, encode_string(a, key.action))
+    }
+    append(b, "}")
+}
+
 pub fn encode(a: *mem.Arena, profile: Profile) -> str {
+    encode_with(a, profile, zeroed([]Rule), zeroed([]Shortcut))
+}
+
+pub fn encode_with(a: *mem.Arena, profile: Profile, rules: []Rule, keys: []Shortcut) -> str {
     let b = mem.buffer(a)
     append(b, "{\"workspaces\":[")
     for i, w in profile.workspaces {
@@ -56,13 +106,19 @@ pub fn encode(a: *mem.Arena, profile: Profile) -> str {
     append(b, "]")
     if profile.shell.len > 0 { append(b, format(a, f",\"shell\":{encode_string(a, profile.shell)}")) }
     if profile.plugin.len > 0 { append(b, format(a, f",\"plugin\":{encode_string(a, profile.plugin)}")) }
+    placements(a, b, rules)
+    bindings(a, b, keys)
     append(b, "}\n")
     str(view(b))
 }
 
 pub fn publish(profile: Profile) -> i64 {
+    publish_with(profile, zeroed([]Rule), zeroed([]Shortcut))
+}
+
+pub fn publish_with(profile: Profile, rules: []Rule, keys: []Shortcut) -> i64 {
     let a = mem.arena()
-    let data = encode(a, profile)
+    let data = encode_with(a, profile, rules, keys)
     let ok = write_all(1, to_c(a, data), data.len)
     mem.release(a)
     if ok { 0 } else { 1 }

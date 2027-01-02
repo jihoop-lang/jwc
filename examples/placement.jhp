@@ -1,0 +1,17 @@
+// A typed startup profile with a pinned player and two shortcuts.
+// For live reload use the static examples/live.json profile.
+import "../src/profile.jhp" as jwc
+
+fn main() -> i64 {
+    var editor = jwc.app("Jem", ["jem"])
+    editor.key = "Shift+e"
+    let config = jwc.profile([jwc.workspace("Code", jwc.Scroll)], [editor])
+
+    var player = jwc.rule("", "Picture-in-Picture")
+    player.pinned = true
+    player.width = 416
+    player.height = 234
+    jwc.position(&player, 100, 100)
+    let keys = [jwc.bind("Super+F1", "shortcuts"), jwc.bind("Super+Shift+F1", "settings")]
+    jwc.publish_with(config, [player], keys)
+}

@@ -278,3 +278,29 @@ pub fn test_reconfigure(ctx: *Context) {
     cfg.reconfigure(&m, &removed, &old, &o)
     expect(s.mode == desk.Grid && s.wallpaper == 4 && s.ratio == 620)
 }
+
+// Both example profiles and typed API users share the same parser.
+pub fn test_policy_profile(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    expect_equal(cfg.read(ctx.mem, &c, "examples/live.json"), "")
+    expect_equal(c.count, 2)
+    expect_equal(c.rule_count, 2)
+    expect_equal(cfg.rule_for(&c, "firefox", "Picture-in-Picture").space, 1)
+    expect(cfg.binding(&c, keys.code("e"), true) == cfg.Launch(0))
+    let p = profile.profile([profile.workspace("Edit", profile.Scroll)], zeroed([]profile.Entry))
+    var rule = profile.rule("org.example.edit", "작업 \"제목\"")
+    rule.pinned = true
+    rule.space = 2
+    rule.width = 416
+    rule.height = 234
+    rule.column_width = 65
+    profile.position(&rule, 0, 0)
+    let shortcuts = [profile.bind("Super+Shift+F8", "pin"), profile.bind("Super+\\", "cycle-layout")]
+    let json = profile.encode_with(ctx.mem, p, [rule], shortcuts)
+    expect_equal(cfg.parse(ctx.mem, &c, json), "")
+    let r = cfg.rule_for(&c, rule.app_id, rule.title)
+    expect(r != null && r.pinned && r.positioned && r.x == 0 && r.y == 0 && r.space == 2)
+    expect(r.width == 416 && r.height == 234 && r.column_width == 65)
+    expect(cfg.binding(&c, keys.code("F8"), true) == cfg.Builtin(keys.code("p"), false))
+    expect(cfg.binding(&c, keys.code("\\"), false) == cfg.Builtin(keys.code("t"), false))
+}
