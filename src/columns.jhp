@@ -1,0 +1,134 @@
+// order is an opaque sort key on both sides of the v1 shell connection.
+// Consecutive rows share the high part. Each new column compacts the keys
+// in this workspace, so even repeated splits never exhaust the range.
+// Older hosts used small insertion numbers for independent columns.
+const COLUMN_BASE = 1 << 32
+const ROW_STRIDE = way.MAX_WINDOWS
+
+fn key_of(n: *Window) -> i64 {
+    if n.order < COLUMN_BASE { n.order } else { n.order - n.order % ROW_STRIDE }
+}
+
+fn column(n: *Window, space: i64) -> bool {
+    n != null && n.id != 0 && n.space == space && !n.hidden && !n.dialog && !n.pinned
+}
+
+fn stacked(m: *Model, n: *Window) -> bool {
+    for i in 0..m.windows.len {
+        let v = &m.windows[i]
+        if v.id != 0 && v != n && v.space == n.space && key_of(v) == key_of(n) { return true }
+    }
+    false
+}
+
+// Insert a separate column on either side of a group, or append when
+// there is no anchor. Include hidden and floating rows in the ordering.
+fn new_column(m: *Model, n: *Window, anchor: *Window, left: bool) {
+    let before = if anchor == null { COLUMN_BASE + ROW_STRIDE * ROW_STRIDE } else { key_of(anchor) + (if left { 0 } else { ROW_STRIDE }) }
+    var order = zeroed(Order)
+    var key = COLUMN_BASE - ROW_STRIDE
+    var last = -1
+    var row = 0
+    n.order = 0
+    for slot in ordered(m, n.space, false, true, &order) {
+        let v = slot.window
+        if v == n { continue }
+        let old = key_of(v)
+        if old != last {
+            key += ROW_STRIDE
+            if n.order == 0 && old >= before {
+                n.order = key
+                key += ROW_STRIDE
+            }
+            last = old
+            row = 0
+        }
+        v.order = key + row
+        row += 1
+    }
+    if n.order == 0 { n.order = key + ROW_STRIDE }
+}
+
+// A newly mapped or transferred tile opens to the right of the entire
+// focused stack, even if the first row has focus.
+fn insert(m: *Model, n: *Window) {
+    let space = n.space
+    if space < 0 || space >= m.spaces.len { return }
+    let d = &m.spaces[space]
+    let active = find(m, d.active)
+    let after = d.mode == Scroll && !n.dialog && !n.pinned && column(active, space)
+    new_column(m, n, if after { active } else { null }, false)
+}
+
+// A column keeps its share of the work area as neighbors come and go.
+// Include one gap in the pitch so two 50% columns fit side by side.
+fn width_of(m: *Model, n: *Window) -> i64 {
+    if n.fullscreen { return m.width }
+    let width = work(m).width
+    if n.maximized { return width }
+    min(width, max(164, (width + GAP) * n.column / 100 - GAP))
+}
+
+// Build a short-lived index of visible columns. A zoomed row gets its
+// own width. If an output shrinks, spill tall stacks into adjacent columns
+// so every title and client stays usable. Neither changes the saved order.
+struct Column { start: i64, width: i64, rows: i64, recent: *Window }
+struct Strip {
+    list: [way.MAX_WINDOWS]Column, count: i64, length: i64
+    index: i64, row: i64
+}
+
+fn zoomed(n: *Window) -> bool { n.fullscreen || n.maximized }
+
+fn strip(m: *Model, space: i64, target: *Window, s: *Strip) -> []Column {
+    let height = work(m).height
+    let min_row = m.insets.title + 32 + GAP
+    let capacity = if min_row > 0 { max(1, (height + GAP) / min_row) } else { 1 }
+    var order = zeroed(Order)
+    var c: *Column = null
+    for slot in ordered(m, space, false, false, &order) {
+        let n = slot.window
+        if !column(n, space) { continue }
+        if c == null || key_of(c.recent) != key_of(n) || c.rows >= capacity || zoomed(c.recent) || zoomed(n) {
+            let i = s.count
+            if i < 0 || i >= s.list.len { break }
+            c = &s.list[i]
+            c.start = s.length
+            c.width = width_of(m, n)
+            c.recent = n
+            s.length += c.width + GAP
+            s.count = i + 1
+        }
+        if n == target { s.index = s.count - 1; s.row = c.rows }
+        if n.depth > c.recent.depth { c.recent = n }
+        c.rows += 1
+    }
+    s.length = max(0, s.length - GAP)
+    let count = s.count
+    if count < 0 || count > s.list.len { return s.list[..0] }
+    s.list[..count]
+}
+
+fn adjacent(m: *Model, n: *Window, step: i64, vertical: bool) -> *Window {
+    if current(m).mode != Scroll || !column(n, m.current) || (step != 1 && step != -1) { return null }
+    var nearest: *Window = null
+    for i in 0..m.windows.len {
+        let v = &m.windows[i]
+        if !column(v, m.current) || (key_of(v) == key_of(n)) != vertical { continue }
+        if (v.order - n.order) * step > 0 &&
+            (nearest == null || (v.order - nearest.order) * step < 0) { nearest = v }
+    }
+    nearest
+}
+
+fn scrolled(m: *Model, n: *Window, offset: i64) -> g.Rect {
+    let box = work(m)
+    var s = zeroed(Strip)
+    let list = strip(m, n.space, n, &s)
+    let i = s.index
+    if i < 0 || i >= list.len { return box }
+    let c = list[i]
+    let x = box.x + c.start - offset + max(0, box.width - s.length) / 2
+    if n.fullscreen { return g.rect(x, 0, m.width, m.height) }
+    cell(g.rect(x, box.y, c.width, box.height), 0, s.row, 1, c.rows, GAP)
+}
