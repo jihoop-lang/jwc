@@ -76,7 +76,7 @@ pub struct App {
     private book: presets.Book, private store: str, private notice: str, private until: i64
     private slider: g.Rect, private drag_ratio: i64, private switch_motion: ui.Tween
     private arrive: ui.Tween, private field_pose: fx.Transform
-    private hover: ui.Tween, private hovered_box: g.Rect, private hint: str, private anchor: g.Rect, private clock_box: g.Rect
+    private dock_open: bool, private hover: ui.Tween, private hovered_box: g.Rect, private hint: str, private anchor: g.Rect, private clock_box: g.Rect
     private now: i64, private pressed: g.Rect, private pressed_owner: i64, private press_time: i64
     private connection: client.Client, private gallery: art.Gallery
     private picker: Picker, private can_pick: bool

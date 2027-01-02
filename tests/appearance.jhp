@@ -181,3 +181,48 @@ pub fn test_invalid_preset(ctx: *task.Context) {
     expect_equal(presets.encode(a, &live), before)
     expect_equal(task.read(ctx, file), "{invalid")
 }
+
+pub fn test_orbit(ctx: *task.Context) {
+    let a = ctx.mem
+    task.set_env(ctx, "XDG_CONFIG_HOME", ctx.tmp)
+    task.unset_env(ctx, "JWC_THEME")
+    task.unset_env(ctx, "GUI_THEME")
+    var p = zeroed(theme.Profile)
+    var design = zeroed(look.Look)
+    expect_equal(profiles.read(a, task.environment(ctx), "", &p, &design), "")
+    expect_equal(p.name, "orbit")
+    expect_equal(design.preset, "orbit")
+    expect(design.board.bar.form == look.Groups && design.board.dock.form == look.Groups)
+    expect(design.autohide && !design.board.classic)
+    expect_equal(profiles.check(a, task.environment(ctx), "orbit"), "")
+    var b = zeroed(presets.Book)
+    b.used[0] = true
+    b.slots[0] = design.board
+    let stored = presets.encode(a, &b)
+    var read = zeroed(presets.Book)
+    expect(presets.decode(a, stored, &read))
+    expect_equal(presets.encode(a, &read), stored)
+    // Revealing the dock must not reduce a maximized client's area.
+    let inset = look.insets(&design, &design.board, 640, 400)
+    expect(inset.top == design.margin + design.board.bar.size && inset.bottom == design.margin)
+    expect_equal(look.apply(a, &design, json.decode(a, "{\"autohide\":false}")), "")
+    let fixed = look.insets(&design, &design.board, 640, 400)
+    expect_equal(fixed.bottom, design.board.dock.size + inset.bottom)
+    expect(look.apply(a, &design, json.decode(a, "{\"autohide\":1}")).len > 0 && !design.autohide)
+
+    task.set_env(ctx, "GUI_THEME", "light")
+    expect_equal(profiles.read(a, task.environment(ctx), "", &p, &design), "")
+    expect(p.light && design.board.classic)
+    task.set_env(ctx, "JWC_THEME", "orbit")
+    expect_equal(profiles.read(a, task.environment(ctx), "", &p, &design), "")
+    expect(!p.light && design.autohide)
+    expect_equal(profiles.read(a, task.environment(ctx), "iris", &p, &design), "")
+    expect(design.board.classic && !design.autohide)
+    task.unset_env(ctx, "JWC_THEME")
+    let dir = format(a, f"{ctx.tmp}/jwc")
+    expect_equal(os.os_mkdir(to_c(ctx.mem, dir)), 0)
+    task.write(ctx, format(a, f"{dir}/theme.json"), "{\"theme\":\"iris\"}")
+    expect_equal(profiles.read(a, task.environment(ctx), "", &p, &design), "")
+    expect_equal(p.name, "iris")
+    expect(design.board.classic)
+}

@@ -3,8 +3,63 @@ import "look.jhp" as look
 import gui.theme as th
 import std.arena as mem
 import std.string { hash, to_c }
+import std.env as vars
+import libjihoop.linux as os
+
+pub fn orbit() -> th.Profile {
+    var p = th.iris()
+    p.name = "orbit"
+    p.quiet = 0x94a4bc
+    p.red = 0xff8899
+    p.blue = 0x8ab7ff
+    p.violet = 0xb2a2ff
+    p.cyan = 0x70e5f6
+    p.yellow = 0xffbe79
+    let t = &p.style
+    t.background = 0x090e1e
+    t.surface = 0x121a2d
+    t.raised = 0x202d46
+    t.hover = 0x2a3a57
+    t.selected = 0x244559
+    t.text = 0xf1f7ff
+    t.muted = 0xb1c0d9
+    t.edge = 0x30405a
+    t.accent = p.cyan
+    t.on_accent = 0x071d30
+    t.outline = 0x475b76
+    t.ring = 0x24475e
+    t.shadow = 0x020611
+    t.gradients.surface = th.Gradient { enabled: true, top: 0x182237, bottom: 0x101829 }
+    t.gradients.raised = th.Gradient { enabled: true, top: 0x243450, bottom: 0x1e2a43 }
+    t.gradients.accent = th.Gradient { enabled: true, top: 0x8ceff3, bottom: 0x67cef9 }
+    p
+}
+
+// Preserve GUI's normal theme selection, including an explicit Iris and
+// selector files. Replace only the case where GUI would use its fallback.
+fn use_orbit(a: *mem.Arena, env: **u8, choice: str) -> bool {
+    if choice.len > 0 { return choice == "orbit" }
+    let selected = vars.nonempty(env, "JWC_THEME")
+    if selected != null { return str(selected) == "orbit" }
+    if vars.nonempty(env, "GUI_THEME") != null { return false }
+    let config = vars.nonempty(env, "XDG_CONFIG_HOME")
+    let home = vars.nonempty(env, "HOME")
+    let base = if config != null && config[0] == '/' { str(config) }
+        else if home != null && home[0] == '/' { format(a, f"{str(home)}/.config") }
+        else { return true }
+    for app in ["jwc", "gui"] {
+        let path = format(a, f"{base}/{str(app)}/theme.json")
+        if os.os_file_info(to_c(a, path), false).status != -2 { return false }
+    }
+    true
+}
 
 pub fn read(a: *mem.Arena, env: **u8, choice: str, profile: *th.Profile, design: *look.Look) -> str {
+    if use_orbit(a, env, choice) {
+        *profile = orbit()
+        *design = look.orbit()
+        return ""
+    }
     let err = th.load(a, env, "jwc", choice, profile)
     if err.len != 0 { return err }
     *design = look.standard()

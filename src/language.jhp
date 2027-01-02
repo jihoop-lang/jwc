@@ -132,6 +132,7 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "bottom" { return "아래" }
     if value == "off" { return "끄기" }
     if value == "strip" { return "막대" }
+    if value == "groups" { return "그룹" }
     if value == "capsules" { return "캡슐" }
     if value == "float" { return "플로팅" }
     if value == "launcher" { return "앱 실행기" }

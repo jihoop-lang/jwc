@@ -23,7 +23,10 @@ fn pieces(item: look.Module, vertical: bool, apps: i64, tasks: i64, scroll: bool
     }
 }
 
+include "groups.jhp"
+
 fn plan_rail(a: *App, rail: *look.Rail, bounds: g.Rect, dock: bool) -> RailPlan {
+    if rail.form == look.Groups { return grouped_plan(a, rail, bounds, dock) }
     var out = zeroed(RailPlan)
     let vertical = look.vertical(rail.edge)
     out.vertical = vertical
@@ -110,15 +113,18 @@ fn rail_key(a: *App, r: *look.Rail, box: g.Rect, title: str, label: str, icon: m
     if box.height < 1 || box.width < 1 { return true }
     let down = travel(a, box)
     let hovering = hot(a, box)
-    let lift = rail_hover(a, box, title)
+    var lift = rail_hover(a, box, title)
     let small = min(box.width, box.height) < 26
-    let margin = if small { 1 } else if r.form == look.Float { 5 } else { 3 }
+    let group = r.form == look.Groups
+    let large = group && min(box.width, box.height) >= 47
+    let margin = if small { 1 } else if large { 6 } else if group { 4 } else if r.form == look.Float { 5 } else { 3 }
     var key = p.expand(box, -margin)
     if key.width < 2 || key.height < 2 { return true }
     if r.form == look.Caps {
         if vertical { key.x += 3; key.width -= 6 }
         else { key.y += 3; key.height -= 6 }
     }
+    if group && !large { lift = 0 }
     if vertical { key.x += if r.edge == look.Left { lift } else { -lift } }
     else { key.y += if r.edge == look.Top { lift } else { -lift } }
     var t = a.profile.style
@@ -127,14 +133,22 @@ fn rail_key(a: *App, r: *look.Rail, box: g.Rect, title: str, label: str, icon: m
     let paint = part(a, "jwc.module", key, hovering, down, lit)
     if !paint.ok { return false }
     let fg = if paint.ink >= 0 { paint.ink } else if lit { t.on_accent }
+        else if group && label.len == 0 { tint_for(a, icon) }
         else if hovering || r.form == look.Caps { t.text } else { t.muted }
+    if group { t.radius = if large { 14 } else { min(key.width, key.height)/2 } }
     if r.form == look.Caps { t.radius = min(key.width, key.height) / 2 }
-    if !paint.styled && (r.form != look.Strip || lit || hovering) &&
+    if !paint.styled && large && !lit {
+        let tint = tint_for(a, icon)
+        if !p.glass(&a.win, key, t.radius, tint, if hovering { 0.32f32 } else { 0.15f32 }) ||
+            !p.outline(&a.win, key, t.radius, tint, if hovering { 0.69f32 } else { 0.16f32 }) { return false }
+    } else if !paint.styled && ((!group && r.form != look.Strip) || lit || hovering) &&
         !th.draw_plate(&a.win, key, t, bg, down) { return false }
     let face = if paint.styled { paint.content } else { th.key_face(key, t, down) }
     if face.width < 1 || face.height < 1 { return zone(a, box, action) }
     if label.len > 0 {
         if !p.mono(&a.paint, label, if paint.styled { face } else { p.expand(face, -2) }, if small { 11 } else { 13 }, true, fg, p.Center) { return false }
+    } else if large {
+        if !dock_mark(a, icon, face, fg) { return false }
     } else if !marks.draw(&a.win, icon, face, fg) { return false }
     zone(a, box, action)
 }
@@ -149,6 +163,11 @@ fn rail_spaces(a: *App, r: *look.Rail, box: g.Rect, vertical: bool) -> bool {
         if drop { a.hint = drop_tip(a, i); a.anchor = key }
         if !rail_key(a, r, key, title, format(a.paint.temp, f"{i+1}"), marks.Calendar, lit, act.Command(proto.Space(i))) {
             return false
+        }
+        if r.form == look.Groups && desk.members(&a.state.model, i) > 0 && min(key.width, key.height) >= 28 {
+            let y = key.y + key.height - 9
+            let color = if lit { a.profile.style.on_accent } else { a.style.accent }
+            if !g.rounded(&a.win, g.rect(key.x + key.width/2 - 2, y, 4, 3), 2, color) { return false }
         }
     }
     true
@@ -234,6 +253,11 @@ fn module(a: *App, rail: *look.Rail, plan: *RailPlan, item: look.Module, box: g.
     }
     let axis = plan.vertical
     let mode = current(a).mode
+    if rail.form == look.Groups && !dock && !axis {
+        if item == look.Search { return brand(a, box) }
+        if item == look.Layout && box.width >= 88 { return grouped_layout(a, box, mode) }
+        if item == look.Time && box.width >= 160 { return grouped_clock(a, box) }
+    }
     match item {
         look.Spaces => rail_spaces(a, rail, box, axis)
         look.Tasks => rail_tasks(a, rail, box, axis, dock, plan.unit)
@@ -269,9 +293,10 @@ fn draw_rail(a: *App, r: *look.Rail, rect: g.Rect, dock: bool) -> bool {
     var plan = plan_rail(a, r, rect, dock)
     if count < 1 || count > plan.boxes.len || count > r.modules.len { return false }
     let t = a.profile.style
+    if r.form == look.Groups && !group_plates(a, r, &plan) { return false }
     if r.form == look.Strip && !th.paint_fill(&a.win, plan.plate, 0, t, t.surface) { return false }
     if r.form == look.Float && !th.card(&a.win, plan.plate, t) { return false }
-    if r.form != look.Caps && !zone(a, plan.plate, act.Command(proto.HostMove)) { return false }
+    if r.form != look.Caps && r.form != look.Groups && !zone(a, plan.plate, act.Command(proto.HostMove)) { return false }
     for i in 0..count {
         if !module(a, r, &plan, r.modules[i], plan.boxes[i], dock) { return false }
     }
@@ -301,9 +326,9 @@ fn modern_edges(a: *App) -> bool {
     if b.bar.edge == look.Off && b.dock.edge == look.Off { return true }
     if !client.transparent(w) { return false }
     let top = look.bounds(&b.bar, &b.dock, screen(a))
-    let bottom = look.bounds(&b.dock, &b.bar, screen(a))
+    var bottom = look.bounds(&b.dock, &b.bar, screen(a))
     if b.bar.edge != look.Off && (!draw_rail(a, &b.bar, top, false) || !g.damage(w, top)) { return false }
-    if b.dock.edge != look.Off && (!draw_rail(a, &b.dock, bottom, true) || !g.damage(w, bottom)) { return false }
+    if b.dock.edge != look.Off && (!draw_dock(a, &b.dock, &bottom) || !g.damage(w, bottom)) { return false }
     if !g.present(w) { return false }
     var bar = client.layer(4, proto.Above, proto.TopLeft, top)
     var dock = client.layer(5, proto.Above, proto.TopLeft, bottom)

@@ -1,5 +1,6 @@
 // Private-display clients require a Vulkan driver and libxkbcommon.
 pub import "desktop.jhp" as desktop
+pub import "orbit.jhp" as orbit
 pub import "placement.jhp" as placement
 pub import "clients.jhp" as clients
 pub import "shell.jhp" as shell

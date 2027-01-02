@@ -1,0 +1,74 @@
+// Exercise the installed default as well as the opt-in Iris desktop
+// covered by the original suite. These are real nested Wayland clients.
+import "../testing/desktop.jhp" as desk
+import "../testing/desktop.jhp" { num, coord, key, active, space, panel, click }
+import jway.automation as way
+import std.json
+import std.task { Context }
+import std.testing { expect, expect_equal }
+
+pub fn test_compact(ctx: *Context) {
+    let d = desk.themed(ctx, ["--size", "640", "400", "--no-motion", "--lang", "ko"], "orbit")
+    panel(d, "desktop")
+    let s = desk.status(d)
+    expect_equal(coord(s, "insets", 1), 70)
+    expect_equal(coord(s, "insets", 3), 14)
+    click(d, 33, 27)
+    panel(d, "launcher")
+    key(d, "Escape")
+    panel(d, "desktop")
+    click(d, 182, 26)
+    space(d, 4)
+    panel(d, "desktop")
+    click(d, 493, 26)
+    panel(d, "settings")
+    key(d, "Escape")
+    panel(d, "desktop")
+    click(d, 320, 360)
+    panel(d, "overview")
+    key(d, "Escape")
+    panel(d, "desktop")
+    click(d, 211, 358)
+    panel(d, "launcher")
+    desk.close(d)
+}
+
+fn sample(img: str) -> i64 {
+    let offset = (746*1280 + 537)*4
+    let red = desk.channel(img, offset+2) as i64
+    let green = desk.channel(img, offset+1) as i64
+    let blue = desk.channel(img, offset) as i64
+    red*65536 + green*256 + blue
+}
+
+pub fn test_dock(ctx: *Context) {
+    let d = desk.themed(ctx, ["--layout", "grid", "--no-motion", "--", desk.fixture(ctx), "Orbit test"], "orbit")
+    let win = active(d, "Orbit test")
+    panel(d, "desktop")
+    expect_equal(coord(win, "frame", 1), 70)
+    expect_equal(coord(win, "frame", 1) + coord(win, "frame", 3), 786)
+    let initial = sample(way.pixels(d.w))
+    way.motion(d.w, 640, 799)
+    way.wait_pixels(d.w, fn img => sample(img) != initial)
+    // Move away from the handle onto a button. The client must remain
+    // maximally tiled while the dock appears and disappears over it.
+    way.motion(d.w, 534, 755)
+    way.sync(d.w)
+    panel(d, "desktop")
+    expect_equal(coord(active(d, "Orbit test"), "frame", 3), coord(win, "frame", 3))
+    way.motion(d.w, 45, 580)
+    way.wait_pixels(d.w, fn img => sample(img) == initial)
+    way.motion(d.w, 640, 799)
+    way.wait_pixels(d.w, fn img => sample(img) != initial)
+    click(d, 534, 755)
+    panel(d, "launcher")
+    key(d, "Escape")
+    panel(d, "desktop")
+    // The task group remains accessible when the dock is hidden.
+    click(d, 470, 28)
+    desk.window(d, "Orbit test", fn v => json.enabled(v, "hidden"))
+    panel(d, "desktop")
+    click(d, 470, 28)
+    active(d, "Orbit test")
+    desk.close(d)
+}

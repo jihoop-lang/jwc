@@ -1,0 +1,216 @@
+// A spacer separates two rounded groups. Reserve the fixed controls
+// first, then let task titles and the spaces between groups share the
+// remaining length. Draw and input use the same plan, even in the editor.
+fn grouped_plan(a: *App, rail: *look.Rail, bounds: g.Rect, dock: bool) -> RailPlan {
+    var out = zeroed(RailPlan)
+    let vertical = look.vertical(rail.edge)
+    out.vertical = vertical
+    let n = rail.count
+    if n < 1 || n > rail.modules.len { return out }
+    let count = desk.members(&a.state.model, a.state.model.current)
+    let scroll = current(a).mode == desk.Scroll
+    let along = span(bounds, vertical)
+    let wide = !vertical && !dock && along >= 940
+    var cells = zeroed([16]i64)
+    var total = 0
+    var gaps = 0
+    var tasks = false
+    for i in 0..n {
+        let item = rail.modules[i]
+        let size = match item {
+            look.Search => if wide { 2 } else { 1 }
+            look.Layout => if wide { 3 } else { 1 }
+            look.Time => if wide { 5 } else if vertical { 1 } else { 2 }
+            _ => pieces(item, vertical, a.state.count, count, scroll)
+        }
+        if item == look.Spacer { gaps += 1 }
+        if item == look.Tasks && size > 0 { tasks = true }
+        cells[i] = size
+        total += size
+    }
+    if total < 1 { return out }
+    let margin = if along >= 720 { 20 } else { 14 }
+    let gap = if gaps > 0 { limit((along - margin*2 - total*24) / gaps, 14, 26) } else { 0 }
+    let available = max(0, along - margin*2 - gap*gaps)
+    let inset = limit(rail.size/7, 3, 11)
+    let cross = rail.size - 2*inset
+    let unit = min(if dock { min(54, cross) } else { min(38, cross) }, available/total)
+    out.unit = unit
+    var spare = available - unit*total
+    let target = if dock || vertical { unit*min(count, 8) } else { 166*min(count, 16) }
+    let extra = if tasks { limit(target-unit, 0, spare) } else { 0 }
+    spare -= extra
+    let pad = if gaps == 0 || dock { spare/2 } else { 0 }
+    let track = segment(bounds, !vertical, inset, cross)
+    var pos = margin + pad
+    for i in 0..n {
+        let item = rail.modules[i]
+        var width = unit * cells[i]
+        if item == look.Tasks { width += extra }
+        if item == look.Spacer && gaps > 0 {
+            let k = if dock { 0 } else { spare/gaps }
+            width = gap + k
+            spare -= k
+            gaps -= 1
+        }
+        out.boxes[i] = segment(track, vertical, pos, width)
+        pos += width
+    }
+    out.plate = segment(track, vertical, margin+pad-6, pos-margin-pad+12)
+    out
+}
+
+fn glass_plate(a: *App, box: g.Rect, radius: i64) -> bool {
+    let t = a.profile.style
+    let w = &a.win
+    let pair = t.gradients.surface
+    var brush = p.tone(t.surface, 0.94)
+    if pair.enabled {
+        brush.top = g.rgba(pair.top, 0.95)
+        brush.bottom = g.rgba(pair.bottom, 0.91)
+    }
+    (!a.design.shadows || fx.shadow(w, box, radius, 0, 2, 9.0, t.shadow, 0.29)) &&
+        g.paint(w, box, radius as f32, brush) &&
+        p.outline(w, box, radius, if a.profile.light { t.edge } else { t.muted }, 0.24)
+}
+
+fn group_plates(a: *App, r: *look.Rail, plan: *RailPlan) -> bool {
+    let n = r.count
+    if n < 1 || n > plan.boxes.len || n > r.modules.len { return false }
+    let vertical = plan.vertical
+    var first = -1
+    var last = 0
+    for i in 0..n+1 {
+        if i < n && r.modules[i] != look.Spacer {
+            let b = plan.boxes[i]
+            if span(b, vertical) <= 0 { continue }
+            if first < 0 { first = i }
+            last = i
+            continue
+        }
+        if first < 0 || first >= plan.boxes.len || last >= plan.boxes.len { continue }
+        let start = plan.boxes[first]
+        let end = plan.boxes[last]
+        let length = if vertical { end.y + end.height - start.y } else { end.x + end.width - start.x }
+        let plate = segment(start, vertical, -6, length + 12)
+        let radius = min(22, min(plate.width, plate.height)/2)
+        if !glass_plate(a, plate, radius) || !zone(a, plate, act.Command(proto.HostMove)) { return false }
+        first = -1
+    }
+    true
+}
+
+// A circular planet and an inclined path. Paths also work inside the
+// layout editor's existing projection, where transforms cannot be nested.
+fn planet(a: *App, box: g.Rect, ink: i64) -> bool {
+    let w = &a.win
+    let x = box.x + box.width/2
+    let y = box.y + box.height/2
+    let body = g.rect(x-8, y-8, 16, 16)
+    if !a.editor.active {
+        let ring = g.rect(x-14, y-5, 28, 10)
+        if !fx.begin(w, fx.rotate(ring, -24.0)) { return false }
+        let ok = g.stroke(w, ring, 5, 1.5, ink) &&
+            g.paint(w, body, 8.0, g.gradient(ink, a.profile.blue)) &&
+            g.clip(w, g.rect(x-10, y, 20, 7)) && g.stroke(w, p.expand(ring, 1), 6, 3.0, a.profile.style.surface) &&
+            g.stroke(w, ring, 5, 1.5, ink) && g.unclip(w)
+        return fx.end(w) && ok
+    }
+    fx.cubic(w, [[x-13, y+6], [x-15, y+2], [x+11, y-10], [x+13, y-6]], 1.6, ink) &&
+        g.paint(w, body, 8.0, g.gradient(ink, a.profile.blue)) &&
+        fx.cubic(w, [[x-13, y+6], [x-11, y+10], [x+15, y-1], [x+13, y-6]], 3.8, a.profile.style.surface) &&
+        fx.cubic(w, [[x-13, y+6], [x-11, y+10], [x+15, y-1], [x+13, y-6]], 1.6, ink)
+}
+
+fn brand(a: *App, b: g.Rect) -> bool {
+    let t = a.profile.style
+    let hover = hot(a, b)
+    rail_hover(a, b, tr(a, "Launcher"))
+    let ink = if hover { t.text } else { t.accent }
+    let word = b.width >= 68
+    let mark = if word { g.rect(b.x, b.y, 36, b.height) } else { b }
+    if (!word && min(b.width, b.height) < 27) {
+        return icons.draw(&a.win, icons.Search, mark, ink) && zone(a, b, act.Show(cli.Launcher))
+    }
+    planet(a, mark, ink) &&
+        (!word || p.text(&a.paint, "jwc", g.rect(b.x+36, b.y, b.width-38, b.height), 17, true, t.text, p.Left)) &&
+        zone(a, b, act.Show(cli.Launcher))
+}
+
+fn grouped_layout(a: *App, b: g.Rect, mode: desk.Mode) -> bool {
+    let t = a.profile.style
+    let name = tr(a, desk.name(mode))
+    let ink = if hot(a, b) { t.accent } else { t.text }
+    rail_hover(a, b, tr(a, "Cycle layout"))
+    let x = b.x + max(0, (b.width - p.width(&a.paint, name, 13, true) - 24)/2)
+    let label = g.rect(x + 24, b.y, max(0, b.x+b.width-x-24), b.height)
+    marks.draw(&a.win, marks.Layout(mode), g.rect(x, b.y, 16, b.height), a.profile.violet) &&
+        p.text(&a.paint, name, label, 13, true, ink, p.Left) &&
+        zone(a, b, act.Command(proto.Layout(desk.next(mode))))
+}
+
+fn grouped_clock(a: *App, b: g.Rect) -> bool {
+    let t = a.profile.style
+    let text = date.label(a.paint.temp, a.date, false, a.paint.ko)
+    rail_hover(a, b, tr(a, "Calendar"))
+    a.clock_box = b
+    let r = g.rect(b.x+12, b.y, b.width-18, b.height)
+    g.fill(&a.win, g.rect(b.x + 4, b.y+10, 1, max(1, b.height-20)), t.edge) &&
+        p.mono(&a.paint, text, r, 13, false, if hot(a, b) { t.accent } else { t.text }, p.Center) &&
+        zone(a, b, act.Show(cli.Calendar))
+}
+
+fn tint_for(a: *App, mark: marks.Mark) -> i64 {
+    let p = &a.profile
+    match mark {
+        marks.Shared(glyph) => match glyph {
+            icons.Terminal => p.green
+            icons.Grid => p.violet
+            icons.Settings => p.blue
+            icons.Power => p.red
+            icons.Search => p.cyan
+            _ => p.style.text
+        }
+        marks.Keyboard => p.yellow
+        marks.Calendar => p.red
+        _ => p.style.text
+    }
+}
+
+fn dock_mark(a: *App, mark: marks.Mark, face: g.Rect, ink: i64) -> bool {
+    if a.editor.active || min(face.width, face.height) < 26 { return marks.draw(&a.win, mark, face, ink) }
+    if !fx.begin(&a.win, fx.scale(face, 1.38, 1.38)) { return false }
+    let ok = marks.draw(&a.win, mark, face, ink)
+    fx.end(&a.win) && ok
+}
+
+// A narrow central target stays in the outer margin. Keep the revealed
+// dock open while crossing the gap between the handle and the buttons.
+fn reveal_box(bounds: g.Rect, edge: look.Edge, thickness: i64, length: i64) -> g.Rect {
+    let vertical = look.vertical(edge)
+    let available = span(bounds, vertical)
+    let size = min(length, available)
+    let center = segment(bounds, vertical, (available-size)/2, size)
+    let start = if edge == look.Right || edge == look.Bottom { span(center, !vertical)-thickness } else { 0 }
+    segment(center, !vertical, start, thickness)
+}
+
+fn draw_dock(a: *App, r: *look.Rail, bounds: *g.Rect) -> bool {
+    if !a.design.autohide { return draw_rail(a, r, *bounds, true) }
+    let axis = look.vertical(r.edge)
+    let plan = plan_rail(a, r, *bounds, true)
+    let handle = reveal_box(*bounds, r.edge, 9, 160)
+    let box = reveal_box(*bounds, r.edge, r.size, max(160, span(plan.plate, axis)+16))
+    let empty = desk.active(&a.state.model) == 0
+    let show = empty || hot(a, if a.dock_open { box } else { handle })
+    a.dock_open = show
+    if show {
+        // Keep one hover token across all gaps until the pointer leaves.
+        return (empty || zone(a, box, act.Ignore)) && draw_rail(a, r, *bounds, true)
+    }
+    *bounds = handle
+    let pill = segment(reveal_box(handle, r.edge, 6, 72), !axis,
+        if r.edge == look.Right || r.edge == look.Bottom { 0 } else { 3 }, 3)
+    p.glass(&a.win, p.expand(pill, 1), 2, 0x080b15, 0.62) &&
+        p.glass(&a.win, pill, 2, a.profile.style.text, 0.68) && zone(a, handle, act.Ignore)
+}

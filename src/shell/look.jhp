@@ -8,7 +8,7 @@ import "../layout.jhp" as desk
 import "../layout.jhp" { limit, min, max }
 
 pub type Edge = Off | Top | Right | Bottom | Left
-pub type Form = Strip | Float | Caps
+pub type Form = Strip | Float | Caps | Groups
 pub type Module = Search | Spaces | Tasks | Layout | Arrows | Overview | Settings | Time |
     Power | Terminal | Desktop | Apps | Spacer | Help | Edit
 pub type Transition = None | Iris | Sweep | Tiles | Fade
@@ -30,7 +30,7 @@ pub struct Placement {
 pub struct Look {
     board: Arrangement, title: i64, radius: i64, preview: i64, margin: i64, buttons: Side
     launcher: Placement, settings: Placement, rows: i64, row_height: i64
-    shadows: bool, center_title: bool, lift: i64, slider: bool
+    shadows: bool, center_title: bool, lift: i64, slider: bool, autohide: bool
     quick: Rail, effect: Transition, note: str, photo: str, preset: str, wallpaper: [desk.SPACES]str
 }
 
@@ -39,9 +39,9 @@ pub fn edges() = [Off, Top, Right, Bottom, Left]
 pub fn edge_name(edge: Edge) -> str {
     match edge { Off => "off", Top => "top", Right => "right", Bottom => "bottom", Left => "left" }
 }
-pub fn forms() = [Strip, Float, Caps]
+pub fn forms() = [Strip, Float, Caps, Groups]
 pub fn form_name(form: Form) -> str {
-    match form { Strip => "strip", Float => "float", Caps => "capsules" }
+    match form { Strip => "strip", Float => "float", Caps => "capsules", Groups => "groups" }
 }
 pub fn modules() = [Search, Spaces, Tasks, Layout, Arrows, Overview, Settings, Time, Power, Terminal, Desktop,
     Apps, Spacer, Help, Edit]
@@ -84,15 +84,41 @@ pub fn standard() -> Look {
     Look { board: Arrangement { classic: true, bar, dock, widgets },
         title: 32, radius: 3, preview: 2, margin: -1, buttons: End,
         launcher, settings, rows: 10, row_height: 34,
-        shadows: true, center_title: false, lift: 0, slider: false,
+        shadows: true, center_title: false, lift: 0, slider: false, autohide: false,
         quick: zeroed(Rail), effect: None, note: "", photo: "", preset: "iris", wallpaper: zeroed([desk.SPACES]str) }
+}
+
+// The dock can be summoned without reconfiguring any client. Its reveal
+// area is contained in the ordinary outer margin on the chosen edge.
+pub fn orbit() -> Look {
+    var v = standard()
+    v.preset = "orbit"
+    v.title = 36
+    v.margin = 14
+    v.radius = 13
+    v.preview = 9
+    v.launcher.width = 600
+    v.launcher.rise = 16
+    v.settings.width = 632
+    v.settings.rise = 12
+    v.rows = 8
+    v.row_height = 46
+    v.lift = 5
+    v.slider = true
+    v.autohide = true
+    v.board.classic = false
+    v.board.bar = rail(Top, Groups, 56, [Search, Spaces, Spacer, Tasks, Spacer, Arrows, Layout, Overview, Settings, Time, Power])
+    v.board.dock = rail(Bottom, Groups, 82, [Search, Terminal, Apps, Overview, Help, Settings])
+    v.quick = rail(Off, Float, 48, [Search, Terminal, Desktop, Overview, Help, Power])
+    v
 }
 
 pub fn insets(v: *Look, board: *Arrangement, width: i64, height: i64) -> desk.Insets {
     let adaptive = if width >= 840 && height >= 560 { 20 } else { 10 }
     let pad = if v.margin < 0 { adaptive } else { v.margin }
     var r = desk.Insets { left: pad, right: pad, top: pad, bottom: pad, title: v.title }
-    for item in [board.bar, board.dock] {
+    for i, item in [board.bar, board.dock] {
+        if i == 1 && v.autohide { continue }
         match item.edge {
             Top => { r.top += item.size }
             Bottom => { r.bottom += item.size }
@@ -316,6 +342,7 @@ fn setting(v: *Look, key: str, item: *json.Value) -> bool {
     if key == "launcher" || key == "settings" { return placement(v, item, key == "launcher") }
     if key == "shadows" { return boolean(item, &v.shadows) }
     if key == "center_title" { return boolean(item, &v.center_title) }
+    if key == "autohide" { return boolean(item, &v.autohide) }
     if key == "slider" { return boolean(item, &v.slider) }
     if key == "lift" { return integer(item, 0, 10, &v.lift) }
     if key == "preview_radius" { return integer(item, 0, 32, &v.preview) }

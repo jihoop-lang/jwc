@@ -106,7 +106,7 @@ fn arrange_rail(e: *Editor, command: act.EditorAction) {
             }
         }
         act.CycleForm => {
-            r.form = match r.form { look.Strip => look.Float, look.Float => look.Caps, look.Caps => look.Strip }
+            r.form = match r.form { look.Strip => look.Float, look.Float => look.Caps, look.Caps => look.Groups, look.Groups => look.Strip }
         }
         act.Size(step) => { r.size = limit(r.size + step, 32, 84) }
         act.Choose(step) => { e.index = (i + step + n) % n; return }
