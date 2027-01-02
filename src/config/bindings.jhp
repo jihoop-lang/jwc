@@ -1,0 +1,76 @@
+// 0..255 are unshifted evdev keys, 256..511 are the same keys with
+// Shift held. Ctrl+Alt is the compositor-wide alternative to Super.
+fn key_slot(key: str) -> i64 {
+    let shift = text.starts_with(key, "Shift+")
+    let base = if shift && key.len > 6 { str(key[6..]) } else { key }
+    let code = keys.code(base)
+    if code <= 1 || code >= 256 || code == 29 || code == 42 || code == 56 || code == 125 { return -1 }
+    if shift { 256 + code } else { code }
+}
+
+fn builtin(key: str) -> Binding { Builtin(keys.code(key), false) }
+fn shifted(key: str) -> Binding { Builtin(keys.code(key), true) }
+
+fn named_binding(name: str) -> Binding {
+    if name == "none" { return Disabled }
+    if name == "launcher" { return builtin("Space") }
+    if name == "overview" { return builtin("Tab") }
+    if name == "shortcuts" { return builtin("/") }
+    if name == "settings" { return builtin(",") }
+    if name == "window-menu" { return builtin("w") }
+    if name == "terminal" { return builtin("Return") }
+    if name == "show-desktop" { return builtin("d") }
+    if name == "end-session" { return shifted("q") }
+    if name == "close" { return builtin("q") }
+    if name == "move" { return builtin("g") }
+    if name == "resize" { return builtin("r") }
+    if name == "maximize" { return builtin("m") }
+    if name == "restore" { return builtin("Down") }
+    if name == "pin" { return builtin("p") }
+    if name == "fullscreen" { return builtin("f") }
+    if name == "minimize" { return builtin("-") }
+    if name == "cycle-layout" { return builtin("t") }
+    if name == "narrower" { return builtin("[") }
+    if name == "wider" { return builtin("]") }
+    if name == "center-column" { return builtin("c") }
+    if name == "next-window" { return Cycle(1) }
+    if name == "prev-window" { return Cycle(-1) }
+    if name == "toggle-motion" { return Motion }
+    if text.starts_with(name, "layout-") && name.len > 7 {
+        return match cli.mode(str(name[7..])) { Some(mode) => Layout(mode), None => Default }
+    }
+    let send = text.starts_with(name, "send-")
+    let prefix = if send { 5 } else { 10 }
+    if (send || text.starts_with(name, "workspace-")) && name.len > prefix {
+        let dest = str(name[prefix..])
+        if dest == "next" { return Builtin(keys.code("PageDown"), send) }
+        if dest == "prev" { return Builtin(keys.code("PageUp"), send) }
+        if dest == "back" { return Builtin(keys.code("\x60"), send) }
+        let n = cli.integer(dest)
+        if dest.len == 1 && n >= 1 && n <= desk.SPACES { return Builtin(n + 1, send) }
+    }
+    Default
+}
+
+fn read_bindings(a: *mem.Arena, c: *Config, values: *json.Value) -> str {
+    if values == null { return "" }
+    if values.kind != json.OBJECT { return "bindings must be an object" }
+    let bindings = mem.alloc_slice(Binding, a, c.shortcuts.len)
+    for child in json.children(values) {
+        let raw = child.key
+        if raw == null { return "missing binding key" }
+        let key = str(raw)
+        if key.len <= 6 || key.len > 38 || !text.starts_with(key, "Super+") {
+            return "expected Super+KEY or Super+Shift+KEY"
+        }
+        let i = key_slot(str(key[6..]))
+        if i < 0 || i >= bindings.len || i >= c.shortcuts.len { return format(a, f"invalid shortcut '{key}'") }
+        if c.shortcuts[i] != 0 || bindings[i] != Default { return format(a, f"duplicate shortcut '{key}'") }
+        let name = label(child, 32)
+        let action = named_binding(name)
+        if action == Default { return format(a, f"unknown action '{name}' for '{key}'") }
+        bindings[i] = action
+    }
+    c.bindings = bindings
+    ""
+}

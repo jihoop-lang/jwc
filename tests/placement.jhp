@@ -4,6 +4,36 @@ import jway.automation as way
 import std.json
 import std.task { Context, write }
 import std.testing { expect_equal }
+import std.text { join }
+
+// Shift belongs to the chosen command, not the physical trigger. An
+// app and a compositor action can share the same key in different layers.
+pub fn test_bindings(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/keys.json")
+    let exe = json.encode_string(ctx.mem, desk.fixture(ctx))
+    write(ctx, path, join(ctx.mem, [`{"apps":[{"name":"App","argv":[`, exe, `,"Client"],"key":"Shift+F8"}],
+        "bindings":{"Super+Shift+4":"workspace-2","Super+F8":"send-3",
+            "Super+p":"none","Super+Shift+m":"pin","Super+1":"workspace-back",
+            "Super+F3":"layout-master","Super+F4":"toggle-motion"}}`], ""))
+    let d = desk.open(ctx, ["--no-motion", "--no-shell", "--config", path])
+    key(d, "Super+Shift+F8")
+    let id = num(active(d, "Client"), "id")
+    key(d, "Super+Shift+4")
+    space(d, 2)
+    window(d, "Client", fn v => num(v, "space") == 1)
+    key(d, "Ctrl+Alt+1")
+    expect_equal(num(active(d, "Client"), "id"), id)
+    key(d, "Super+F8")
+    window(d, "Client", fn v => num(v, "space") == 3 && json.enabled(v, "active"))
+    key(d, "Super+F3")
+    expect_equal(desk.field(space(d, 3), "layout"), "master")
+    key(d, "Super+p")
+    key(d, "Super+Shift+m")
+    window(d, "Client", fn v => json.enabled(v, "pinned") && !json.enabled(v, "maximized"))
+    key(d, "Super+F4")
+    desk.until(d, "status", fn raw => json.enabled(json.decode(ctx.mem, raw), "motion"))
+    desk.close(d)
+}
 
 // Rule placement wins over a plugin and remains a one-time operation.
 // Check a real app ID and content size without a shell or a title bar.

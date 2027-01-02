@@ -199,3 +199,48 @@ pub fn test_invalid_rules(ctx: *Context) {
     expect_equal(c.rule_count, 1)
     expect_equal(cfg.rule_for(&c, "", "keep").space, 2)
 }
+
+// A remap calls the built-in action once and cannot recurse through
+// another binding, even when both point at each other's original key.
+pub fn test_bindings(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    let raw: str = `{
+        "apps":[{"name":"App","argv":["test"],"key":"Shift+F8"}],
+        "bindings":{
+            "Super+F8":"send-next","Super+Shift+Return":"workspace-3",
+            "Super+1":"workspace-back","Super+2":"send-4",
+            "Super+Space":"overview","Super+Tab":"launcher","Super+q":"none",
+            "Super+F1":"layout-master","Super+F2":"layout-scroll",
+            "Super+F3":"toggle-motion","Super+F4":"next-window"
+        }
+    }`
+    expect_equal(cfg.parse(ctx.mem, &c, raw), "")
+    expect(cfg.binding(&c, keys.code("F8"), true) == cfg.Launch(0))
+    expect(cfg.binding(&c, keys.code("F8"), false) == cfg.Builtin(keys.code("PageDown"), true))
+    expect(cfg.binding(&c, keys.code("Return"), true) == cfg.Builtin(keys.code("3"), false))
+    expect(cfg.binding(&c, keys.code("1"), false) == cfg.Builtin(keys.code("\x60"), false))
+    expect(cfg.binding(&c, keys.code("2"), false) == cfg.Builtin(keys.code("4"), true))
+    expect(cfg.binding(&c, keys.code("Space"), false) == cfg.Builtin(keys.code("Tab"), false))
+    expect(cfg.binding(&c, keys.code("Tab"), false) == cfg.Builtin(keys.code("Space"), false))
+    expect(cfg.binding(&c, keys.code("q"), false) == cfg.Disabled)
+    expect(cfg.binding(&c, keys.code("q"), true) == cfg.Builtin(keys.code("q"), true))
+    expect(cfg.binding(&c, keys.code("F1"), false) == cfg.Layout(desk.Stack))
+    expect(cfg.binding(&c, keys.code("F2"), false) == cfg.Layout(desk.Scroll))
+    expect(cfg.binding(&c, keys.code("F3"), false) == cfg.Motion)
+    expect(cfg.binding(&c, keys.code("F4"), false) == cfg.Cycle(1))
+}
+
+pub fn test_invalid_bindings(ctx: *Context) {
+    var c = zeroed(cfg.Config)
+    expect_equal(cfg.parse(ctx.mem, &c, `{"bindings":{"Super+q":"none"}}`), "")
+    for invalid in [`[]`, `null`, `{"F1":"overview"}`, `{"Super+Escape":"overview"}`,
+        `{"Super+Shift+Alt":"overview"}`, `{"Super+Shift+A":"overview"}`, `{"Super+Shift+":"overview"}`,
+        `{"Super+b":"bad"}`, `{"Super+a":"workspace-0"}`, `{"Super+F5":"send-02"}`,
+        `{"Super+F5":"layout-unknown"}`, `{"Super+/":"launcher","Super+/":"close"}`,
+        `{"Super+Shift+n":"terminal"}`, `{"Super+x":null}`, `{"Super+n":true}`] {
+        let raw = text.join(ctx.mem, [`{"apps":[{"name":"App","argv":["test"],"key":"Shift+n"}],"bindings":`,
+            str(invalid), "}"], "")
+        expect(cfg.parse(ctx.mem, &c, raw).len != 0)
+        expect(cfg.binding(&c, keys.code("q"), false) == cfg.Disabled)
+    }
+}
