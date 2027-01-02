@@ -1,13 +1,19 @@
 // Resolve artwork relative to the real executable so a staged installation
 // and a development build work from an arbitrary current directory.
 import gui as g
+import canvas.api { image_rgba }
+import image as codec
+import std.thread
 import std.arena as mem
 import std.path
 import std.string { to_c }
 import "../layout.jhp" as desk
 
 pub const CUSTOM = 4
-pub struct Gallery { items: [5]g.Image, local: [desk.SPACES]g.Image, themes: [desk.SPACES]g.Image, count: i64 }
+pub struct Gallery {
+    items: [5]g.Image, local: [desk.SPACES]g.Image, themes: [desk.SPACES]g.Image, count: i64
+    private pending: [CUSTOM]Decode, private worker: thread.Thread, private next: i64
+}
 
 pub fn image(out: *Gallery, space: i64, index: i64) -> g.Image {
     // A theme replaces only the default thumbnail on each workspace. Other
@@ -26,10 +32,31 @@ pub fn choices(out: *Gallery, space: i64) -> i64 {
     if image(out, space, CUSTOM).width > 0 { CUSTOM + 1 } else { CUSTOM }
 }
 
+// Decode outside the GPU context. Only the shell thread uploads, and
+// every joined bitmap is released, including on partial setup failures.
+struct Decode { path: *u8, fallback: *u8, bitmap: *codec.Bitmap }
+
+fn decode(d: *Decode) {
+    d.bitmap = codec.load_limited(d.path, 4096 * 4096)
+    if d.bitmap == null { d.bitmap = codec.load_limited(d.fallback, 4096 * 4096) }
+}
+
+fn texture(w: *g.Window, b: *codec.Bitmap) -> g.Image {
+    if b == null { return zeroed(g.Image) }
+    defer codec.free(b)
+    image_rgba(w, b.width, b.height, b.pixels, b.width * b.height * 4)
+}
+
+// A camera photo's orientation belongs to the picture. Do not change
+// the orientation or pixel grid of an icon or other UI resource.
+fn photo(w: *g.Window, path: *u8) -> g.Image {
+    texture(w, codec.load_oriented(path, codec.MAX_PIXELS))
+}
+
 // Decode first so a failed selection leaves the previous texture intact.
 pub fn replace(w: *g.Window, out: *Gallery, space: i64, file: *u8) -> bool {
     if space < 0 || space >= out.local.len { return false }
-    let next = g.load_image(w, file)
+    let next = photo(w, file)
     if next.width == 0 { return false }
     if out.local[space].width > 0 { g.free_image(w, out.local[space]) }
     out.local[space] = next
@@ -43,22 +70,77 @@ pub fn name(i: i64) -> str {
     str(names[i])
 }
 
-pub fn open(w: *g.Window, out: *Gallery, a: *mem.Arena, root: str, custom: str) -> bool {
+fn compact(w: *g.Window, scale: i64) -> bool {
+    w.width*scale <= 1280 && w.height*scale <= 800
+}
+
+pub fn open(w: *g.Window, out: *Gallery, a: *mem.Arena, root: str, custom: str, scale: i64) -> bool {
     let dir = to_c(a, root)
-    let files: [4]*u8 = ["orbit.png", "flare.png", "aurora.png", "dusk.png"]
+    let files: [CUSTOM]*u8 = ["orbit.png", "flare.png", "aurora.png", "dusk.png"]
+    let small = compact(w, scale)
+    var jobs = zeroed([CUSTOM]Decode)
+    var workers = zeroed([CUSTOM]thread.Thread)
+    // Larger outputs can use three decoders alongside the shell. All
+    // GPU operations stay on the main thread. Serial fallback is safe.
+    let cores = thread.cpu_count()
     for i, file in files {
-        var img = g.load_image(w, path.join(a, dir, file))
-        if img.width == 0 { img = g.load_image(w, path.join(a, "assets", file)) }
-        if img.width == 0 { return false }
-        out.items[i] = img
-        out.count += 1
+        let file_path = path.join(a, dir, file)
+        let fallback = path.join(a, "assets", file)
+        out.pending[i] = Decode { path: file_path, fallback, bitmap: null }
+        jobs[i] = out.pending[i]
+        if small {
+            jobs[i].path = path.join(a, path.join(a, dir, "compact"), file)
+            jobs[i].fallback = file_path
+        }
+        if i + 1 < cores && i + 1 < files.len &&
+            thread.spawn(&workers[i], &jobs[i], decode) > 0 { continue }
+        var d = jobs[i]
+        decode(&d)
+        out.items[i] = texture(w, d.bitmap)
     }
+    for i in 0..jobs.len {
+        if thread.joinable(&workers[i]) {
+            thread.join(&workers[i])
+            out.items[i] = texture(w, jobs[i].bitmap)
+        }
+        if out.items[i].width == 0 && small {
+            out.items[i] = g.load_image(w, out.pending[i].fallback)
+        }
+        if out.items[i].width > 0 { out.count += 1 }
+    }
+    if out.count != CUSTOM { return false }
+    out.next = if small { 0 } else { CUSTOM }
     if custom.len > 0 {
-        out.items[CUSTOM] = g.load_image(w, to_c(a, custom))
+        out.items[CUSTOM] = photo(w, to_c(a, custom))
         if out.items[CUSTOM].width == 0 { return false }
         out.count += 1
     }
     true
+}
+
+// Crossing the size threshold during a live resize must not block input.
+// Upgrade only once per session and keep the previous texture on failure.
+// A single sequential decoder bounds the extra resident pixel storage.
+pub fn upgrade(w: *g.Window, out: *Gallery) -> bool {
+    let i = out.next
+    if i < 0 || i >= CUSTOM { return false }
+    if !thread.joinable(&out.worker) {
+        if compact(w, w.scale) { return false }
+        if thread.spawn(&out.worker, &out.pending[i], decode) > 0 { return true }
+        // The small set is still usable on systems without threads.
+        out.next = CUSTOM
+        return false
+    }
+    if !thread.finished(&out.worker) { return true }
+    thread.join(&out.worker)
+    let next = texture(w, out.pending[i].bitmap)
+    out.pending[i].bitmap = null
+    if next.width > 0 {
+        g.free_image(w, out.items[i])
+        out.items[i] = next
+    }
+    out.next += 1
+    out.next < CUSTOM
 }
 
 pub fn picture(w: *g.Window, img: g.Image, box: g.Rect, radius: i64) -> bool {
@@ -75,6 +157,11 @@ pub fn release(w: *g.Window, images: [desk.SPACES]g.Image) {
 }
 
 pub fn close(w: *g.Window, out: *Gallery) {
+    if thread.joinable(&out.worker) {
+        thread.join(&out.worker)
+        let i = out.next
+        if i >= 0 && i < CUSTOM { codec.free(out.pending[i].bitmap); out.pending[i].bitmap = null }
+    }
     for img in out.items { if img.width > 0 { g.free_image(w, img) } }
     for img in out.local { if img.width > 0 { g.free_image(w, img) } }
     release(w, out.themes)

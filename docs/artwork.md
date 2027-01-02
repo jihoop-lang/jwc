@@ -6,12 +6,18 @@
 
 ```sh
 jihoop build --offline -O3 art/orbit.jhp -o out/orbit
+mkdir -p assets/compact
 for name in orbit flare aurora dusk; do
     ./out/orbit "$name" | magick ppm:- -strip -define png:compression-level=6 -define png:compression-filter=5 "assets/$name.png"
+    ./out/orbit "$name" --compact | magick ppm:- -strip -define png:compression-level=6 -define png:compression-filter=5 "assets/compact/$name.png"
 done
 ```
 
-Use `convert` for ImageMagick 6. The shell keeps earlier images available under **Settings → Choose image…** in the wallpapers directory.
+Use `convert` for ImageMagick 6.
+
+Outputs up to 1280 × 800 physical pixels start with a smaller set. Each pixel averages four samples of the original artwork. Expanding the desktop loads the full-size textures in the background. The shell applies EXIF orientation when loading a personal photo.
+
+The shell keeps earlier images available under **Settings → Choose image…** in the wallpapers directory.
 
 ## Previous collection
 

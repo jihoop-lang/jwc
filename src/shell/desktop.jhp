@@ -212,7 +212,7 @@ fn setup(a: *App, ctx: *task.Context) -> bool {
     a.picker.root = wallpapers
     // Keep the v1 behavior when an older host omits the hint.
     a.parent_clipboard = task.getenv(ctx, "JWC_PARENT_CLIPBOARD") != "0"
-    if !art.open(&a.win, &a.gallery, ctx.mem, wallpapers, task.getenv(ctx, "JWC_WALLPAPER")) {
+    if !art.open(&a.win, &a.gallery, ctx.mem, wallpapers, task.getenv(ctx, "JWC_WALLPAPER"), s.scale) {
         put(2, "jwc-shell: cannot load wallpaper\n")
         return false
     }
@@ -248,6 +248,7 @@ fn serve(a: *App, ctx: *task.Context) -> i64 {
         let out = &c.frame
         a.now = time.millis()
         out.delay = 60000 - (time.unix_ns() / 1000000) % 60000
+        if art.upgrade(w, &a.gallery) { wake(a, 64) }
         mem.reset_arena(a.paint.temp)
         a.date = date.local()
         input(a)

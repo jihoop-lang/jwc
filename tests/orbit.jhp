@@ -72,3 +72,23 @@ pub fn test_dock(ctx: *Context) {
     active(d, "Orbit test")
     desk.close(d)
 }
+
+// The resolution threshold may be crossed again while full-size artwork
+// is decoding. Resizing or retiring the shell must not strand a worker.
+pub fn test_resolution(ctx: *Context) {
+    let d = desk.themed(ctx, ["--empty", "--no-motion"], "orbit")
+    panel(d, "desktop")
+    let pid = num(desk.status(d), "shell_pid")
+    for width in [1400, 848, 1450] {
+        way.resize(d.w, width, 800)
+        way.inspect(d.w, 0, width, 800, 5000)
+        panel(d, "desktop")
+        expect_equal(num(desk.status(d), "shell_pid"), pid)
+    }
+    key(d, "Super+Tab")
+    panel(d, "overview")
+    key(d, "Escape")
+    panel(d, "desktop")
+    expect_equal(num(desk.status(d), "shell_pid"), pid)
+    desk.close(d)
+}

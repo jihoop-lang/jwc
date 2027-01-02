@@ -223,21 +223,34 @@ fn main(argc: i64, argv: **u8) -> i64 {
     let a = ctx.mem
     defer mem.release(a)
     let args = ctx.args
-    if args.len != 1 { return 2 }
+    let compact = args.len == 2 && args[1] == "--compact"
+    if args.len != 1 && !compact { return 2 }
     let sample = if args[0] == "orbit" { orbit } else if args[0] == "flare" { flare }
         else if args[0] == "aurora" { aurora } else if args[0] == "dusk" { dusk }
         else { return 2 }
-    let row = mem.alloc(a, 2560 * 3)
-    put(1, "P6\n2560 1600\n255\n")
-    for y in 0..1600 {
-        for x in 0..2560 {
-            let c = sample(x, y)
+    // Generate both resolutions from the exact same star field. Average
+    // before quantization to preserve subpixel stars and horizon detail.
+    let step = if compact { 2 } else { 1 }
+    let width = if compact { 1280 } else { 2560 }
+    let height = if compact { 800 } else { 1600 }
+    let row = mem.alloc(a, width * 3)
+    put(1, if compact { "P6\n1280 800\n255\n" } else { "P6\n2560 1600\n255\n" })
+    for y in 0..height {
+        for x in 0..width {
+            let u = x*step
+            let v = y*step
+            var c = sample(u, v)
+            if compact {
+                let top = mix(c, sample(u+1, v), 0.5)
+                let bottom = mix(sample(u, v+1), sample(u+1, v+1), 0.5)
+                c = mix(top, bottom, 0.5)
+            }
             let dither = hash(x % 8, y % 8)
             row[3*x] = byte(c.r, dither)
             row[3*x+1] = byte(c.g, dither)
             row[3*x+2] = byte(c.b, dither)
         }
-        if !write_all(1, row, 2560 * 3) { return 1 }
+        if !write_all(1, row, width * 3) { return 1 }
     }
     0
 }
