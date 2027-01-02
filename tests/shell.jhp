@@ -445,3 +445,101 @@ pub fn test_terminal(ctx: *task.Context) {
     expect(num(first, "id") != num(ready(d), "active"))
     desk.close(d)
 }
+
+// Check actual pixels when two workspaces share the same custom wallpaper index.
+pub fn test_wallpaper(ctx: *task.Context) {
+    let pictures = format(ctx.mem, f"{ctx.tmp}/Pictures")
+    expect_equal(os.os_mkdir(to_c(ctx.mem, pictures)), 0)
+    let red = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x03\x00\xfe\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01"
+    let blue = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x03\x00\xfe\x00\x00\xff\x00\x00\x00\x00\x00\x00\x00\x01"
+    task.write(ctx, format(ctx.mem, f"{pictures}/1 빨강.QOI"), str(slice_from(red, 26)))
+    task.write(ctx, format(ctx.mem, f"{pictures}/2 파랑.qoi"), str(slice_from(blue, 26)))
+    task.write(ctx, format(ctx.mem, f"{pictures}/bad.png"), "unreadable")
+    let d = desk.open(ctx, ["--empty", "--size", "640", "400", "--lang", "ko", "--no-motion"])
+    let sample = (640 * 330 + 32) * 4
+    desk.panel(d, "desktop")
+    way.motion(d.w, 280, 300)
+    way.click_button(d.w, "right")
+    desk.panel(d, "settings")
+    desk.click(d, 530, 92)
+    desk.panel(d, "custom")
+    desk.click(d, 120, 188)
+    desk.panel(d, "desktop")
+    expect_equal(num(space(d, 1), "wallpaper"), 5)
+    way.wait_pixels(d.w, fn img => desk.channel(img, sample + 2) == 255 && desk.channel(img, sample) == 0)
+
+    // An invalid file keeps the chooser open and the old texture usable.
+    key(d, "Super+,")
+    key(d, "o")
+    desk.panel(d, "custom")
+    way.text(d.w, "~/Pictures/bad.png", "", -1, -1)
+    key(d, "Return")
+    expect_equal(desk.field(ready(d), "panel"), "custom")
+    key(d, "Escape")
+    desk.panel(d, "desktop")
+    way.wait_pixels(d.w, fn img => desk.channel(img, sample + 2) == 255 && desk.channel(img, sample) == 0)
+
+    // Replace the same slot using a path, then set a different image on workspace 2.
+    key(d, "Super+,")
+    key(d, "o")
+    desk.panel(d, "custom")
+    way.text(d.w, "~/Pictures/2 파랑.qoi", "", -1, -1)
+    key(d, "Return")
+    desk.panel(d, "desktop")
+    way.wait_pixels(d.w, fn img => desk.channel(img, sample) == 255 && desk.channel(img, sample + 2) == 0)
+    key(d, "Super+2")
+    expect_equal(num(space(d, 2), "wallpaper"), 2)
+    expect(desk.send(d, ["wallpaper", "5"]).code != 0)
+    key(d, "Super+,")
+    key(d, "o")
+    desk.panel(d, "custom")
+    key(d, "Down")
+    key(d, "Return")
+    desk.panel(d, "desktop")
+    way.wait_pixels(d.w, fn img => desk.channel(img, sample + 2) == 255 && desk.channel(img, sample) == 0)
+    key(d, "Super+1")
+    expect_equal(num(space(d, 1), "wallpaper"), 5)
+    way.wait_pixels(d.w, fn img => desk.channel(img, sample) == 255 && desk.channel(img, sample + 2) == 0)
+    let old = num(ready(d), "shell_pid")
+    desk.ctl(d, ["reload-shell"])
+    let pid = num(ready(d), "shell_pid")
+    expect(pid > 1 && pid != old)
+    desk.ctl(d, ["wallpaper", "1"])
+    desk.ctl(d, ["wallpaper", "5"])
+    way.wait_pixels(d.w, fn img => desk.channel(img, sample) == 255 && desk.channel(img, sample + 2) == 0)
+    key(d, "Super+2")
+    way.wait_pixels(d.w, fn img => desk.channel(img, sample + 2) == 255 && desk.channel(img, sample) == 0)
+    desk.close(d)
+}
+
+// Browse the installed artwork and paste a relative filename into the picker.
+pub fn test_wallpaper_path(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--empty", "--no-motion"])
+    key(d, "Super+,")
+    key(d, "o")
+    desk.panel(d, "custom")
+    desk.click(d, 864, 258)
+    desk.panel(d, "custom")
+    way.clipboard_set(d.display, "afterglow.png")
+    way.sync(d.w)
+    let before = way.pixels(d.w)
+    let frame = way.info(d.w).frame
+    key(d, "Ctrl+v")
+    let start = 201 * 1280 * 4
+    let end = 235 * 1280 * 4
+    way.wait_pixels_after(d.w, frame, 4000, fn img => {
+        start >= 0 && end > start && end <= img.len && end <= before.len &&
+            str(img[start..end]) != str(before[start..end])
+    })
+    desk.click(d, 868, 218)
+    desk.panel(d, "desktop")
+    expect_equal(num(space(d, 1), "wallpaper"), 5)
+    key(d, "Super+,")
+    key(d, "1")
+    desk.panel(d, "settings")
+    expect_equal(num(space(d, 1), "wallpaper"), 1)
+    key(d, "5")
+    desk.panel(d, "settings")
+    expect_equal(num(space(d, 1), "wallpaper"), 5)
+    desk.close(d)
+}

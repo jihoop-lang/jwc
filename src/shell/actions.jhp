@@ -11,7 +11,7 @@ import std.text
 import std.utf8
 
 pub type Action = Ignore | Show(cli.Panel) | Month(i64) | Task(i64, bool) |
-    Search | Select(i64) | Run(str) | Command(shell.Request)
+    Search | Select(i64) | Run(str) | Command(shell.Request) | Browse(str) | ApplyImage
 
 pub struct Entry { title: str, hint: str, icon: marks.Mark, action: Action }
 pub struct Result { items: [64]Entry, count: i64, ko: bool, literal: bool }
@@ -89,7 +89,7 @@ pub fn results(a: *mem.Arena, r: *Result, s: *shell.State, raw: str) {
         for i in 0..order.len { window(a, r, s, order[order.len - 1 - i], query) }
     }
     offer(a, r, query, "Workspaces", "overview desktop 작업 공간", "Super + Tab", marks.Shared(icons.Grid), Show(cli.Overview))
-    offer(a, r, query, "Desktop settings", "wallpaper background motion 배경 설정", "Super + ,", marks.Shared(icons.Settings), Show(cli.Settings))
+    offer(a, r, query, "Desktop settings", "wallpaper background motion 배경화면 사진 설정", "Super + ,", marks.Shared(icons.Settings), Show(cli.Settings))
     offer(a, r, query, "Keyboard shortcuts", "help guide 단축키", "Super + /", marks.Keyboard, Show(cli.Shortcuts))
     offer(a, r, query, "Calendar", "clock date 달력", "", marks.Calendar, Show(cli.Calendar))
     for mode in desk.modes() {

@@ -11,6 +11,7 @@ import jway.launch { environment }
 import libjihoop.linux { os_mkdir, os_rmdir, os_id }
 import "options.jhp" as cli
 import "config.jhp" as config
+import "layout.jhp" as desk
 
 pub struct Program {
     child: proc.Child, primary: bool
@@ -18,6 +19,7 @@ pub struct Program {
 }
 pub struct Session {
     options: cli.Options, config: config.Config, dir: *u8, path: *u8, clients: [16]Program
+    wallpapers: [desk.SPACES]*mem.Buffer
     count: i64, failed: bool, done: bool, status: i64
 }
 

@@ -33,7 +33,7 @@ The default backend opens an empty desktop in the current Wayland session. It le
 
 1. Press **Super+Enter** to start [jterm](https://github.com/jihoop-lang/jterm) from PATH. To start another program, click **jwc** and type `>jem`, replacing `jem` with the executable name.
 2. Drag a title bar onto **02** in the top bar. Release to send the window to workspace 2, or hold **Shift** as you release to follow it. Click the four squares at the top right to see live previews of all workspaces.
-3. Click **Floating** to cycle through master, grid and scroll layouts. Right-click the desktop to choose a wallpaper for this workspace or turn off motion.
+3. Click **Floating** to cycle through master, grid and scroll layouts. Right-click the desktop to change this workspace's wallpaper or turn off motion. Click **Choose image…** to use your own photo.
 
 ![Live overview with Ridge, Beacon, Mesa and Signal](docs/overview.jpg)
 

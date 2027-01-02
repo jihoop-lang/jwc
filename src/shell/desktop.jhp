@@ -6,10 +6,17 @@ import gui.design as palette
 import gui.icons as icons
 import gui.widgets as ui
 import std.arena as mem
+import std.bytes { compare }
+import std.directory { open_dir, next_file, close_dir }
 import std.io { put }
+import std.path
+import std.sort
+import std.text
 import std.task as task
 import std.time
-import std.string { to_c }
+import std.utf8
+import std.vec
+import std.string { to_c, from_c }
 import std.slice { clone }
 import "../protocol.jhp" as proto
 import "../install.jhp" { sibling }
@@ -49,6 +56,7 @@ struct Zones { arena: *mem.Arena, list: [proto.MAX_AREAS]Zone, count: i64, seria
 pub struct App {
     win: g.Window, paint: p.Paint, state: *proto.State, style: Style
     private connection: client.Client, private gallery: art.Gallery
+    private picker: Picker, private can_pick: bool
     private search: *ui.Field, private selection: i64, private first_row: i64, private current_month: i64
     private preview_id: i64
     private date: date.Date, private panel: cli.Panel, private epoch: i64
@@ -73,12 +81,14 @@ pub fn button(a: *App, owner: i64, box: g.Rect, request: proto.Request) -> bool 
     let stable = match request {
         proto.Execute(name) => proto.Execute(str(clone(u8, z.arena, name)))
         proto.Copy(value) => proto.Copy(str(clone(u8, z.arena, value)))
+        proto.CustomWallpaper(path) => proto.CustomWallpaper(str(clone(u8, z.arena, path)))
         _ => request
     }
     target(a, owner, box, act.Command(stable))
 }
 
 include "input.jhp"
+include "picker.jhp"
 include "chrome.jhp"
 include "panels.jhp"
 include "render.jhp"
@@ -105,11 +115,25 @@ fn setup(a: *App, ctx: *task.Context) -> bool {
         return false
     }
     a.search = ui.field(ctx.mem, 512)
+    a.can_pick = task.getenv(ctx, "JWC_CUSTOM_WALLPAPER") == "1"
+    a.picker.field = ui.field(ctx.mem, 4095)
+    a.picker.home = task.getenv(ctx, "HOME")
+    if a.picker.home.len == 0 { a.picker.home = "." }
+    a.picker.root = wallpapers
     // Keep the v1 behavior when an older host omits the hint.
     a.parent_clipboard = task.getenv(ctx, "JWC_PARENT_CLIPBOARD") != "0"
     if !art.open(&a.win, &a.gallery, ctx.mem, wallpapers, task.getenv(ctx, "JWC_WALLPAPER")) {
         put(2, "jwc-shell: cannot load wallpaper\n")
         return false
+    }
+    if a.can_pick {
+        for i in 0..desk.SPACES {
+            let file = task.getenv(ctx, format(ctx.mem, f"JWC_WALLPAPER_{i+1}"))
+            if file.len > 0 && !art.replace(&a.win, &a.gallery, i, to_c(ctx.mem, file)) {
+                put(2, "jwc-shell: cannot reload wallpaper\n")
+                return false
+            }
+        }
     }
     true
 }
@@ -135,13 +159,13 @@ fn serve(a: *App, ctx: *task.Context) -> i64 {
         out.insets = a.style.insets(w.width, w.height)
         out.radius = a.style.radius
         out.preview_radius = a.style.preview_radius
-        let count = a.gallery.count
-        if count < 0 || count > out.wallpapers.len { return 1 }
-        for i in 0..count { out.wallpapers[i] = tr(a, art.name(i)) }
         out.delay = 60000 - (time.unix_ns() / 1000000) % 60000
         mem.reset_arena(a.paint.temp)
         a.date = date.local()
         input(a)
+        let count = a.gallery.count
+        if count < 0 || count > out.wallpapers.len { return 1 }
+        for i in 0..count { out.wallpapers[i] = tr(a, art.name(i)) }
         if a.failed || !draw(a) || !client.commit(c) {
             if client.disconnected(c) { return 0 }
             put(2, "jwc-shell: cannot commit desktop layers\n")
@@ -159,6 +183,7 @@ pub fn run(argc: i64, argv: **u8, style: Style) -> i64 {
     let rc = serve(a, ctx)
     client.close(&a.connection)
     for i in 0..a.history.len { mem.release(a.history[i].arena) }
+    if a.picker.storage != null { mem.release(a.picker.storage) }
     art.close(&a.win, &a.gallery)
     p.release(&a.paint)
     g.close(&a.win)

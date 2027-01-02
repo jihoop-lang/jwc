@@ -33,6 +33,14 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Keyboard shortcuts" { return "단축키" }
     if value == "Calendar" { return "달력" }
     if value == "Wallpaper" { return "배경화면" }
+    if value == "Choose image…" { return "사진 선택…" }
+    if value == "Choose wallpaper" { return "배경화면 선택" }
+    if value == "Image or folder path" { return "사진 또는 폴더 경로" }
+    if value == "Apply" { return "적용" }
+    if value == "Home" { return "홈" }
+    if value == "Included" { return "기본 배경" }
+    if value == "No images or folders" { return "사진이나 폴더가 없습니다" }
+    if value == "Cannot open image or folder" { return "사진이나 폴더를 열 수 없습니다" }
     if value == "Window layout" { return "창 배치" }
     if value == "Master width" { return "주 창 너비" }
     if value == "Column width" { return "열 너비" }

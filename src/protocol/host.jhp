@@ -10,6 +10,7 @@ import jway as way
 import jway.launch
 import std.arena as mem
 import std.process as proc
+import std.string { view }
 import std.socket_stream as stream
 import std.task as task
 import std.text { ends_with, starts_with }
@@ -64,6 +65,11 @@ fn spawn(h: *Host, ctx: *task.Context, s: *app.Session, fd: i64) -> bool {
         task.set_env(&child, "JWC_ROOT", app.sibling(h.arena, ".."))
         task.set_env(&child, "JWC_PARENT_CLIPBOARD", if s.options.backend == cli.Nested { "1" } else { "0" })
         task.set_env(&child, "JWC_WALLPAPER", s.options.wallpaper)
+        // The shell owns the images. Keep only their paths for reload-shell.
+        task.set_env(&child, "JWC_CUSTOM_WALLPAPER", "1")
+        for i, path in s.wallpapers {
+            task.set_env(&child, format(h.arena, f"JWC_WALLPAPER_{i+1}"), if path == null { "" } else { str(view(path)) })
+        }
         // Older v1 compositors reject unknown request tags. A separately
         // installed shell must know whether it can send OpenMenu.
         task.set_env(&child, "JWC_OPEN_MENU", "1")

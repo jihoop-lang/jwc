@@ -29,23 +29,28 @@ fn send(a: *App, req: proto.Request) {
     let command = match req {
         proto.Execute(name) => proto.Execute(str(clone(u8, a.paint.temp, name)))
         proto.Copy(text) => proto.Copy(str(clone(u8, a.paint.temp, text)))
+        proto.CustomWallpaper(path) => proto.CustomWallpaper(str(clone(u8, a.paint.temp, path)))
         _ => req
     }
     if !proto.request(&a.connection.frame, command) { a.failed = true }
 }
 
+fn field(a: *App) -> *ui.Field { if a.panel == cli.Custom { a.picker.field } else { a.search } }
+
 fn reset(a: *App, next: cli.Panel) {
-    if a.panel == cli.Launcher {
-        ui.retire(a.search)
+    if a.panel == cli.Launcher || a.panel == cli.Custom {
+        let input = field(a)
+        ui.retire(input)
         // Replies for this focus epoch are discarded by the host.
-        ui.late_input(a.search, g.Clipboard(null, 0))
-        ui.set_value(a.search, "")
+        ui.late_input(input, g.Clipboard(null, 0))
+        ui.set_value(input, "")
     }
     a.panel = next
     a.selection = if next == cli.Overview { a.state.model.current } else { 0 }
     a.preview_id = 0
     a.first_row = 0
     a.current_month = 0
+    if next == cli.Custom { start_picker(a) }
 }
 
 fn panel(a: *App, next: cli.Panel) {
@@ -61,7 +66,7 @@ fn results(a: *App, r: *act.Result) {
 }
 
 fn edit(a: *App, e: g.Event) {
-    let result = ui.edit_with_clipboard(a.search, e, fn request => {
+    let result = ui.edit_with_clipboard(field(a), e, fn request => {
         if !a.parent_clipboard { return false }
         match request {
             ui.CopyText(text) => { send(a, proto.Copy(text)) }
@@ -70,7 +75,10 @@ fn edit(a: *App, e: g.Event) {
         !a.failed
     })
     match result {
-        ui.Changed => { a.selection = 0; a.first_row = 0 }
+        ui.Changed => {
+            if a.panel == cli.Custom { a.picker.error = false; a.selection = -1 }
+            else { a.selection = 0; a.first_row = 0 }
+        }
         _ => {}
     }
 }
@@ -104,6 +112,8 @@ fn perform(a: *App, action: act.Action) {
         }
         act.Search => {}
         act.Run(_) => {}
+        act.Browse(path) => { if a.panel == cli.Custom { pick_image(a, path) } }
+        act.ApplyImage => { if a.panel == cli.Custom { apply_image(a) } }
     }
 }
 
@@ -157,8 +167,11 @@ fn stroke(a: *App, code: i64, mods: i64) {
     } else if a.panel == cli.Calendar {
         if code == g.LEFT || code == g.RIGHT { perform(a, act.Month(step)) }
         if code == g.HOME { perform(a, act.Month(0)) }
+    } else if a.panel == cli.Custom {
+        picker_key(a, code, mods)
     } else if a.panel == cli.Settings {
-        if code >= 49 && code < 49 + a.gallery.count { send(a, proto.Wallpaper(code - 49)) }
+        if a.can_pick && code == 'o' as i64 { panel(a, cli.Custom); return }
+        if code >= 49 && code < 49 + art.choices(&a.gallery, a.state.model.current) { send(a, proto.Wallpaper(code - 49)) }
         if code == '[' as i64 { send(a, proto.Ratio(-50)) }
         if code == ']' as i64 { send(a, proto.Ratio(50)) }
         if code == 32 { send(a, proto.ToggleMotion) }
@@ -183,7 +196,13 @@ fn press(a: *App, serial: i64, token: i64, button: i64, x: i64, y: i64) {
                 return
             }
         }
-        act.Search => { if button == 0x110 { edit(a, g.Click(x, y)) }; return }
+        act.Search => {
+            if button == 0x110 {
+                if a.panel == cli.Custom { a.selection = -1 }
+                edit(a, g.Click(x, y))
+            }
+            return
+        }
         act.Select(_) => {
             if button == 0x110 && a.panel == cli.Launcher { activate(a, entry.selected); return }
         }
@@ -228,20 +247,21 @@ fn input(a: *App) {
             proto.Release(x, y) => { edit(a, g.Release(x, y)) }
             proto.Wheel(step) => {
                 if a.panel == cli.Calendar { perform(a, act.Month(step)) }
+                else if a.panel == cli.Custom { scroll_picker(a, step) }
                 else if a.panel == cli.Launcher || a.panel == cli.WindowMenu {
                     stroke(a, if step > 0 { g.DOWN } else { g.UP }, 0)
                 }
             }
             proto.Commit(text) => {
                 if a.panel == cli.Overview && text.len > 0 { panel(a, cli.Launcher) }
-                if a.panel == cli.Launcher { edit(a, g.Commit(to_c(a.paint.temp, text), text.len)) }
+                if a.panel == cli.Launcher || a.panel == cli.Custom { edit(a, g.Commit(to_c(a.paint.temp, text), text.len)) }
             }
             proto.Preedit(text, first, last) => {
                 if a.panel == cli.Overview && text.len > 0 { panel(a, cli.Launcher) }
-                if a.panel == cli.Launcher { edit(a, g.Preedit(to_c(a.paint.temp, text), text.len, first, last)) }
+                if a.panel == cli.Launcher || a.panel == cli.Custom { edit(a, g.Preedit(to_c(a.paint.temp, text), text.len, first, last)) }
             }
             proto.Clipboard(text) => {
-                if a.panel == cli.Launcher { edit(a, g.Clipboard(to_c(a.paint.temp, text), text.len)) }
+                if a.panel == cli.Launcher || a.panel == cli.Custom { edit(a, g.Clipboard(to_c(a.paint.temp, text), text.len)) }
             }
         }
     }

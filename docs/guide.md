@@ -59,7 +59,13 @@ Right-click a title in the top bar to open that window's menu. Use the arrows or
 
 **Super+PgUp** and **Super+PgDn** cycle through all four workspaces in number order. **Super+&#96;** (the grave accent key below Esc on a US keyboard) switches back to the workspace you just left. Press it again to toggle between the same two spaces. Add **Shift** to any of these shortcuts to take the focused window with you.
 
-In Settings, keys 1–4 select a wallpaper. A custom image uses 5 when available. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.
+Right-click the desktop or press **Super+,** to open Settings. Tab and Shift+Tab cycle the layout in either direction. The bracket keys adjust column width in Scroll and master width in other layouts. Space toggles animations.
+
+## Change the wallpaper
+
+In Settings, click **Choose image…** or press **O**. Browse to a folder and click an image to apply it to this workspace. **Included** opens the bundled collection, including earlier wallpapers. You can also type or paste a path and press **Enter**. Relative paths start in the displayed folder and `~/` starts in your home directory. Press **Esc** to cancel.
+
+In Settings, **1–4** select the default wallpapers. **5** selects the last photo you chose on this workspace, falling back to the image from `--wallpaper` if available. Reloading the shell reads the original files again. Selections last until the JWC session ends.
 
 ## Move or resize with the keyboard
 

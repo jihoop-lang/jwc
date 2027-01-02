@@ -145,6 +145,25 @@ pub fn test_commit(ctx: *Context) {
     expect(!wire.decode_frame(data, len, &out))
 }
 
+// Only the shell can retain an absolute image path for a later reload.
+pub fn test_wallpaper(ctx: *Context) {
+    let data = mem.alloc(ctx.mem, wire.CAPACITY)
+    var f = zeroed(p.Frame)
+    f.serial = 17
+    expect(p.request(&f, p.CustomWallpaper("/home/test/사진/저녁 하늘.jpg")))
+    let len = wire.encode_frame(data, &f)
+    var out = zeroed(p.Frame)
+    expect(wire.decode_frame(data, len, &out) && p.permitted(&out, false) && !p.permitted(&out, true))
+    match out.requests[0] {
+        p.CustomWallpaper(path) => expect_equal(path, "/home/test/사진/저녁 하늘.jpg")
+        _ => fail("lost wallpaper path")
+    }
+    for bad in ["", "relative.jpg"] {
+        f.requests[0] = p.CustomWallpaper(str(bad))
+        expect(!p.permitted(&f, false))
+    }
+}
+
 // A menu request carries a stable ID and one bounded output position or a centered anchor.
 pub fn test_menu(ctx: *Context) {
     let data = mem.alloc(ctx.mem, wire.CAPACITY)

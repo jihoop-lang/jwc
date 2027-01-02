@@ -117,7 +117,7 @@ pub type Request = Ignore | Show(Panel) | Space(i64) | Activate(i64) | Terminal 
     Layout(desk.Mode) | Ratio(i64) | Wallpaper(i64) | ToggleMotion | EndSession |
     HostMove | ShowDesktop | Configured(i64) | SnapWindow(i64, desk.Snap) |
     Send(i64, i64) | Execute(str) | Copy(str) | Paste | Place(i64, i64, bool) |
-    OpenMenu(i64, i64, i64)
+    OpenMenu(i64, i64, i64) | CustomWallpaper(str)
 
 pub struct Frame {
     wallpapers: [5]str, serial: i64, insets: Insets, radius: i64, preview_radius: i64
@@ -182,6 +182,9 @@ pub fn permitted(f: *Frame, policy: bool) -> bool {
     if f.actions < 0 || f.actions > f.requests.len { return false }
     for i in 0..f.actions {
         match f.requests[i] {
+            CustomWallpaper(path) => {
+                if policy || path.len < 1 || path.len >= 4096 || path[0] != '/' { return false }
+            }
             OpenMenu(id, x, y) => {
                 let centered = x == -1 && y == -1
                 if policy || id <= 0 || (!centered && (x < 0 || y < 0 || x > 8192 || y > 8192)) { return false }

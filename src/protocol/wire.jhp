@@ -241,6 +241,7 @@ fn action(c: *Codec, r: *p.Request) {
             p.Paste => { number(c, 23); }
             p.Place(id, space, pin) => { number(c, 24); number(c, id); number(c, space); flag(c, pin); }
             p.OpenMenu(id, x, y) => { number(c, 25); number(c, id); number(c, x); number(c, y); }
+            p.CustomWallpaper(path) => { number(c, 26); string(c, path, 4095); }
         }
         return
     }
@@ -270,6 +271,7 @@ fn action(c: *Codec, r: *p.Request) {
     else if tag == 23 { *r = p.Paste }
     else if tag == 24 { *r = p.Place(number(c, 0), range(c, 0, 0, desk.SPACES - 1), flag(c, false)) }
     else if tag == 25 { *r = p.OpenMenu(number(c, 0), number(c, 0), number(c, 0)) }
+    else if tag == 26 { *r = p.CustomWallpaper(string(c, "", 4095)) }
     else { c.bad = true }
 }
 

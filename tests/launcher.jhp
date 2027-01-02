@@ -56,6 +56,9 @@ pub fn test_words() {
         expect_equal(r.count, 1)
         expect_equal(r.items[0].action, act.Command(proto.Layout(desk.Grid)))
     }
+    act.results(a, &r, &s, "배경화면")
+    expect_equal(r.count, 1)
+    expect_equal(r.items[0].action, act.Show(proto.Settings))
     act.results(a, &r, &s, " 　")
     expect_equal(r.items[0].action, act.Command(proto.Configured(0)))
 }

@@ -44,6 +44,7 @@ fn overlay(a: *App) -> bool {
         cli.Launcher => launcher(a)
         cli.Calendar => calendar(a)
         cli.Settings => settings(a)
+        cli.Custom => image_picker(a)
         cli.Shortcuts => shortcuts(a)
         cli.Power => power(a)
         cli.WindowMenu => window_menu(a)

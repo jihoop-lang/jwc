@@ -5,7 +5,11 @@ fn wallpapers(a: *App, b: g.Rect) -> bool {
     if !p.text(draw, tr(a, "Wallpaper"), g.rect(x, b.y + 54, width, 32), 13, true, palette.SECONDARY, p.Left) {
         return false
     }
-    let count = a.gallery.count
+    if a.can_pick && !option(a, g.rect(x + width - 144, b.y + 55, 144, 28), false, "Choose image…", act.Show(cli.Custom)) {
+        return false
+    }
+    let space = a.state.model.current
+    let count = art.choices(&a.gallery, space)
     if count <= 0 || count > a.gallery.items.len { return false }
     for i in 0..count {
         let left = x + i * (width + 10) / count
@@ -14,7 +18,7 @@ fn wallpapers(a: *App, b: g.Rect) -> bool {
         let picture = g.rect(left, box.y, box.width, 70)
         let chosen = current(a).wallpaper == i
         let ink = if chosen { a.style.accent } else if hot(a, box) { palette.TEXT } else { palette.SECONDARY }
-        if !art.picture(&a.win, a.gallery.items[i], picture, 1) ||
+        if !art.picture(&a.win, art.image(&a.gallery, space, i), picture, 1) ||
             ((chosen || hot(a, box)) && !g.stroke(&a.win, p.expand(picture, 2), 2, 2.0, ink)) ||
             !p.mono(draw, format(draw.temp, f"0{i+1}"), g.rect(left, box.y + 73, 18, 26), 12, false, palette.QUIET, p.Left) ||
             !p.text(draw, tr(a, art.name(i)), g.rect(left + 22, box.y + 73, box.width - 22, 26), 13, chosen, ink, p.Left) ||

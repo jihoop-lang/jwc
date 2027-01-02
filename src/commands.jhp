@@ -218,6 +218,21 @@ fn perform(a: *App, action: act.Request) {
         act.Wallpaper(index) => {
             if index >= 0 && index < backgrounds(a) { current(a).wallpaper = index; refresh_shell(a) }
         }
+        act.CustomWallpaper(path) => {
+            let i = a.model.current
+            if i < 0 || i >= a.session.wallpapers.len { return }
+            if a.session.wallpapers[i] == null { a.session.wallpapers[i] = mem.buffer(a.ctx.mem) }
+            let saved = a.session.wallpapers[i]
+            saved.len = 0
+            append(saved, path)
+            current(a).wallpaper = 4
+            refresh_shell(a)
+            // A pending shell inherited the old paths at spawn.
+            if host.live(&a.replacement) {
+                host.close(&a.replacement, &a.win)
+                if !restart_shell(a) { notify(a, "Shell reload failed") }
+            }
+        }
         act.EndSession => { ask_close(a) }
         act.SnapWindow(id, side) => { snap_key(a, id, side) }
         act.Send(id, space) => { send_window(a, id, space, false) }

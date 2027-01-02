@@ -19,8 +19,7 @@ fn backdrop(a: *App, v: *proto.View) -> bool {
         let box = v.cards[i]
         if box.x >= w.width || box.x + box.width <= 0 { continue }
         let index = m.spaces[i].wallpaper
-        if index < 0 || index >= a.gallery.items.len { return false }
-        let image = a.gallery.items[index]
+        let image = art.image(&a.gallery, i, index)
         if !art.picture(w, image, box, if overview { 2 } else { 0 }) { return false }
         if overview && !card_label(a, i, box) { return false }
     }
@@ -29,7 +28,8 @@ fn backdrop(a: *App, v: *proto.View) -> bool {
 
 fn background(a: *App) -> bool {
     let c = &a.connection
-    let wallpaper = current(a).wallpaper
+    // Workspace-local images share slot 5 but have distinct texture IDs.
+    let wallpaper = art.image(&a.gallery, a.state.model.current, current(a).wallpaper).id
     let reuse = a.panel != cli.Overview
     if reuse && a.previous.key != 0 && a.wallpaper == wallpaper {
         return client.keep(c, a.previous)
@@ -150,7 +150,7 @@ fn edges(a: *App) -> bool {
 fn foreground(a: *App) -> bool {
     let s = a.state
     let w = &a.win
-    let modal = a.panel == cli.Launcher || a.panel == cli.Settings ||
+    let modal = a.panel == cli.Launcher || a.panel == cli.Settings || a.panel == cli.Custom ||
         a.panel == cli.Shortcuts || a.panel == cli.Power
     if !modal { a.shade = zeroed(proto.Layer) }
     if a.panel == cli.Desktop && !s.closing && s.toast.len == 0 && s.drag.ratio == 0 { return true }

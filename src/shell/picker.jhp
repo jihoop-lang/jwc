@@ -1,0 +1,184 @@
+// The picker is a shell modal. Keep directory entries until navigation,
+// and copy clickable paths into the same serial history as launcher rows.
+struct ImageEntry { name: *u8, folder: bool }
+struct Picker {
+    field: *ui.Field, home: str, root: str, storage: *mem.Arena
+    folder: str, entries: []ImageEntry, error: bool
+}
+
+fn image_file(temp: *mem.Arena, name: str) -> bool {
+    let lower = text.lower(temp, name)
+    for suffix in [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".qoi"] {
+        if text.ends_with(lower, str(suffix)) { return true }
+    }
+    false
+}
+
+fn before_image(left: ImageEntry, right: ImageEntry) -> bool {
+    if left.folder != right.folder { return left.folder }
+    compare(left.name, right.name) < 0
+}
+
+fn display_name(name: str) -> bool {
+    var i = 0
+    while i < name.len {
+        let cp = utf8.decode_at(name, i)
+        if !cp.valid || cp.code < 32 || cp.code == 127 { return false }
+        i += cp.width
+    }
+    true
+}
+
+fn read_folder(a: *App, dir: *u8) -> bool {
+    if dir == null { return false }
+    let picker = &a.picker
+    let d = open_dir(a.paint.temp, dir)
+    let temp = mem.arena()
+    defer mem.release(temp)
+    let storage = mem.arena()
+    let entries = vec.new(ImageEntry, storage)
+    while true {
+        let name = next_file(d)
+        if name == null { break }
+        if name[0] == '.' || !display_name(str(name)) { continue }
+        mem.reset_arena(temp)
+        let kind = os.os_file_info(path.join(temp, dir, name), true).kind
+        if kind != os.OS_DIRECTORY && (kind != os.OS_REGULAR || !image_file(temp, str(name))) { continue }
+        vec.push(entries, ImageEntry { name: to_c(storage, str(name)), folder: kind == os.OS_DIRECTORY })
+    }
+    if close_dir(d) != 0 { mem.release(storage); return false }
+    let files = vec.view(entries)
+    sort.by(files, before_image)
+    let absolute = path.canonical(storage, dir)
+    if absolute == null { mem.release(storage); return false }
+    picker.folder = str(absolute)
+    if picker.storage != null { mem.release(picker.storage) }
+    picker.storage = storage
+    picker.entries = files
+    picker.error = false
+    ui.set_value(picker.field, "")
+    a.first_row = 0
+    a.selection = -1
+    true
+}
+
+fn start_picker(a: *App) {
+    let picker = &a.picker
+    let temp = a.paint.temp
+    let home = to_c(temp, picker.home)
+    let dir = if picker.folder.len > 0 { to_c(temp, picker.folder) } else { path.join(temp, home, "Pictures") }
+    if read_folder(a, dir) || (a.paint.ko && read_folder(a, path.join(temp, home, "사진"))) { return }
+    if !read_folder(a, home) { picker.error = !read_folder(a, to_c(temp, picker.root)) }
+}
+
+fn pick_image(a: *App, value: str) {
+    let picker = &a.picker
+    if !a.can_pick || !ui.can_submit(picker.field) { return }
+    let temp = a.paint.temp
+    var file = to_c(temp, value)
+    if value == "~" { file = to_c(temp, picker.home) }
+    else if value.len >= 2 && text.starts_with(value, "~/") {
+        file = path.join(temp, to_c(temp, picker.home), to_c(temp, value[2..]))
+    } else if text.starts_with(value, "file:") { file = path.file_path(temp, file) }
+    picker.error = true
+    if file == null || value.len == 0 { return }
+    let resolved = path.canonical(temp, path.join(temp, to_c(temp, picker.folder), file))
+    if resolved == null || str(resolved).len >= 4096 { return }
+    let kind = os.os_file_info(resolved, true).kind
+    if kind == os.OS_DIRECTORY { read_folder(a, resolved); return }
+    let space = a.state.model.current
+    if kind != os.OS_REGULAR || !art.replace(&a.win, &a.gallery, space, resolved) { return }
+    send(a, proto.CustomWallpaper(str(resolved)))
+    panel(a, cli.Desktop)
+}
+
+fn apply_image(a: *App) {
+    let picker = &a.picker
+    let i = a.selection
+    if i >= 0 && i < picker.entries.len {
+        let entry = picker.entries[i]
+        pick_image(a, str(from_c(path.join(a.paint.temp, to_c(a.paint.temp, picker.folder), entry.name))))
+    } else { pick_image(a, ui.value(picker.field)) }
+}
+
+fn picker_rows(a: *App) -> i64 { limit((a.win.height - 212) / ROW, 3, 10) }
+
+fn scroll_picker(a: *App, step: i64) {
+    a.first_row = limit(a.first_row + step, 0, max(0, a.picker.entries.len - picker_rows(a)))
+    a.selection = -1
+}
+
+fn picker_key(a: *App, code: i64, mods: i64) {
+    if code == 13 { apply_image(a); return }
+    if code == g.UP || code == g.DOWN || code == g.PAGE_UP || code == g.PAGE_DOWN {
+        let count = a.picker.entries.len
+        if count == 0 { return }
+        let rows = picker_rows(a)
+        let step = if code == g.PAGE_UP || code == g.PAGE_DOWN { rows } else { 1 }
+        let delta = if code == g.UP || code == g.PAGE_UP { -step } else { step }
+        a.selection = limit(if a.selection < 0 { a.first_row } else { a.selection + delta }, 0, count - 1)
+        a.first_row = limit(a.first_row, max(0, a.selection - rows + 1), a.selection)
+    } else {
+        a.selection = -1
+        edit(a, g.Stroke(code, mods))
+    }
+}
+
+fn image_picker(a: *App) -> bool {
+    let w = &a.win
+    let draw = &a.paint
+    let picker = &a.picker
+    let rows = picker_rows(a)
+    let height = 184 + rows * ROW
+    let width = min(580, w.width - 28)
+    let b = g.rect((w.width - width) / 2, (w.height - height) / 2, width, height)
+    let x = b.x + PAD
+    let right = b.x + width - PAD
+    let input = g.rect(x, b.y + 62, right - x - 92, 36)
+    var theme = ui.dark()
+    theme.accent = a.style.accent
+    let dir = to_c(a.zones.arena, picker.folder)
+    let parent = str(from_c(path.dir(a.zones.arena, dir)))
+    let y = b.y + 108
+    if !heading(a, b, "Choose wallpaper") ||
+        !ui.draw_field(w, picker.field, input, draw.body, 15, tr(a, "Image or folder path"),
+            a.state.seat.focused && a.selection < 0, theme) ||
+        !zone(a, input, act.Search) ||
+        !option(a, g.rect(right - 84, input.y, 84, 36), true, "Apply", act.ApplyImage) ||
+        !chrome_button(a, g.rect(x, y, 30, 30), icons.Up, act.Browse(parent)) ||
+        !p.text(draw, picker.folder, g.rect(x + 36, y, right - x - 202, 30), 13, false, palette.SECONDARY, p.Left) ||
+        !option(a, g.rect(right - 156, y, 62, 30), false, "Home", act.Browse(picker.home)) ||
+        !option(a, g.rect(right - 86, y, 86, 30), false, "Included", act.Browse(picker.root)) ||
+        !rule(a, b, 146) { return false }
+
+    let count = picker.entries.len
+    let top = b.y + 148
+    a.first_row = limit(a.first_row, 0, max(0, count - rows))
+    if count == 0 && !p.text(draw, tr(a, "No images or folders"), g.rect(x, top, right - x, rows * ROW),
+        14, false, palette.SECONDARY, p.Center) { return false }
+    for row in 0..min(rows, count - a.first_row) {
+        let i = a.first_row + row
+        if i < 0 || i >= picker.entries.len { return false }
+        let entry = picker.entries[i]
+        let box = g.rect(b.x + 1, top + row * ROW, width - 2, ROW)
+        let glyph = if entry.folder { icons.Folder } else { icons.Image }
+        let ink = if entry.folder { palette.SECONDARY } else { a.style.accent }
+        let file = str(from_c(path.join(a.zones.arena, dir, entry.name)))
+        if ((hot(a, box) || a.selection == i) && !g.fill(w, box, palette.HOVER)) ||
+            !icons.draw(w, glyph, g.rect(x, box.y, 20, ROW), ink) ||
+            !p.text(draw, str(from_c(entry.name)), g.rect(x + 32, box.y, right - x - 32, ROW), 14, false, palette.TEXT, p.Left) ||
+            !zone(a, box, act.Browse(file)) { return false }
+    }
+    if count > 0 && count > rows {
+        let h = rows * ROW
+        let thumb = g.rect(right + 12, top + a.first_row * h / count, 2, max(4, h * rows / count))
+        if !g.fill(w, thumb, palette.QUIET) { return false }
+    }
+    let hint = if picker.error { tr(a, "Cannot open image or folder") }
+    else if !ui.can_submit(picker.field) { tr(a, if picker.field.pending.len > 0 { "Finish composing to choose a result" } else { "Waiting for clipboard text" }) }
+    else if draw.ko { "사진을 클릭하면 바로 적용됩니다.      Esc   취소" }
+    else { "Click an image to apply it.      Esc   Cancel" }
+    rule(a, b, height - 36) &&
+        p.text(draw, hint, g.rect(x, b.y + height - 36, right - x, 36), 13, false,
+            if picker.error { palette.RED } else { palette.SECONDARY }, p.Left)
+}

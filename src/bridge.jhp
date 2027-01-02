@@ -1,6 +1,9 @@
 // Bridge compositor policy to the one explicitly selected shell. Client
 // commits usually change only scene damage and never wake the shell.
-fn backgrounds(a: *App) -> i64 { if a.session.options.wallpaper.len == 0 { 4 } else { 5 } }
+fn backgrounds(a: *App) -> i64 {
+    let i = a.model.current
+    if a.session.options.wallpaper.len > 0 || (i >= 0 && i < desk.SPACES && a.session.wallpapers[i] != null) { 5 } else { 4 }
+}
 
 // UI-only changes wait for the next commit. Window geometry can be
 // presented independently.

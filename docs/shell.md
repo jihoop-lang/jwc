@@ -62,6 +62,8 @@ For complete control over surfaces, run `./out/jwc --empty --shell examples/pane
 
 ## jwc-shell-v1
 
+When `JWC_CUSTOM_WALLPAPER=1`, a shell can load an image and send `jwc.CustomWallpaper(path)` (request 26). The host selects wallpaper 5 for the current workspace and retains the absolute path of up to 4095 bytes for this session. A replacement shell receives the paths in `JWC_WALLPAPER_1` through `JWC_WALLPAPER_4`. An empty value falls back to `JWC_WALLPAPER`.
+
 Hosts supporting `jwc.OpenMenu(id, x, y)` set `JWC_OPEN_MENU=1` for the shell. Check this before sending request 25 to an older host. The three arguments are a positive window ID and the menu's top-left position in logical output coordinates, or `-1, -1` for a centered menu. JWC checks the window still belongs to this workspace and supplies `state.menu` for the `WindowMenu` panel. The policy peer cannot open menus.
 
 For the [scroll layout](guide.md#scroll-layout), build custom shells and plugins with a codec that recognizes `Scroll` (mode tag 3). Existing modes keep their wire format. In a scrolling workspace, the wallpaper index is followed by the default column percentage and the horizontal offset in logical pixels. Each window on that workspace carries its own column percentage after its floating rectangle. A frame can extend outside the output. Use the item's clip for picking and keep title controls relative to the full frame.

@@ -4,9 +4,33 @@ import gui as g
 import std.arena as mem
 import std.path
 import std.string { to_c }
+import "../layout.jhp" as desk
 
 pub const CUSTOM = 4
-pub struct Gallery { items: [5]g.Image, count: i64 }
+pub struct Gallery { items: [5]g.Image, local: [desk.SPACES]g.Image, count: i64 }
+
+pub fn image(out: *Gallery, space: i64, index: i64) -> g.Image {
+    if index == CUSTOM && space >= 0 && space < out.local.len && out.local[space].width > 0 {
+        return out.local[space]
+    }
+    if index < 0 || index >= out.items.len { return zeroed(g.Image) }
+    out.items[index]
+}
+
+pub fn choices(out: *Gallery, space: i64) -> i64 {
+    if image(out, space, CUSTOM).width > 0 { CUSTOM + 1 } else { CUSTOM }
+}
+
+// Decode first so a failed selection leaves the previous texture intact.
+pub fn replace(w: *g.Window, out: *Gallery, space: i64, file: *u8) -> bool {
+    if space < 0 || space >= out.local.len { return false }
+    let next = g.load_image(w, file)
+    if next.width == 0 { return false }
+    if out.local[space].width > 0 { g.free_image(w, out.local[space]) }
+    out.local[space] = next
+    out.count = CUSTOM + 1
+    true
+}
 
 pub fn name(i: i64) -> str {
     let names = ["Ridge", "Beacon", "Mesa", "Signal", "Custom"]
@@ -39,9 +63,7 @@ pub fn picture(w: *g.Window, img: g.Image, box: g.Rect, radius: i64) -> bool {
 }
 
 pub fn close(w: *g.Window, out: *Gallery) {
-    for i in 0..out.items.len {
-        if i >= out.count { break }
-        g.free_image(w, out.items[i])
-    }
+    for img in out.items { if img.width > 0 { g.free_image(w, img) } }
+    for img in out.local { if img.width > 0 { g.free_image(w, img) } }
     out.count = 0
 }
