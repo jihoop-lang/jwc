@@ -63,6 +63,8 @@ Right-click the desktop or press **Super+,** to open Settings. Tab and Shift+Tab
 
 ## Change the wallpaper
 
+**Super+,** opens Settings. Choose **Edit desktop** or press **E** to arrange widgets, the bar and the dock. **F5** reloads the live theme. See [Desktop themes and widgets](themes.md) for theme paths, quick shortcuts and animated wallpaper effects.
+
 In Settings, click **Choose image…** or press **O**. Browse to a folder and click an image to apply it to this workspace. **Included** opens the bundled collection, including earlier wallpapers. You can also type or paste a path and press **Enter**. Relative paths start in the displayed folder and `~/` starts in your home directory. Press **Esc** to cancel.
 
 In Settings, **1–4** select the default wallpapers. **5** selects the last photo you chose on this workspace, falling back to the image from `--wallpaper` if available. Reloading the shell reads the original files again. Selections last until the JWC session ends.

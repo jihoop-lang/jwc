@@ -135,7 +135,7 @@ fn image_picker(a: *App) -> bool {
     let x = b.x + PAD
     let right = b.x + width - PAD
     let input = g.rect(x, b.y + 62, right - x - 92, 36)
-    var theme = ui.dark()
+    var theme = a.profile.style
     theme.accent = a.style.accent
     let dir = to_c(a.zones.arena, picker.folder)
     let parent = str(from_c(path.dir(a.zones.arena, dir)))
@@ -146,7 +146,7 @@ fn image_picker(a: *App) -> bool {
         !zone(a, input, act.Search) ||
         !option(a, g.rect(right - 84, input.y, 84, 36), true, "Apply", act.ApplyImage) ||
         !chrome_button(a, g.rect(x, y, 30, 30), icons.Up, act.Browse(parent)) ||
-        !p.text(draw, picker.folder, g.rect(x + 36, y, right - x - 202, 30), 13, false, palette.SECONDARY, p.Left) ||
+        !p.text(draw, picker.folder, g.rect(x + 36, y, right - x - 202, 30), 13, false, a.profile.style.muted, p.Left) ||
         !option(a, g.rect(right - 156, y, 62, 30), false, "Home", act.Browse(picker.home)) ||
         !option(a, g.rect(right - 86, y, 86, 30), false, "Included", act.Browse(picker.root)) ||
         !rule(a, b, 146) { return false }
@@ -155,24 +155,24 @@ fn image_picker(a: *App) -> bool {
     let top = b.y + 148
     a.first_row = limit(a.first_row, 0, max(0, count - rows))
     if count == 0 && !p.text(draw, tr(a, "No images or folders"), g.rect(x, top, right - x, rows * ROW),
-        14, false, palette.SECONDARY, p.Center) { return false }
+        14, false, a.profile.style.muted, p.Center) { return false }
     for row in 0..min(rows, count - a.first_row) {
         let i = a.first_row + row
         if i < 0 || i >= picker.entries.len { return false }
         let entry = picker.entries[i]
         let box = g.rect(b.x + 1, top + row * ROW, width - 2, ROW)
         let glyph = if entry.folder { icons.Folder } else { icons.Image }
-        let ink = if entry.folder { palette.SECONDARY } else { a.style.accent }
+        let ink = if entry.folder { a.profile.style.muted } else { a.style.accent }
         let file = str(from_c(path.join(a.zones.arena, dir, entry.name)))
-        if ((hot(a, box) || a.selection == i) && !g.fill(w, box, palette.HOVER)) ||
+        if ((hot(a, box) || a.selection == i) && !g.fill(w, box, a.profile.style.hover)) ||
             !icons.draw(w, glyph, g.rect(x, box.y, 20, ROW), ink) ||
-            !p.text(draw, str(from_c(entry.name)), g.rect(x + 32, box.y, right - x - 32, ROW), 14, false, palette.TEXT, p.Left) ||
+            !p.text(draw, str(from_c(entry.name)), g.rect(x + 32, box.y, right - x - 32, ROW), 14, false, a.profile.style.text, p.Left) ||
             !zone(a, box, act.Browse(file)) { return false }
     }
     if count > 0 && count > rows {
         let h = rows * ROW
         let thumb = g.rect(right + 12, top + a.first_row * h / count, 2, max(4, h * rows / count))
-        if !g.fill(w, thumb, palette.QUIET) { return false }
+        if !g.fill(w, thumb, a.profile.quiet) { return false }
     }
     let hint = if picker.error { tr(a, "Cannot open image or folder") }
     else if !ui.can_submit(picker.field) { tr(a, if picker.field.pending.len > 0 { "Finish composing to choose a result" } else { "Waiting for clipboard text" }) }
@@ -180,5 +180,5 @@ fn image_picker(a: *App) -> bool {
     else { "Click an image to apply it.      Esc   Cancel" }
     rule(a, b, height - 36) &&
         p.text(draw, hint, g.rect(x, b.y + height - 36, right - x, 36), 13, false,
-            if picker.error { palette.RED } else { palette.SECONDARY }, p.Left)
+            if picker.error { a.profile.red } else { a.profile.style.muted }, p.Left)
 }

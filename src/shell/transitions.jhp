@@ -1,0 +1,56 @@
+// Both wallpapers remain real, cover-cropped textures. Change the clip
+// and opacity over time, without a readback of the previous desktop.
+fn reveal(a: *App, next: g.Image, progress: i64) -> bool {
+    let w = &a.win
+    let s = screen(a)
+    let t = a.profile.style
+    if !g.image_cover(w, a.previous_image, s) { return false }
+    if progress <= 0 { return true }
+    if progress >= 1000 { return g.image_cover(w, next, s) }
+    match a.design.effect {
+        look.Iris => {
+            let radius = max(1, (s.width + s.height) * progress / 2000)
+            let disk = g.rect(s.width/2 - radius, s.height/2 - radius, 2*radius, 2*radius)
+            g.rounded(w, p.expand(disk, 7), radius + 7, t.outline) &&
+                g.rounded(w, p.expand(disk, 5), radius + 5, t.ring) &&
+                g.rounded(w, p.expand(disk, 3), radius + 3, t.accent) &&
+                g.round_clip(w, disk, radius) && g.image_cover(w, next, s) && g.unclip(w)
+        }
+        look.Sweep => {
+            let width = s.width/6
+            let front = progress * (s.width + width) / 1000
+            let left = max(0, front - width)
+            if left > 0 && (!g.clip(w, g.rect(0, 0, left, s.height)) ||
+                !g.image_cover(w, next, s) || !g.unclip(w)) { return false }
+            for i in 0..16 {
+                let x = front - (i+1) * width/16
+                let end = front - i * width/16
+                if end <= 0 || x >= s.width { continue }
+                if !g.clip(w, g.rect(x, 0, end-x, s.height)) ||
+                    !g.image_cover_alpha(w, next, s, (i+1) as f32 / 16.0f32) || !g.unclip(w) { return false }
+            }
+            true
+        }
+        look.Tiles => {
+            for row in 0..6 {
+                let y = row*s.height/6
+                let h = (row+1)*s.height/6 - y
+                for col in 0..10 {
+                    let x = col*s.width/10
+                    let width = (col+1)*s.width/10 - x
+                    let delay = (row + col)*35 + (row+col)%2 * 80
+                    let amount = limit(progress - delay, 0, 420)
+                    let dw = width * amount / 420
+                    let dh = h * amount / 420
+                    if dw == 0 || dh == 0 { continue }
+                    let tile = g.rect(x + (width-dw)/2, y + (h-dh)/2, dw, dh)
+                    let radius = min(dw, dh) * (420 - amount) / 840
+                    if !g.round_clip(w, tile, radius) || !g.image_cover(w, next, s) || !g.unclip(w) { return false }
+                }
+            }
+            true
+        }
+        look.Fade => g.image_cover_alpha(w, next, s, progress as f32 / 1000.0f32)
+        look.None => g.image_cover(w, next, s)
+    }
+}

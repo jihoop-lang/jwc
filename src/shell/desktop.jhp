@@ -2,7 +2,8 @@
 // painting, text, wallpapers and the mapping from hit tokens to operations.
 import jway as way
 import gui as g
-import gui.design as palette
+import gui.theme as th
+import gui.effects as fx
 import gui.icons as icons
 import gui.widgets as ui
 import std.arena as mem
@@ -31,6 +32,9 @@ import "../layout.jhp" { max, min, limit }
 import "actions.jhp" as act
 import "icons.jhp" as marks
 import "gallery.jhp" as art
+import "look.jhp" as look
+import "presets.jhp" as presets
+import "profile.jhp" as profiles
 
 pub struct Style {
     insets: fn(i64, i64) -> proto.Insets
@@ -48,13 +52,32 @@ fn margins(width: i64, height: i64) -> proto.Insets {
 
 pub fn defaults() -> Style {
     Style { insets: margins, bar: topbar, dock: null, decoration: frame,
-        accent: palette.ACCENT, radius: 3, preview_radius: 2 }
+        accent: th.iris().style.accent, radius: 3, preview_radius: 2 }
+}
+
+// Use zeroed(Hooks) to retain all built-ins. An override can replace a
+// single module, widget or panel and delegate everything else to the shell.
+pub type Draw = Default | Painted | Failed
+pub struct Hooks {
+    module: fn(*App, look.Module, g.Rect) -> Draw
+    widget: fn(*App, look.Kind, g.Rect) -> Draw
+    panel: fn(*App, cli.Panel) -> Draw
+    decoration: fn(*App, *proto.Item, g.Rect) -> bool
 }
 
 struct Zone { box: g.Rect, owner: i64, action: act.Action, selected: act.Action }
-struct Zones { arena: *mem.Arena, list: [proto.MAX_AREAS]Zone, count: i64, serial: i64 }
+struct Zones { panel: cli.Panel, editing: bool, projected: bool, pose: fx.Transform, arena: *mem.Arena, list: [proto.MAX_AREAS]Zone, count: i64, serial: i64 }
 pub struct App {
     win: g.Window, paint: p.Paint, state: *proto.State, style: Style
+    profile: th.Profile, design: look.Look, board: look.Arrangement
+    private hooks: Hooks, private custom: bool, private ctx: *task.Context
+    private tiles: [5]Tile, private editor: Editor
+    private appearance: *mem.Arena, private photo: g.Image
+    private book: presets.Book, private store: str, private notice: str, private until: i64
+    private slider: g.Rect, private drag_ratio: i64, private switch_motion: ui.Tween
+    private arrive: ui.Tween, private field_pose: fx.Transform
+    private hover: ui.Tween, private hovered_box: g.Rect, private hint: str, private anchor: g.Rect, private clock_box: g.Rect
+    private now: i64, private pressed: g.Rect, private pressed_owner: i64, private press_time: i64
     private connection: client.Client, private gallery: art.Gallery
     private picker: Picker, private can_pick: bool
     private search: *ui.Field, private selection: i64, private first_row: i64, private current_month: i64
@@ -63,7 +86,8 @@ pub struct App {
     private x: i64, private y: i64, private focused: bool
     private can_open_menu: bool
     private history: [3]Zones, private zones: *Zones
-    private previous: proto.Layer, private shade: proto.Layer, private wallpaper: i64
+    private previous: proto.Layer, private shade: proto.Layer, private wallpaper: g.Image
+    private previous_image: g.Image, private reveal: ui.Tween, private changing: bool
     private popup: g.Rect, private bar_height: i64
     private can_drop: bool
     private failed: bool, private behind_panel: bool
@@ -74,6 +98,13 @@ fn screen(a: *App) -> g.Rect { g.rect(0, 0, a.win.width, a.win.height) }
 fn current(a: *App) -> *desk.Space { desk.current(&a.state.model) }
 
 pub fn hovered(a: *App, box: g.Rect) -> bool { hot(a, box) }
+pub fn now(a: *App) -> i64 { a.now }
+pub fn today(a: *App) -> date.Date { a.date }
+pub fn wallpaper(a: *App, space: i64) -> g.Image {
+    if space < 0 || space >= desk.SPACES { return zeroed(g.Image) }
+    art.image(&a.gallery, space, a.state.model.spaces[space].wallpaper)
+}
+
 // Logical coordinates are relative to the output or a particular frame.
 // Keep string arguments alive until the matching input serial is retired.
 pub fn button(a: *App, owner: i64, box: g.Rect, request: proto.Request) -> bool {
@@ -87,10 +118,51 @@ pub fn button(a: *App, owner: i64, box: g.Rect, request: proto.Request) -> bool 
     target(a, owner, box, act.Command(stable))
 }
 
+// A custom panel reserves its painted rectangle (including shadows).
+// Buttons registered after the panel take precedence in the hit map.
+pub fn popup(a: *App, box: g.Rect) -> bool {
+    a.popup = g.intersect(screen(a), box)
+    a.popup.width > 0 && a.popup.height > 0 && zone(a, box, act.Ignore)
+}
+
+// A custom launcher can keep standard input, IME and clipboard routing.
+pub fn search_field(a: *App, input: g.Rect) -> bool {
+    var theme = a.profile.style
+    theme.transparent = true
+    theme.accent = a.style.accent
+    ui.draw_field(&a.win, a.search, input, a.paint.body, 16, tr(a, "Find a window or app"), a.state.seat.focused, theme) &&
+        zone(a, input, act.Search)
+}
+
+// The keyboard selection and hit target use the same ranked snapshot.
+// Call during a Launcher panel override after drawing search_field.
+pub fn launcher_items(a: *App, items: *act.Result) -> i64 {
+    results(a, items)
+    a.selection
+}
+
+pub fn launcher_item(a: *App, items: *act.Result, index: i64, box: g.Rect) -> bool {
+    if index < 0 || index >= items.count || index >= items.items.len { return false }
+    if !zone(a, box, act.Select(index)) { return false }
+    remember(a, items.items[index].action)
+}
+
+// Ask for a wake-up only while a visible element is changing.
+pub fn wake(a: *App, delay_ms: i64) {
+    let frame = &a.connection.frame
+    frame.delay = min(frame.delay, max(1, delay_ms))
+}
+
+include "theme.jhp"
 include "input.jhp"
 include "picker.jhp"
 include "chrome.jhp"
+include "placement.jhp"
+include "quick.jhp"
 include "panels.jhp"
+include "rail.jhp"
+include "widgets.jhp"
+include "editor.jhp"
 include "render.jhp"
 
 fn setup(a: *App, ctx: *task.Context) -> bool {
@@ -113,6 +185,14 @@ fn setup(a: *App, ctx: *task.Context) -> bool {
         !p.load(&a.paint, &a.win, task.environment(ctx)) {
         put(2, "jwc-shell: cannot open the drawing surface or load fonts\n")
         return false
+    }
+    // A replacement only becomes live after the host validates its first
+    // frame. Reject an invalid replacement, but keep Iris on a cold start.
+    if !read_theme(a) {
+        if s.epoch > 1 { return false }
+        a.profile = th.iris()
+        a.design = look.standard()
+        a.board = a.design.board
     }
     a.search = ui.field(ctx.mem, 512)
     a.can_pick = task.getenv(ctx, "JWC_CUSTOM_WALLPAPER") == "1"
@@ -156,13 +236,15 @@ fn serve(a: *App, ctx: *task.Context) -> i64 {
             a.shade = zeroed(proto.Layer)
         }
         let out = &c.frame
-        out.insets = a.style.insets(w.width, w.height)
-        out.radius = a.style.radius
-        out.preview_radius = a.style.preview_radius
+        a.now = time.millis()
         out.delay = 60000 - (time.unix_ns() / 1000000) % 60000
         mem.reset_arena(a.paint.temp)
         a.date = date.local()
         input(a)
+        out.insets = if a.custom { a.style.insets(w.width, w.height) }
+            else { look.insets(&a.design, &a.board, w.width, w.height) }
+        out.radius = a.style.radius
+        out.preview_radius = a.style.preview_radius
         let count = a.gallery.count
         if count < 0 || count > out.wallpapers.len { return 1 }
         for i in 0..count { out.wallpapers[i] = tr(a, art.name(i)) }
@@ -175,15 +257,32 @@ fn serve(a: *App, ctx: *task.Context) -> i64 {
     0
 }
 
+// The original API keeps a source shell's own edge and title geometry.
 pub fn run(argc: i64, argv: **u8, style: Style) -> i64 {
+    launch(argc, argv, style, true, zeroed(Hooks))
+}
+
+// The stock shell and modular source shells use the shared theme's
+// geometry. Custom painters can use a.profile and a.design at run time.
+pub fn themed(argc: i64, argv: **u8, hooks: Hooks) -> i64 {
+    launch(argc, argv, defaults(), false, hooks)
+}
+
+fn launch(argc: i64, argv: **u8, style: Style, custom: bool, hooks: Hooks) -> i64 {
     let ctx = task.context(argc, argv)
     let a = mem.alloc_one(App, ctx.mem)
     a.style = style
+    a.hooks = hooks
+    a.custom = custom
+    a.ctx = ctx
+    if hooks.decoration != null { a.style.decoration = hooks.decoration }
     for i in 0..a.history.len { a.history[i].arena = mem.arena() }
     let rc = serve(a, ctx)
     client.close(&a.connection)
     for i in 0..a.history.len { mem.release(a.history[i].arena) }
     if a.picker.storage != null { mem.release(a.picker.storage) }
+    if a.appearance != null { mem.release(a.appearance) }
+    if a.photo.width > 0 { g.free_image(&a.win, a.photo) }
     art.close(&a.win, &a.gallery)
     p.release(&a.paint)
     g.close(&a.win)

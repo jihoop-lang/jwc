@@ -1,13 +1,19 @@
 fn tr(a: *App, label: str) -> str { lang.label(a.paint.ko, label) }
 
 fn hot(a: *App, box: g.Rect) -> bool {
-    a.state.seat.inside && !a.behind_panel && !a.state.drag.busy &&
-        g.contains(box, a.state.seat.x, a.state.seat.y)
+    let b = &a.state.seat
+    if !b.inside || a.behind_panel || a.state.drag.busy { return false }
+    if a.zones != null && a.zones.projected {
+        let q = fx.unproject(a.zones.pose, b.x, b.y)
+        return q.valid && g.contains(box, q.x, q.y)
+    }
+    g.contains(box, b.x, b.y)
 }
 
-fn surface(w: *g.Window, box: g.Rect) -> bool {
-    shadow(w, box, 3, false) && g.rounded(w, box, 3, palette.PANEL) &&
-        g.stroke(w, box, 3, 1.0, palette.SELECTION)
+fn surface(a: *App, box: g.Rect) -> bool {
+    let w = &a.win
+    (!a.design.shadows || shadow(w, box, 3, false)) && th.paint_fill(w, box, 3, a.profile.style, a.profile.style.surface) &&
+        g.stroke(w, box, 3, 1.0, a.profile.style.selected)
 }
 
 // The divider stays below both clients. The percentage readout only
@@ -19,8 +25,8 @@ fn grip(a: *App, r: g.Rect) -> bool {
     let h = if dragging { r.height } else if over { 68 } else { 36 }
     let w = if over || dragging { 4 } else { 2 }
     let line = g.rect(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, w, h)
-    g.fill(&a.win, p.expand(line, 1), palette.PANEL) &&
-        g.fill(&a.win, line, if over || dragging { a.style.accent } else { palette.SECONDARY })
+    g.fill(&a.win, p.expand(line, 1), a.profile.style.surface) &&
+        g.fill(&a.win, line, if over || dragging { a.style.accent } else { a.profile.style.muted })
 }
 
 fn split_label(a: *App, r: g.Rect) -> bool {
@@ -29,7 +35,7 @@ fn split_label(a: *App, r: g.Rect) -> bool {
     a.popup = g.intersect(screen(a), p.expand(box, 14))
     let left = a.state.drag.ratio / 10
     let text = format(a.paint.temp, f"{left}% / {100-left}%")
-    surface(&a.win, box) && p.mono(&a.paint, text, box, 13, true, palette.TEXT, p.Center)
+    surface(a, box) && p.mono(&a.paint, text, box, 13, true, a.profile.style.text, p.Center)
 }
 
 // Decoration pixels are packed in a scratch image, but hit positions move
@@ -41,9 +47,13 @@ fn title_control(a: *App, it: *proto.Item, origin: g.Rect, local: g.Rect,
     let box = g.rect(r.x + local.x, r.y + local.y, local.width, local.height)
     let hover = a.state.seat.hover == it.id && hot(a, hit)
     let close = icon == icons.Close
-    let ink = if !hover { palette.SECONDARY } else if close { palette.ON_ACCENT } else { palette.TEXT }
-    (!hover || g.rounded(&a.win, box, 2, if close { a.style.accent } else { palette.SELECTION })) &&
-        icons.draw(&a.win, icon, box, ink) && button(a, it.id, local, request)
+    let down = if a.pressed_owner == it.id { travel(a, local) } else { 0 }
+    let paint = part(a, "jwc.control", box, hover, down, false)
+    if !paint.ok { return false }
+    let ink = if paint.ink >= 0 { paint.ink } else if !hover { a.profile.style.muted }
+        else if close { a.profile.style.on_accent } else { a.profile.style.text }
+    (paint.styled || !hover || g.rounded(&a.win, box, 2, if close { a.style.accent } else { a.profile.style.selected })) &&
+        icons.draw(&a.win, icon, paint.content, ink) && button(a, it.id, local, request)
 }
 
 fn preview_title(a: *App, n: *desk.Window) -> str {
@@ -65,43 +75,52 @@ fn frame(a: *App, it: *proto.Item, origin: g.Rect) -> bool {
         desk.active(&a.state.model) == id && a.state.seat.focused
     }
     let radius = it.radius
-    let edge = if focused { palette.SECONDARY } else { palette.QUIET }
-    let color = if chosen { a.style.accent } else if focused { palette.CONTROL } else { palette.PANEL }
-    if !shadow(w, r, radius, !it.preview) ||
-        !g.rounded(w, r, radius, color) { return false }
+    let edge = if focused { a.profile.style.muted } else { a.profile.quiet }
+    let color = if chosen { a.style.accent } else if focused { a.profile.style.raised } else { a.profile.style.surface }
+    let t = a.profile.style
+    if (a.design.shadows && !shadow(w, r, radius, !it.preview)) ||
+        !th.paint_fill(w, r, radius, t, color) { return false }
     if chosen {
         if !g.stroke(w, p.expand(r, 2), radius + 2, 2.0, a.style.accent) { return false }
     } else if !p.outline(w, p.expand(r, 1), radius + 1, edge, if focused { 0.58f32 } else { 0.31f32 }) { return false }
     if bar < 16 || r.width < 32 { return true }
-    if !g.fill(w, g.rect(r.x, r.y + bar - 1, r.width, 1), palette.RULE) { return false }
+    if !g.fill(w, g.rect(r.x, r.y + bar - 1, r.width, 1), a.profile.style.edge) { return false }
     if it.preview {
-        let ink = if chosen { palette.ON_ACCENT } else if n.hidden { palette.QUIET }
-        else if focused { a.style.accent } else { palette.TEXT }
+        let ink = if chosen { a.profile.style.on_accent } else if n.hidden { a.profile.quiet }
+        else if focused { a.style.accent } else { a.profile.style.text }
         return p.text(draw, preview_title(a, n), g.rect(r.x + 8, r.y, r.width - 16, bar), 12, true, ink, p.Left)
     }
     let title = act.caption(proto.find(a.state, id))
+    let start = a.design.buttons == look.Start
+    var left = 4
     var room = r.width - 4
     let choices = [icons.Close, if n.maximized { icons.Restore } else { icons.Maximize }, icons.Minimize]
     let requests = [proto.Close(id), proto.Maximize(id), proto.Hide(id)]
     for i, icon in choices {
-        if room < 58 { break }
-        let local = g.rect(room - 28, 3, 28, bar - 6)
+        if room - left < 54 || a.design.buttons == look.Hidden { break }
+        let local = g.rect(if start { left } else { room - 28 }, 3, 28, bar - 6)
         if !title_control(a, it, origin, local, icon, requests[i]) { return false }
-        room -= 29
+        if start { left += 29 } else { room -= 29 }
     }
-    if n.pinned && room > 68 {
+    if n.pinned && room - left > 64 {
         room -= 24
         if !icons.draw(w, icons.Pin, g.rect(r.x + room, r.y, 24, bar), a.style.accent) { return false }
     }
-    if focused && !g.fill(w, g.rect(r.x, r.y + 6, 3, bar - 12), a.style.accent) { return false }
-    p.text(draw, title, g.rect(r.x + 12, r.y, room - 16, bar), 13, focused,
-        if focused { palette.TEXT } else { palette.SECONDARY }, p.Left)
+    let marker = if start { r.x + r.width - 3 } else { r.x }
+    if focused && !g.fill(w, g.rect(marker, r.y + 6, 3, bar - 12), a.style.accent) { return false }
+    let title_box = g.rect(r.x + left + 8, r.y, room - left - 12, bar)
+    p.text(draw, title, title_box, 13, focused,
+        if focused { t.text } else { t.muted }, if a.design.center_title { p.Center } else { p.Left })
 }
 
 fn space_title(a: *App, i: i64) -> str {
     if i < 0 || i >= desk.SPACES { return "" }
     let name = a.state.names[i]
-    if name.len > 0 { name } else { tr(a, art.name(a.state.model.spaces[i].wallpaper)) }
+    if name.len > 0 { return name }
+    if a.gallery.themes[i].width > 0 && a.state.model.spaces[i].wallpaper == i {
+        return format(a.paint.temp, f"{tr(a, "Workspace")} {i+1}")
+    }
+    tr(a, art.name(a.state.model.spaces[i].wallpaper))
 }
 
 fn card_label(a: *App, i: i64, r: g.Rect) -> bool {
@@ -111,19 +130,20 @@ fn card_label(a: *App, i: i64, r: g.Rect) -> bool {
     let count = if draw.ko { format(draw.temp, f"창 {n}개") }
     else if n == 1 { "1 window" } else { format(draw.temp, f"{n} windows") }
     let y = r.y - 27
-    let ink = if chosen { a.style.accent } else { palette.SECONDARY }
+    let ink = if chosen { a.style.accent } else { a.profile.style.muted }
     p.mono(draw, format(draw.temp, f"0{i+1}"), g.rect(r.x, y, 26, 23), 13, true, ink, p.Left) &&
-        p.text(draw, space_title(a, i), g.rect(r.x + 28, y, r.width - 112, 23), 14, true, palette.TEXT, p.Left) &&
-        p.text(draw, count, g.rect(r.x + r.width - 82, y, 82, 23), 12, false, palette.SECONDARY, p.Right) &&
+        p.text(draw, space_title(a, i), g.rect(r.x + 28, y, r.width - 112, 23), 14, true, a.profile.style.text, p.Left) &&
+        p.text(draw, count, g.rect(r.x + r.width - 82, y, 82, 23), 12, false, a.profile.style.muted, p.Right) &&
         g.stroke(draw.w, p.expand(r, if chosen { 2 } else { 1 }), 3, if chosen { 2.0f32 } else { 1.0f32 },
-        if chosen { a.style.accent } else { palette.RULE })
+        if chosen { a.style.accent } else { a.profile.style.edge })
 }
 
 fn chrome_button(a: *App, box: g.Rect, icon: icons.Icon, action: act.Action) -> bool {
     let hover = hot(a, box)
     let ink = if icon == icons.Power && hover { a.style.accent }
-    else if hover { palette.TEXT } else { palette.SECONDARY }
-    (!hover || g.rounded(&a.win, box, 2, palette.HOVER)) &&
+    else if hover { a.profile.style.text } else { a.profile.style.muted }
+    let radius = min(11, max(0, a.design.radius - 1))
+    (!hover || th.paint_fill(&a.win, box, radius, a.profile.style, a.profile.style.hover)) &&
         icons.draw(&a.win, icon, box, ink) && zone(a, box, action)
 }
 
@@ -154,9 +174,9 @@ fn overview_header(a: *App) -> bool {
     let room = width - 2 * pad - 42
     let hint = overview_hint(a, room - 128, selected != null)
     let left = max(128, room - p.width(draw, hint, 13, false) - 16)
-    return g.fill(&a.win, g.rect(0, 0, width, 44), palette.PANEL) &&
-        p.text(draw, title, g.rect(pad, 0, left, 44), 16, true, palette.TEXT, p.Left) &&
-        p.text(draw, hint, g.rect(pad + left, 0, room - left, 44), 13, false, palette.SECONDARY, p.Right) &&
+    return g.fill(&a.win, g.rect(0, 0, width, 44), a.profile.style.surface) &&
+        p.text(draw, title, g.rect(pad, 0, left, 44), 16, true, a.profile.style.text, p.Left) &&
+        p.text(draw, hint, g.rect(pad + left, 0, room - left, 44), 13, false, a.profile.style.muted, p.Right) &&
         chrome_button(a, g.rect(width - pad - 24, 7, 30, 30), icons.Close, act.Show(cli.Desktop))
 }
 
@@ -188,14 +208,17 @@ fn panels(a: *App) -> bool {
         a.popup = g.rect(0, 0, w.width, 44)
         if !overview_header(a) { return false }
     } else if a.panel != cli.Desktop && !overlay(a) { return false }
-    if a.state.closing || (a.state.toast.len != 0 && a.panel != cli.Launcher) {
-        let message = if !a.state.closing { toast(a) }
+    let local = a.now < a.until
+    if local { wake(a, a.until - a.now) }
+    if a.state.closing || local || (a.state.toast.len != 0 && a.panel != cli.Launcher) {
+        let message = if local && !a.state.closing { tr(a, a.notice) } else if !a.state.closing { toast(a) }
         else if a.paint.ko { "창 닫는 중   ·   Esc로 취소   ·   다시 닫으면 연결이 끊깁니다" }
         else { "Closing windows   ·   Esc to cancel   ·   Close again to disconnect" }
         let width = min(w.width - 20, p.width(&a.paint, message, 14, true) + 40)
-        let r = g.rect((w.width - width) / 2, w.height - 60, width, 36)
+        let lift = if a.editor.active { 187 } else if a.panel == cli.Desktop { max(0, a.connection.frame.insets.bottom - 20) } else { 0 }
+        let r = g.rect((w.width - width) / 2, w.height - 60 - lift, width, 36)
         a.popup = if a.popup.width > 0 { screen(a) } else { g.intersect(screen(a), p.expand(r, 14)) }
-        if !surface(w, r) || !p.text(&a.paint, message, r, 14, true, palette.TEXT, p.Center) { return false }
+        if !surface(a, r) || !p.text(&a.paint, message, r, 14, true, a.profile.style.text, p.Center) { return false }
     }
     true
 }

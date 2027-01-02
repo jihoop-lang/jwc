@@ -1,0 +1,98 @@
+// Keep controls in the same logical space as the Settings panel. The
+// pointer map for the presented serial supplies the inverse transform.
+fn quick_key(a: *App, b: g.Rect, mark: marks.Mark, label: str, action: act.Action) -> bool {
+    var t = a.profile.style
+    t.radius = min(11, t.radius)
+    t.depth = min(3, t.depth)
+    let move = travel(a, b)
+    let face = th.key_face(b, t, move)
+    let over = hot(a, b)
+    let color = if over { t.hover } else { t.raised }
+    if !th.draw_plate(&a.win, b, t, color, move) || !zone(a, b, action) { return false }
+    if face.height < 38 { return marks.draw(&a.win, mark, face, t.text) }
+    let image = g.rect(face.x, face.y+4, face.width, 21)
+    let title = g.rect(face.x+6, face.y+24, face.width-12, face.height-27)
+    marks.draw(&a.win, mark, image, if over { t.accent } else { t.text }) &&
+        p.text(&a.paint, tr(a, label), title, 12, true, t.text, p.Center)
+}
+
+fn quick_keys(a: *App, b: g.Rect) -> bool {
+    let r = &a.design.quick
+    let n = r.count
+    if n == 0 { return true }
+    if n < 1 || n > r.modules.len { return false }
+    let large = b.height > 354
+    let step = if large { b.width - 2 * PAD + 6 } else { min(46*n, b.width - 2 * PAD - 152) }
+    let x = b.x + b.width - PAD + 6 - step
+    let y = if large { b.y + 56 } else { b.y + 194 }
+    for i in 0..n {
+        let left = x + i*step/n
+        let box = g.rect(left, y, x + (i+1)*step/n - left - 6, if large { 50 } else { 32 })
+        let ok = match r.modules[i] {
+            look.Search => quick_key(a, box, marks.Shared(icons.Search), "Apps", act.Show(cli.Launcher))
+            look.Overview => quick_key(a, box, marks.Shared(icons.Grid), "Overview", act.Show(cli.Overview))
+            look.Terminal => quick_key(a, box, marks.Shared(icons.Terminal), "Terminal", act.Command(proto.Terminal))
+            look.Time => quick_key(a, box, marks.Calendar, "Calendar", act.Show(cli.Calendar))
+            look.Help => quick_key(a, box, marks.Keyboard, "Help", act.Show(cli.Shortcuts))
+            look.Desktop => quick_key(a, box, marks.Shared(icons.Window), "Desktop", act.Command(proto.ShowDesktop))
+            look.Edit => quick_key(a, box, marks.Shared(icons.Buffers), "Edit", act.Edit)
+            look.Power => quick_key(a, box, marks.Shared(icons.Power), "Power", act.Show(cli.Power))
+            _ => false
+        }
+        if !ok { return false }
+    }
+    true
+}
+
+fn adjust_ratio(a: *App, point: fx.Point) {
+    let slider = a.slider
+    if !point.valid || slider.width <= 20 { return }
+    let scroll = current(a).mode == desk.Scroll
+    let lo = if scroll { 25 } else { 30 }
+    let range = if scroll { 75 } else { 45 }
+    let room = slider.width - 20
+    let offset = limit(point.x - slider.x - 10, 0, room)
+    a.drag_ratio = 10 * (lo + (range * offset + room/2)/room)
+}
+
+// Coalesce a batch of motion events. A scroll column can span 75% of
+// the screen, while a single v1 relative adjustment fits 45%.
+fn commit_ratio(a: *App) {
+    let before = if current(a).mode == desk.Scroll { desk.column_percent(&a.state.model) * 10 } else { current(a).ratio }
+    let delta = a.drag_ratio - before
+    let first = limit(delta, -450, 450)
+    if first != 0 { send(a, proto.Ratio(first)) }
+    if delta != first { send(a, proto.Ratio(delta - first)) }
+}
+
+fn width_slider(a: *App, box: g.Rect, percent: i64, scrolling: bool) -> bool {
+    let t = a.profile.style
+    let start = if scrolling { 25 } else { 30 }
+    let range = if scrolling { 75 } else { 45 }
+    let x = box.x + 10
+    let y = box.y + box.height/2
+    let travel = box.width - 20
+    let amount = travel * limit(percent - start, 0, range) / range
+    let thumb = g.rect(x + amount - 10, y - 10, 20, 20)
+    g.rounded(&a.win, g.rect(x, y - 3, travel, 6), 3, t.edge) &&
+        g.rounded(&a.win, g.rect(x, y - 3, amount, 6), 3, t.accent) &&
+        th.plate(&a.win, thumb, t, if hot(a, box) || a.slider.width > 0 { t.hover } else { t.surface }, a.slider.width > 0) &&
+        g.stroke(&a.win, thumb, 10, 1.5, t.accent) && zone(a, box, act.Slider)
+}
+
+fn motion_switch(a: *App, hit: g.Rect) -> bool {
+    let t = a.profile.style
+    let on = a.state.motion
+    let target = if on { 1000 } else { 0 }
+    if a.switch_motion.to != target {
+        ui.retarget(&a.switch_motion, target, a.now, if on { t.motion_ms } else { 0 }, t.curve)
+    }
+    if ui.animating(&a.switch_motion, a.now) { wake(a, 16) }
+    let progress = limit(ui.sample(&a.switch_motion, a.now), 0, 1000)
+    let track = g.rect(hit.x + hit.width - 44, hit.y + 3, 44, 24)
+    let thumb = g.rect(track.x + 3 + 20*progress/1000, track.y + 3, 18, 18)
+    p.text(&a.paint, tr(a, "Animations"), g.rect(hit.x, hit.y, hit.width - 50, hit.height), 14, false, t.text, p.Right) &&
+        g.rounded(&a.win, track, 12, if on { t.accent } else { t.edge }) &&
+        g.stroke(&a.win, track, 12, if hot(a, hit) { 2.0f32 } else { 1.0f32 }, t.outline) &&
+        g.rounded(&a.win, thumb, 9, t.surface) && zone(a, hit, act.Command(proto.ToggleMotion))
+}

@@ -1,0 +1,235 @@
+// Reuse the Settings focus epoch. Neither the compositor nor the live
+// arrangement changes while the user is working on the preview.
+struct Editor {
+    active: bool, draft: look.Arrangement, slot: i64, section: i64
+    selected: i64, index: i64, dragging: bool, sizing: bool
+    start: fx.Point, initial: g.Rect, error: bool
+}
+
+fn begin_arrange(a: *App) {
+    panel(a, cli.Settings)
+    a.until = 0
+    let e = &a.editor
+    *e = zeroed(Editor)
+    e.active = true
+    e.slot = max(0, a.book.active)
+    e.draft = a.board
+    for i, item in e.draft.widgets {
+        if item.enabled { e.selected = i; break }
+    }
+}
+
+fn preview_bounds(a: *App) -> g.Rect {
+    let inset = if a.custom { a.connection.frame.insets } else {
+        look.insets(&a.design, &a.editor.draft, a.win.width, a.win.height)
+    }
+    workspace(screen(a), inset)
+}
+
+fn grab_widget(a: *App, pose: fx.Transform, i: i64, resize: bool, button: i64, point: fx.Point) {
+    let e = &a.editor
+    if i < 0 || i >= e.draft.widgets.len { return }
+    if button == 0x111 { e.draft.widgets[i].enabled = false; return }
+    if button != 0x110 || !e.draft.widgets[i].enabled { return }
+    e.section = 0
+    e.selected = i
+    e.initial = look.area(preview_bounds(a), e.draft.widgets[i])
+    e.start = point
+    e.sizing = resize
+    e.dragging = true
+    a.field_pose = pose
+}
+
+fn move_widget(a: *App, box: g.Rect, dx: i64, dy: i64, resize: bool) {
+    let e = &a.editor
+    let i = e.selected
+    let kinds = look.kinds()
+    if i < 0 || i >= e.draft.widgets.len || i >= kinds.len { return }
+    let widget = &e.draft.widgets[i]
+    if !widget.enabled { return }
+    var r = box
+    let bounds = preview_bounds(a)
+    if resize {
+        r.width += dx
+        r.height += dy
+        look.resize(widget, kinds[i], bounds, r)
+    } else {
+        r.x += dx
+        r.y += dy
+        look.position(widget, bounds, r)
+    }
+}
+
+fn drag_widget(a: *App, point: fx.Point) {
+    let e = &a.editor
+    if !e.dragging || !point.valid { return }
+    move_widget(a, e.initial, point.x - e.start.x, point.y - e.start.y, e.sizing)
+}
+
+fn next_module(r: *look.Rail, focus: i64) {
+    let n = r.count
+    if focus < 0 || focus >= n || n > r.modules.len { return }
+    let list = look.modules()
+    var start = 0
+    for i, item in list { if item == r.modules[focus] { start = i } }
+    for i in 1..list.len {
+        let k = (start + i) % list.len
+        if k < 0 || k >= list.len { return }
+        let item = list[k]
+        var available = true
+        if item != look.Spacer {
+            for j in 0..n { if j != focus && r.modules[j] == item { available = false } }
+        }
+        if available { r.modules[focus] = item; return }
+    }
+}
+
+fn arrange_rail(e: *Editor, command: act.EditorAction) {
+    if e.section != 1 && e.section != 2 { return }
+    let bar = e.section == 1
+    let r = if bar { &e.draft.bar } else { &e.draft.dock }
+    let n = r.count
+    let i = e.index
+    if i < 0 || n > r.modules.len || i >= n { return }
+    match command {
+        act.CycleEdge => {
+            let other = if bar { e.draft.dock.edge } else { e.draft.bar.edge }
+            let list = look.edges()
+            for pos, edge in list {
+                if r.edge != edge { continue }
+                let next = (pos + 1) % list.len
+                if next < 0 || next >= list.len { return }
+                let k = if list[next] == other && other != look.Off { (next + 1) % list.len } else { next }
+                if k < 0 || k >= list.len { return }
+                r.edge = list[k]
+                break
+            }
+        }
+        act.CycleForm => {
+            r.form = match r.form { look.Strip => look.Float, look.Float => look.Caps, look.Caps => look.Strip }
+        }
+        act.Size(step) => { r.size = limit(r.size + step, 32, 84) }
+        act.Choose(step) => { e.index = (i + step + n) % n; return }
+        act.Change => { next_module(r, i) }
+        act.Add => {
+            if n >= r.modules.len { return }
+            var cursor = n
+            while cursor > i + 1 {
+                r.modules[cursor] = r.modules[cursor-1]
+                cursor -= 1
+            }
+            r.count += 1
+            e.index = i + 1
+            r.modules[i + 1] = look.Spacer
+        }
+        act.Remove => {
+            if n == 1 { return }
+            for j in i..(n-1) { r.modules[j] = r.modules[j+1] }
+            r.count -= 1
+            e.index = min(i, n - 2)
+        }
+        act.Move(step) => {
+            let j = (i + step + n) % n
+            if j < 0 || j >= n { return }
+            let tmp = r.modules[i]
+            r.modules[i] = r.modules[j]
+            r.modules[j] = tmp
+            e.index = j
+        }
+        _ => { return }
+    }
+    e.draft.classic = false
+}
+
+fn finish_arrange(a: *App, persist: bool, restore: bool) {
+    let e = &a.editor
+    let draft = if restore { a.design.board } else { e.draft }
+    let slot = if restore { -1 } else { e.slot }
+    if persist && !presets.save(a.paint.temp, a.store, slot, draft, &a.book) {
+        e.error = true
+        return
+    }
+    a.board = draft
+    a.tiles = zeroed([5]Tile)
+    panel(a, cli.Desktop)
+    a.notice = if restore { "Following theme layout" } else if persist { "Desktop layout saved" } else { "Desktop layout applied" }
+    a.until = a.now + 1500
+}
+
+fn arrange(a: *App, command: act.EditorAction) {
+    let e = &a.editor
+    e.dragging = false
+    e.error = false
+    match command {
+        act.Section(index) => {
+            if index < 0 || index > 3 || (a.custom && (index == 1 || index == 2)) { return }
+            e.section = index
+            e.index = 0
+        }
+        act.Toggle(i) => {
+            if i < 0 || i >= e.draft.widgets.len { return }
+            let w = &e.draft.widgets[i]
+            w.enabled = !w.enabled
+            e.selected = i
+        }
+        act.DefaultSize => {
+            let i = e.selected
+            if i < 0 || i >= e.draft.widgets.len || i >= a.design.board.widgets.len { return }
+            e.draft.widgets[i] = a.design.board.widgets[i]
+            e.draft.widgets[i].enabled = true
+        }
+        act.Slot(i) => { if i >= 0 && i < a.book.slots.len { e.slot = i } }
+        act.Load => {
+            let i = e.slot
+            if i >= 0 && i < a.book.slots.len && a.book.used[i] { e.draft = a.book.slots[i]; e.index = 0 }
+        }
+        act.Save => { finish_arrange(a, true, false) }
+        act.Apply => { finish_arrange(a, false, false) }
+        act.RestoreTheme => { finish_arrange(a, true, true) }
+        act.Reset => { e.draft = a.design.board; e.index = 0 }
+        _ => { if !a.custom { arrange_rail(e, command) } }
+    }
+}
+
+fn editor_key(a: *App, code: i64, mods: i64, step: i64) {
+    let e = &a.editor
+    if code == 13 { arrange(a, act.Apply); return }
+    if code == 's' as i64 { arrange(a, act.Save); return }
+    if code == 'r' as i64 { arrange(a, act.Reset); return }
+    if code == 'w' as i64 { arrange(a, act.Section(0)); return }
+    if code == 'b' as i64 { arrange(a, act.Section(1)); return }
+    if code == 'd' as i64 { arrange(a, act.Section(2)); return }
+    if code == 'p' as i64 { arrange(a, act.Section(3)); return }
+    let tab = code == 9 || code == g.BACK_TAB
+    let arrow = code == g.UP || code == g.DOWN || code == g.LEFT || code == g.RIGHT
+    let shift = (mods & g.SHIFT) != 0
+    if e.section == 3 {
+        if code >= 49 && code <= 51 { arrange(a, act.Slot(code - 49)) }
+        if code == 32 { arrange(a, act.Load) }
+        if tab || arrow { arrange(a, act.Slot((e.slot + step + 3) % 3)) }
+        return
+    }
+    if e.section != 0 {
+        if tab || arrow { arrange(a, if shift && arrow { act.Move(step) } else { act.Choose(step) }) }
+        if code == 32 { arrange(a, act.Change) }
+        if code == 'e' as i64 { arrange(a, act.CycleEdge) }
+        if code == 'f' as i64 { arrange(a, act.CycleForm) }
+        if code == '+' as i64 || code == '=' as i64 { arrange(a, act.Add) }
+        if code == '-' as i64 { arrange(a, act.Remove) }
+        return
+    }
+    let i = e.selected
+    let n = e.draft.widgets.len
+    if i < 0 || i >= n { return }
+    if code >= 49 && code <= 53 { arrange(a, act.Toggle(code - 49)); return }
+    if code == 32 { arrange(a, act.Toggle(i)); return }
+    if tab { e.selected = (i + step + n) % n }
+    if arrow {
+        let distance = step * 8
+        let dx = if code == g.LEFT || code == g.RIGHT { distance } else { 0 }
+        let dy = if dx == 0 { distance } else { 0 }
+        move_widget(a, look.area(preview_bounds(a), e.draft.widgets[i]), dx, dy, shift)
+    }
+}
+
+include "edit_controls.jhp"

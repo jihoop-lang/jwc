@@ -1,0 +1,37 @@
+// The installed checker and the live shell share exactly one parser.
+import "look.jhp" as look
+import gui.theme as th
+import std.arena as mem
+import std.string { hash, to_c }
+
+pub fn read(a: *mem.Arena, env: **u8, choice: str, profile: *th.Profile, design: *look.Look) -> str {
+    let err = th.load(a, env, "jwc", choice, profile)
+    if err.len != 0 { return err }
+    *design = look.standard()
+    if profile.directory.len > 0 {
+        design.preset = format(a, f"theme-{hash(profile.directory)}-{hash(profile.name)}")
+    } else { design.preset = profile.name }
+    look.apply(a, design, profile.options)
+}
+
+pub fn check(a: *mem.Arena, env: **u8, choice: str) -> str {
+    var profile = zeroed(th.Profile)
+    var design = zeroed(look.Look)
+    let err = read(a, env, choice, &profile, &design)
+    if err.len > 0 { return err }
+    let issue = th.check_assets(a, &profile)
+    if issue.len > 0 { return issue }
+    if design.photo.len > 0 {
+        let path = th.asset(a, &profile, design.photo)
+        if !th.check_image(to_c(a, path)) { return format(a, f"cannot load apps.jwc.photo from {path}") }
+    }
+    for i, name in design.wallpaper {
+        if name.len == 0 { continue }
+        var seen = false
+        for j in 0..i { if name == design.wallpaper[j] { seen = true } }
+        if seen { continue }
+        let path = th.asset(a, &profile, name)
+        if !th.check_image(to_c(a, path)) { return format(a, f"cannot load apps.jwc.wallpaper from {path}") }
+    }
+    ""
+}

@@ -10,8 +10,12 @@ import std.arena as mem
 import std.text
 import std.utf8
 
+pub type EditorAction = Section(i64) | Toggle(i64) | DefaultSize | Reset | Slot(i64) |
+    Save | Apply | Load | RestoreTheme | CycleEdge | CycleForm | Size(i64) |
+    Choose(i64) | Change | Add | Remove | Move(i64)
+
 pub type Action = Ignore | Show(cli.Panel) | Month(i64) | Task(i64, bool) |
-    Search | Select(i64) | Run(str) | Command(shell.Request) | Browse(str) | ApplyImage
+    Search | Slider | Select(i64) | Run(str) | Command(shell.Request) | Browse(str) | ApplyImage | Edit | Reload | Arrange(EditorAction) | Drag(i64, bool)
 
 pub struct Entry { title: str, hint: str, icon: marks.Mark, action: Action }
 pub struct Result { items: [64]Entry, count: i64, ko: bool, literal: bool }

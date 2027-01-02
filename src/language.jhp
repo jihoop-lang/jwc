@@ -93,5 +93,67 @@ pub fn label(ko: bool, value: str) -> str {
     if value == "Could not start application" { return "앱을 실행할 수 없습니다" }
     if value == "Could not start jterm" { return "jterm을 실행할 수 없습니다" }
     if value == "Desktop" { return "데스크톱" }
+    if value == "Theme" { return "테마" }
+    if value == "Edit desktop" { return "바탕화면 편집" }
+    if value == "Theme reloaded" { return "테마를 다시 불러왔습니다" }
+    if value == "Theme reload failed" { return "테마를 다시 불러올 수 없습니다" }
+    if value == "F5  Reload" { return "F5  새로고침" }
+    if value == "Widgets" { return "위젯" }
+    if value == "Bar" { return "표시줄" }
+    if value == "Dock" { return "독" }
+    if value == "Slots" { return "저장 칸" }
+    if value == "Reset" { return "초기화" }
+    if value == "Save" { return "저장" }
+    if value == "Clock" { return "시계" }
+    if value == "Photo" { return "사진" }
+    if value == "Workspace" { return "작업 공간" }
+    if value == "Note" { return "메모" }
+    if value == "Hidden" { return "숨김" }
+    if value == "Reset widget" { return "위젯 초기화" }
+    if value == "Empty" { return "비어 있음" }
+    if value == "Active" { return "사용 중" }
+    if value == "Saved" { return "저장됨" }
+    if value == "Empty slot" { return "빈 저장 칸" }
+    if value == "Load preview" { return "미리 보기" }
+    if value == "Use theme on startup" { return "기본 배치로 돌아가기" }
+    if value == "Following theme layout" { return "테마의 기본 배치를 사용합니다" }
+    if value == "Desktop layout saved" { return "배치를 저장했습니다" }
+    if value == "Desktop layout applied" { return "이번 세션에 배치를 적용했습니다" }
+    if value == "Could not save layout. Check the state file." { return "배치를 저장하지 못했습니다. 상태 파일을 확인해 주세요." }
+    if value == "Edge" { return "위치" }
+    if value == "Style" { return "모양" }
+    if value == "Move ←" { return "← 이동" }
+    if value == "Move →" { return "이동 →" }
+    if value == "Add" { return "추가" }
+    if value == "Remove" { return "삭제" }
+    if value == "top" { return "위" }
+    if value == "left" { return "왼쪽" }
+    if value == "right" { return "오른쪽" }
+    if value == "bottom" { return "아래" }
+    if value == "off" { return "끄기" }
+    if value == "strip" { return "막대" }
+    if value == "capsules" { return "캡슐" }
+    if value == "float" { return "플로팅" }
+    if value == "launcher" { return "앱 실행기" }
+    if value == "workspaces" { return "작업 공간" }
+    if value == "tasks" { return "창 목록" }
+    if value == "layout" { return "창 배치" }
+    if value == "arrows" { return "방향 화살표" }
+    if value == "overview" { return "한눈에 보기" }
+    if value == "settings" { return "설정" }
+    if value == "clock" { return "시계" }
+    if value == "power" { return "전원" }
+    if value == "terminal" { return "터미널" }
+    if value == "desktop" { return "바탕화면" }
+    if value == "apps" { return "앱 목록" }
+    if value == "spacer" { return "빈칸" }
+    if value == "shortcuts" { return "단축키" }
+    if value == "edit" { return "편집" }
+    if value == "Apps" { return "앱" }
+    if value == "Overview" { return "한눈에 보기" }
+    if value == "Terminal" { return "터미널" }
+    if value == "Help" { return "도움말" }
+    if value == "Edit" { return "편집" }
+    if value == "Power" { return "전원" }
     value
 }

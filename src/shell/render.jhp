@@ -26,19 +26,40 @@ fn backdrop(a: *App, v: *proto.View) -> bool {
     true
 }
 
+include "transitions.jhp"
+
 fn background(a: *App) -> bool {
     let c = &a.connection
-    // Workspace-local images share slot 5 but have distinct texture IDs.
-    let wallpaper = art.image(&a.gallery, a.state.model.current, current(a).wallpaper).id
+    let w = &a.win
+    let image = art.image(&a.gallery, a.state.model.current, current(a).wallpaper)
     let reuse = a.panel != cli.Overview
-    if reuse && a.previous.key != 0 && a.wallpaper == wallpaper {
+    let changed = a.wallpaper.id != image.id
+    let can_animate = reuse && a.previous.key != 0 && motion(a) && a.design.effect != look.None
+    if !can_animate { a.previous_image = zeroed(g.Image) }
+    if can_animate && changed {
+        a.previous_image = a.wallpaper
+        ui.start(&a.reveal, 0, 1000, a.now, min(900, 3 * a.profile.style.motion_ms), ui.Smooth)
+    }
+    // Retire a partially rendered background only after a final frame.
+    // In particular, custom images may have been freed since the last one.
+    if reuse && a.previous.key != 0 && !changed && a.previous_image.width == 0 && !a.changing {
         return client.keep(c, a.previous)
     }
-    if !g.clear(&a.win, palette.CANVAS) || !backdrop(a, &a.state.view) || !g.present(&a.win) { return false }
-    var l = client.layer(1, proto.Background, proto.TopLeft, screen(a))
-    if !client.attach(c, &l, &a.win, screen(a)) { return false }
-    a.previous = if reuse { l } else { zeroed(proto.Layer) }
-    a.wallpaper = wallpaper
+    a.changing = can_animate && a.previous_image.width > 0 && g.valid_image(w, a.previous_image) &&
+        ui.animating(&a.reveal, a.now)
+    if !th.clear(w, a.profile.style) { return false }
+    if a.changing {
+        if !reveal(a, image, ui.sample(&a.reveal, a.now)) { return false }
+        wake(a, 16)
+    } else {
+        a.previous_image = zeroed(g.Image)
+        if !backdrop(a, &a.state.view) { return false }
+    }
+    if !g.present(w) { return false }
+    var layer = client.layer(1, proto.Background, proto.TopLeft, screen(a))
+    if !client.attach(c, &layer, w, screen(a)) { return false }
+    a.previous = if reuse { layer } else { zeroed(proto.Layer) }
+    a.wallpaper = image
     true
 }
 
@@ -133,6 +154,7 @@ fn edges(a: *App) -> bool {
     let s = a.state
     let n = desk.find(&s.model, desk.active(&s.model))
     if a.panel == cli.Overview || (n != null && n.fullscreen) { return true }
+    if !a.custom && (!a.board.classic || a.hooks.module != null) { return modern_edges(a) }
     let r = c.frame.insets
     a.bar_height = r.top + 24
     if !client.transparent(w) || !a.style.bar(a) || (a.style.dock != null && !a.style.dock(a)) { return false }
@@ -153,7 +175,7 @@ fn foreground(a: *App) -> bool {
     let modal = a.panel == cli.Launcher || a.panel == cli.Settings || a.panel == cli.Custom ||
         a.panel == cli.Shortcuts || a.panel == cli.Power
     if !modal { a.shade = zeroed(proto.Layer) }
-    if a.panel == cli.Desktop && !s.closing && s.toast.len == 0 && s.drag.ratio == 0 { return true }
+    if a.panel == cli.Desktop && !s.closing && s.toast.len == 0 && s.drag.ratio == 0 && a.now >= a.until { return true }
     // A constant tint scales to the full output. Publish it once, then
     // send only the panel bounds and shadow while the query changes.
     if modal {
@@ -174,7 +196,7 @@ fn draw(a: *App) -> bool {
     // A press outside a menu dismisses it. Keep the desktop visible
     // underneath but omit all of its control and title bar hit areas.
     a.behind_panel = a.panel != cli.Desktop
-    if !background(a) || !lower(a) || !decorations(a) || !edges(a) { return false }
+    if !background(a) || !desk_widgets(a) || !lower(a) || !decorations(a) || !edges(a) { return false }
     a.behind_panel = false
     foreground(a)
 }

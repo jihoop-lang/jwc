@@ -1,3 +1,5 @@
+import "../src/shell/presets.jhp" as presets
+import "../src/shell/look.jhp" as look
 import "../src/launch.jhp" as app
 import "../src/layout.jhp" as layout
 import "../src/options.jhp" as cli
@@ -446,14 +448,18 @@ pub fn test_terminal(ctx: *task.Context) {
     desk.close(d)
 }
 
+fn swatches(ctx: *task.Context, first: str, second: str) {
+    let red = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x03\x00\xfe\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01"
+    let blue = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x03\x00\xfe\x00\x00\xff\x00\x00\x00\x00\x00\x00\x00\x01"
+    task.write(ctx, first, str(slice_from(red, 26)))
+    task.write(ctx, second, str(slice_from(blue, 26)))
+}
+
 // Check actual pixels when two workspaces share the same custom wallpaper index.
 pub fn test_wallpaper(ctx: *task.Context) {
     let pictures = format(ctx.mem, f"{ctx.tmp}/Pictures")
     expect_equal(os.os_mkdir(to_c(ctx.mem, pictures)), 0)
-    let red = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x03\x00\xfe\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01"
-    let blue = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x03\x00\xfe\x00\x00\xff\x00\x00\x00\x00\x00\x00\x00\x01"
-    task.write(ctx, format(ctx.mem, f"{pictures}/1 빨강.QOI"), str(slice_from(red, 26)))
-    task.write(ctx, format(ctx.mem, f"{pictures}/2 파랑.qoi"), str(slice_from(blue, 26)))
+    swatches(ctx, format(ctx.mem, f"{pictures}/1 빨강.QOI"), format(ctx.mem, f"{pictures}/2 파랑.qoi"))
     task.write(ctx, format(ctx.mem, f"{pictures}/bad.png"), "unreadable")
     let d = desk.open(ctx, ["--empty", "--size", "640", "400", "--lang", "ko", "--no-motion"])
     let sample = (640 * 330 + 32) * 4
@@ -541,5 +547,269 @@ pub fn test_wallpaper_path(ctx: *task.Context) {
     key(d, "5")
     desk.panel(d, "settings")
     expect_equal(num(space(d, 1), "wallpaper"), 5)
+    desk.close(d)
+}
+
+// A failed F5 and a failed process replacement both keep the old UI.
+// A valid live edit changes insets without restarting the Wayland client.
+pub fn test_theme_reload(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/live theme.json")
+    task.write(ctx, path, "{\"base\":\"iris\",\"apps\":{\"jwc\":{\"title_height\":38,\"bar\":{\"size\":46}}}}")
+    let d = desk.themed(ctx, ["--no-motion", "--", desk.fixture(ctx), "Alpha"], path)
+    let client = active(d, "Alpha")
+    let first = ready(d)
+    let pid = num(first, "shell_pid")
+    expect(pid > 1 && num(first, "title_height") == 38)
+    expect_equal(coord(first, "insets", 1), 66)
+    task.replace_file(ctx, path, "{\"base\":\"light\",\"apps\":{\"jwc\":{\"photo\":\"missing.png\"}}}")
+    key(d, "Super+,")
+    desk.panel(d, "settings")
+    key(d, "F5")
+    expect_equal(num(ready(d), "title_height"), 38)
+    key(d, "Escape")
+    desk.ctl(d, ["reload-shell"])
+    expect_equal(num(ready(d), "shell_pid"), pid)
+    task.replace_file(ctx, path, "{\"base\":\"light\",\"apps\":{\"jwc\":{\"title_height\":27,\"bar\":{\"edge\":\"right\",\"size\":42}}}}")
+    key(d, "Super+,")
+    key(d, "F5")
+    let edited = ready(d)
+    expect_equal(num(edited, "shell_pid"), pid)
+    expect_equal(num(edited, "title_height"), 27)
+    expect_equal(coord(edited, "insets", 2), 62)
+    key(d, "Escape")
+    let retained = active(d, "Alpha")
+    expect_equal(num(retained, "id"), num(client, "id"))
+    expect_equal(num(retained, "pid"), num(client, "pid"))
+    desk.close(d)
+}
+
+// Both panels use perspective. Exercise a shortcut, a captured slider
+// drag beyond the track, launcher filtering and a click off the screen.
+pub fn test_theme_projection(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/panels.json")
+    task.write(ctx, path, "{\"apps\":{\"jwc\":{\"launcher\":{\"width\":440,\"y\":500,\"angle\":-8,\"lean\":90,\"perspective\":40,\"rows\":7,\"row_height\":42},\"settings\":{\"angle\":1,\"lean\":49,\"perspective\":22},\"slider\":true,\"quick\":[\"launcher\",\"overview\",\"terminal\",\"clock\",\"shortcuts\",\"desktop\"]}}}")
+    let d = desk.themed(ctx, ["--empty", "--no-motion", "--launcher"], path)
+    desk.panel(d, "launcher")
+    way.text(d.w, "settings", "가", 3, 3)
+    key(d, "Return")
+    desk.panel(d, "launcher")
+    way.text(d.w, "", "", -1, -1)
+    way.sync(d.w)
+    ready(d)
+    desk.click(d, 634, 282)
+    desk.panel(d, "settings")
+    way.drag(d.w, 656, 575, 797, 575, 12)
+    way.sync(d.w)
+    ready(d)
+    expect_equal(num(space(d, 1), "master"), 75)
+    desk.click(d, 842, 506)
+    ready(d)
+    expect_equal(desk.field(space(d, 1), "layout"), "scroll")
+    way.drag(d.w, 729, 575, 481, 575, 1)
+    way.sync(d.w)
+    ready(d)
+    expect_equal(num(space(d, 1), "column_width"), 25)
+    desk.click(d, 417, 268)
+    desk.panel(d, "launcher")
+    way.type_text(d.w, "calendar")
+    key(d, "Return")
+    desk.panel(d, "calendar")
+    key(d, "Escape")
+    key(d, "Super+Space")
+    desk.panel(d, "launcher")
+    desk.click(d, 433, 190)
+    desk.panel(d, "desktop")
+    desk.close(d)
+}
+
+// The editor's viewport scales the actual desktop, with an independent
+// draft. Test both pointer gestures and the keyboard-only save path.
+pub fn test_theme_board(ctx: *task.Context) {
+    let theme = format(ctx.mem, f"{ctx.tmp}/board.json")
+    task.write(ctx, theme, "{\"apps\":{\"jwc\":{\"preset\":\"test\",\"bar\":{\"size\":52,\"modules\":[\"launcher\",\"layout\",\"spacer\",\"workspaces\",\"spacer\",\"settings\",\"clock\",\"power\"]},\"dock\":{\"edge\":\"bottom\",\"size\":62},\"margin\":14,\"widgets\":{\"clock\":true}}}}")
+    let d = desk.themed(ctx, ["--empty", "--no-motion", "--lang", "ko"], theme)
+    key(d, "Super+,")
+    key(d, "e")
+    desk.panel(d, "settings")
+    way.drag(d.w, 246, 93, 434, 124, 4)
+    way.sync(d.w)
+    ready(d)
+    way.drag(d.w, 568, 182, 610, 201, 4)
+    way.sync(d.w)
+    ready(d)
+    for chord in ["b", "e", "=", "Space", "Shift+Right", "p", "2", "s"] { key(d, str(chord)) }
+    desk.panel(d, "desktop")
+    let path = presets.file_name(ctx, "test")
+    var saved = zeroed(presets.Book)
+    expect(presets.read(ctx.mem, path, &saved))
+    expect_equal(saved.active, 1)
+    let board = &saved.slots[1]
+    let clock = board.widgets[0]
+    expect(clock.width > 300 && clock.height > 130 && clock.x > 200 && clock.y > 60)
+    expect(board.bar.edge == look.Right && board.bar.count == 9 && board.bar.modules[2] == look.Help)
+    expect_equal(coord(ready(d), "insets", 2), 66)
+    key(d, "Super+,")
+    key(d, "e")
+    key(d, "r")
+    key(d, "Escape")
+    desk.panel(d, "desktop")
+    expect_equal(coord(ready(d), "insets", 2), 66)
+    key(d, "Super+,")
+    key(d, "e")
+    key(d, "r")
+    key(d, "Return")
+    desk.panel(d, "desktop")
+    expect_equal(coord(ready(d), "insets", 2), 14)
+    desk.ctl(d, ["reload-shell"])
+    expect_equal(coord(ready(d), "insets", 2), 66)
+    desk.close(d)
+}
+
+// A vertical rail, left-side window controls and a separate dock all
+// reserve and hit-test their real geometry. The compact view still fits.
+pub fn test_theme_sides(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/edges.json")
+    task.write(ctx, path, "{\"apps\":{\"jwc\":{\"bar\":{\"edge\":\"left\",\"size\":56,\"modules\":[\"launcher\",\"settings\",\"clock\",\"spacer\",\"workspaces\",\"spacer\",\"layout\",\"overview\",\"power\"]},\"dock\":{\"edge\":\"bottom\",\"size\":64},\"buttons\":\"left\",\"title_height\":38,\"margin\":16}}}")
+    let d = desk.themed(ctx, ["--no-motion", "--", desk.fixture(ctx), "Alpha"], path)
+    let alpha = active(d, "Alpha")
+    let s = ready(d)
+    expect_equal(coord(s, "insets", 0), 72)
+    expect_equal(coord(s, "insets", 3), 80)
+    desk.click(d, coord(alpha, "frame", 0) + 75, coord(alpha, "frame", 1) + 18)
+    window(d, "Alpha", fn item => json.enabled(item, "hidden"))
+    desk.click(d, 28, 371)
+    space(d, 2)
+    way.resize(d.w, 640, 400)
+    ready(d)
+    desk.click(d, 28, 72)
+    desk.panel(d, "settings")
+    key(d, "e")
+    ready(d)
+    key(d, "Return")
+    desk.panel(d, "desktop")
+    expect_equal(coord(ready(d), "size", 0), 640)
+    desk.close(d)
+}
+
+// Compare both sides of an in-progress reveal and its final full frame.
+// A one-pixel texture keeps these checks independent of resampling.
+fn transition(ctx: *task.Context, name: str) {
+    let path = format(ctx.mem, f"{ctx.tmp}/{name}.json")
+    let prefix = "{\"base\":\"light\",\"metrics\":{\"motion_ms\":300},\"apps\":{\"jwc\":{\"transition\":"
+    let suffix = ",\"bar\":{\"edge\":\"off\"},\"wallpaper\":[\"red.qoi\",\"blue.qoi\",\"red.qoi\",\"blue.qoi\"]}}}"
+    task.write(ctx, path, format(ctx.mem, f"{prefix}\"{name}\"{suffix}"))
+    let d = desk.themed(ctx, ["--empty", "--size", "640", "400"], path)
+    let first = if name == "iris" { (640 * 200 + 320) * 4 } else { (640 * 33 + 32) * 4 }
+    let last = (640 * 366 + 608) * 4
+    way.wait_pixels(d.w, fn image => desk.channel(image, first+2) == 255 && desk.channel(image, last+2) == 255)
+    let before = way.info(d.w).frame
+    desk.ctl(d, ["space", "2"])
+    way.wait_pixels_after(d.w, before, 4000, fn image => {
+        if name == "fade" { return desk.channel(image, first) > 5 && desk.channel(image, first+2) > 5 }
+        desk.channel(image, first) == 255 && desk.channel(image, last+2) == 255
+    })
+    way.wait_pixels(d.w, fn image => desk.channel(image, first) == 255 && desk.channel(image, last) == 255)
+    desk.close(d)
+}
+
+pub fn test_theme_effects(ctx: *task.Context) {
+    swatches(ctx, format(ctx.mem, f"{ctx.tmp}/red.qoi"), format(ctx.mem, f"{ctx.tmp}/blue.qoi"))
+    for effect in ["iris", "sweep", "tiles", "fade"] { transition(ctx, str(effect)) }
+}
+
+// Theme assets are relative to the JSON. A CLI-selected background wins
+// over the theme and a broken replacement icon cannot alter either layer.
+pub fn test_theme_assets(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/assets.json")
+    let red = format(ctx.mem, f"{ctx.tmp}/red.qoi")
+    let blue = format(ctx.mem, f"{ctx.tmp}/blue.qoi")
+    swatches(ctx, red, blue)
+    task.write(ctx, path, "{\"base\":\"iris\",\"icons\":{\"Search\":\"red.qoi\"},\"apps\":{\"jwc\":{\"wallpaper\":\"red.qoi\"}}}")
+    let d = desk.themed(ctx, ["--empty", "--no-motion", "--wallpaper", blue], path)
+    let icon = (1280*18 + 23)*4
+    let bg = (1280*250 + 320)*4
+    way.wait_pixels(d.w, fn image => desk.channel(image, icon+2) == 255 && desk.channel(image, bg) == 255)
+    task.replace_file(ctx, path, "{\"base\":\"light\",\"icons\":{\"Search\":\"missing.png\"}}")
+    key(d, "Super+,")
+    key(d, "F5")
+    key(d, "Escape")
+    desk.panel(d, "desktop")
+    expect_equal(num(ready(d), "title_height"), 32)
+    key(d, "Super+2")
+    space(d, 2)
+    way.wait_pixels(d.w, fn image => desk.channel(image, icon+2) == 255 && desk.channel(image, bg+2) == 255)
+    desk.close(d)
+}
+
+// The hook fixture registers an input, a result and a rail target.
+pub fn test_theme_hook(ctx: *task.Context) {
+    let d = desk.open(ctx, ["--no-motion", "--shell", "testing/hooks.jhp"])
+    let pid = num(ready(d), "shell_pid")
+    expect(pid > 1)
+    desk.click(d, 16, 16)
+    desk.panel(d, "calendar")
+    key(d, "Escape")
+    for name in ["calendar", "settings"] {
+        key(d, "Super+Space")
+        desk.panel(d, "launcher")
+        way.type_text(d.w, str(name))
+        way.sync(d.w)
+        ready(d)
+        desk.click(d, 140, 210)
+        desk.panel(d, str(name))
+        key(d, "Escape")
+    }
+    expect_equal(num(ready(d), "shell_pid"), pid)
+    desk.close(d)
+}
+
+// Applying a named painter leaves the existing result owner and geometry
+// intact. Red marks a module, blue follows keyboard selection.
+pub fn test_theme_parts(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/parts.json")
+    task.write(ctx, path, "{\"parts\":{\"jwc.module\":{\"layers\":[{\"fill\":\"#ff0000\"}]}},\"overrides\":{\"jwc\":{\"parts\":{\"jwc.tile\":{\"inset\":[6,2,6,2],\"layers\":[{\"fill\":\"#0000ff\",\"when\":\"selected\"}]}}}},\"apps\":{\"jwc\":{\"bar\":{\"modules\":[\"launcher\",\"spacer\"]}}}}")
+    let d = desk.themed(ctx, ["--empty", "--no-motion"], path)
+    let module = (1280*7 + 10)*4
+    way.wait_pixels(d.w, fn image => desk.channel(image, module+2) == 255 && desk.channel(image, module) == 0)
+    desk.click(d, 18, 18)
+    desk.panel(d, "launcher")
+    let first = (1280*210 + 377)*4
+    let next = first + 1280*34*4
+    way.wait_pixels(d.w, fn image => desk.channel(image, first) == 255 && desk.channel(image, next) != 255)
+    key(d, "Down")
+    way.wait_pixels(d.w, fn image => desk.channel(image, first) != 255 && desk.channel(image, next) == 255)
+    way.type_text(d.w, "calendar")
+    way.sync(d.w)
+    ready(d)
+    desk.click(d, 377, 210)
+    desk.panel(d, "calendar")
+    key(d, "Escape")
+    // Changing just the module rule on the classic bar also takes effect.
+    task.replace_file(ctx, path, "{\"parts\":{\"jwc.module\":{\"layers\":[{\"fill\":\"#0000ff\"}]}}}")
+    key(d, "Super+,")
+    key(d, "F5")
+    key(d, "Escape")
+    desk.panel(d, "desktop")
+    way.wait_pixels(d.w, fn image => desk.channel(image, module+2) == 0 && desk.channel(image, module) == 255)
+    desk.click(d, 18, 18)
+    desk.panel(d, "launcher")
+    desk.close(d)
+}
+
+// Exercise opposite extremes of tilt and placement on the minimum display.
+// The last entry remains visible and submits the selected action.
+pub fn test_theme_fit(ctx: *task.Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/fit.json")
+    task.write(ctx, path, "{\"metrics\":{\"motion_ms\":50},\"apps\":{\"jwc\":{\"launcher\":{\"x\":1000,\"y\":0,\"width\":4096,\"angle\":90,\"perspective\":300,\"lean\":-500,\"rise\":-600,\"rows\":1,\"row_height\":80},\"settings\":{\"x\":0,\"y\":1000,\"width\":4096,\"angle\":-45,\"perspective\":-300,\"lean\":500,\"rise\":600}}}}")
+    let d = desk.themed(ctx, ["--empty", "--size", "640", "400"], path)
+    let pid = num(ready(d), "shell_pid")
+    key(d, "Super+Space")
+    desk.panel(d, "launcher")
+    way.type_text(d.w, "settings")
+    key(d, "Return")
+    desk.panel(d, "settings")
+    key(d, "Escape")
+    desk.panel(d, "desktop")
+    expect_equal(num(ready(d), "shell_pid"), pid)
     desk.close(d)
 }

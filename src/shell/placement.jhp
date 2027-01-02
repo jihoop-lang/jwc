@@ -1,0 +1,59 @@
+// The launcher reserves its full page for positioning and projection. Filtering
+// can shrink the background without moving the field, cursor or candidate box.
+fn launcher_rows(a: *App) -> i64 {
+    let step = a.design.row_height
+    if step < 1 { return 1 }
+    limit((a.win.height - BAR - 120) / step, 1, a.design.rows)
+}
+
+fn panel_box(a: *App, settings: bool) -> g.Rect {
+    let cfg = if settings { a.design.settings } else { a.design.launcher }
+    let width = min(cfg.width, a.win.width - (if settings { 28 } else { 32 }))
+    let height = if settings { if a.win.height >= 480 && a.design.quick.count > 0 { 414 } else { 354 } }
+        else { launcher_rows(a) * a.design.row_height + 96 }
+    let x = limit((a.win.width - width) * cfg.x / 1000, 8, a.win.width - width - 8)
+    let y = limit((a.win.height - height) * cfg.y / 1000,
+        if settings { 8 } else { BAR + 8 }, a.win.height - height - 8)
+    g.rect(x, y, width, height)
+}
+
+// Fit the projected corners before animating. The same matrix is saved with
+// the presented input map, including when the panel is still moving.
+fn panel_pose(a: *App, box: g.Rect, cfg: look.Placement) -> fx.Transform {
+    let tilt = fx.tilt(box, cfg.lean as f64 / 1000.0, cfg.perspective as f64 / 1000.0)
+    var pose = fx.compose(fx.rotate(box, cfg.angle as f64), tilt)
+    let area = p.expand(screen(a), -6)
+    var bounds = fx.bounds(pose, box)
+    if bounds.width > area.width || bounds.height > area.height {
+        let sx = area.width as f64 / bounds.width as f64
+        let sy = area.height as f64 / bounds.height as f64
+        let scale = if sx < sy { sx } else { sy }
+        pose = fx.compose(fx.scale(box, scale, scale), pose)
+        bounds = fx.bounds(pose, box)
+    }
+    let dx = limit(bounds.x, area.x, area.x + area.width - bounds.width) - bounds.x
+    let dy = limit(bounds.y, area.y, area.y + area.height - bounds.height) - bounds.y
+    var shift = dy as f64
+    if cfg.rise != 0 && motion(a) && ui.animating(&a.arrive, a.now) {
+        wake(a, 16)
+        let progress = ui.sample(&a.arrive, a.now) as f64 / 1000.0
+        shift += (1.0 - progress) * cfg.rise as f64
+    }
+    fx.compose(fx.translate(dx as f64, shift), pose)
+}
+
+fn placed_panel(a: *App, wide: bool) -> bool {
+    let cfg = if wide { a.design.settings } else { a.design.launcher }
+    let box = panel_box(a, wide)
+    let moving = cfg.rise != 0 && motion(a) && ui.animating(&a.arrive, a.now)
+    if !moving && cfg.lean == 0 && cfg.perspective == 0 && cfg.angle == 0 {
+        return if wide { settings(a, box) } else { launcher(a, box) }
+    }
+    let pose = panel_pose(a, box, cfg)
+    a.popup = g.intersect(screen(a), fx.bounds(pose, p.expand(box, 30)))
+    a.zones.projected = true
+    a.zones.pose = pose
+    if !fx.begin(&a.win, pose) { return false }
+    let ok = if wide { settings(a, box) } else { launcher(a, box) }
+    fx.end(&a.win) && ok
+}

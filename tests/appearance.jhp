@@ -1,0 +1,183 @@
+import "../src/shell/look.jhp" as look
+import "../src/shell/presets.jhp" as presets
+import "../src/layout.jhp" as layout
+import "../src/shell/profile.jhp" as profiles
+import gui.theme as theme
+import canvas as g
+import std.arena as mem
+import std.json
+import std.string { to_c }
+import std.task as task
+import std.testing { expect, expect_equal }
+import libjihoop.linux as os
+
+fn changed_board() -> look.Arrangement {
+    var board = look.standard().board
+    board.classic = false
+    board.bar.modules[4] = look.Spacer
+    board.widgets[3].enabled = true
+    board
+}
+
+// Palettes cannot select a layout or a perspective transform.
+pub fn test_profile(ctx: *task.Context) {
+    let a = ctx.mem
+    var p = zeroed(theme.Profile)
+    var design = zeroed(look.Look)
+    for name in ["iris", "light"] {
+        expect_equal(profiles.read(a, task.environment(ctx), str(name), &p, &design), "")
+        expect(design.board.classic && design.title == 32 && design.buttons == look.End)
+        expect(design.board.bar.edge == look.Top && design.board.dock.edge == look.Off)
+        expect(design.launcher.angle == 0 && design.settings.lean == 0 && design.effect == look.None)
+        expect(!design.board.widgets[0].enabled && !design.slider)
+    }
+    let path = format(a, f"{ctx.tmp}/options.json")
+    task.write(ctx, path, "{\"base\":\"iris\",\"apps\":{\"jwc\":{\"preset\":\"test\",\"wallpaper\":[\"a\",\"b\",\"c\",\"d\"],\"bar\":{\"edge\":\"left\"},\"dock\":{\"edge\":\"bottom\"},\"quick\":[\"launcher\",\"clock\"],\"widgets\":{\"clock\":{\"width\":296},\"photo\":true},\"transition\":\"tiles\",\"launcher\":{\"width\":433,\"x\":70,\"angle\":-3,\"lean\":50,\"rows\":7,\"row_height\":42},\"settings\":{\"perspective\":-80,\"rise\":-150},\"lift\":4,\"slider\":true,\"center_title\":true,\"shadows\":false}}}")
+    expect_equal(profiles.read(a, task.environment(ctx), path, &p, &design), "")
+    expect_equal(design.preset, "test")
+    expect_equal(design.wallpaper[1], "b")
+    expect_equal(design.board.bar.edge, look.Left)
+    expect_equal(design.board.dock.edge, look.Bottom)
+    expect_equal(design.quick.modules[1], look.Time)
+    expect_equal(design.board.widgets[0].width, 296)
+    expect(design.board.widgets[2].enabled && !design.board.widgets[3].enabled)
+    expect(design.effect == look.Tiles && design.launcher.x == 70 && design.launcher.width == 433)
+    expect(design.settings.perspective == -80 && design.settings.rise == -150 && design.launcher.perspective == 0)
+    expect(design.settings.angle == 0 && design.launcher.angle == -3 && design.launcher.lean == 50)
+    expect(design.rows == 7 && design.row_height == 42 && design.slider)
+    expect(design.lift == 4 && design.center_title && !design.shadows)
+}
+
+pub fn test_strict() {
+    let a = mem.arena()
+    defer mem.release(a)
+    var design = look.standard()
+    let good = json.decode(a, "{\"bar\":{\"edge\":\"off\"},\"dock\":{\"modules\":[\"apps\",\"spacer\",\"spacer\",\"terminal\"],\"edge\":\"right\"},\"title_height\":0,\"wallpaper\":\"paper.png\",\"buttons\":\"none\",\"widgets\":{\"note\":true}}")
+    expect_equal(look.apply(a, &design, good), "")
+    expect_equal(design.wallpaper[3], "paper.png")
+    expect_equal(design.board.dock.modules[3], look.Terminal)
+    expect(design.title == 0 && design.buttons == look.Hidden && design.board.widgets[4].enabled)
+    let before = design
+    for text in ["[]", "{\"preset\":\"../bad\"}", "{\"margin\":-1}", "{\"margin\":1.5}",
+        "{\"margin\":9,\"margin\":3}", "{\"title_height\":17}", "{\"radius\":33}",
+        "{\"bar\":{\"edge\":\"right\"}}", "{\"bar\":{\"size\":99}}", "{\"dock\":{\"form\":\"elf\"}}",
+        "{\"dock\":{\"modules\":[\"apps\",\"apps\"]}}", "{\"bar\":{\"modules\":[]}}",
+        "{\"bar\":{\"modules\":[\"clipboard\"]}}", "{\"quick\":[\"power\",\"power\"]}",
+        "{\"quick\":[\"spacer\"]}", "{\"quick\":{}}", "{\"launcher\":\"external\"}",
+        "{\"launcher\":{\"width\":14}}", "{\"settings\":{\"width\":551}}", "{\"launcher\":{\"y\":1001}}",
+        "{\"settings\":{\"rows\":4}}", "{\"launcher\":{\"angle\":-181}}", "{\"launcher\":{\"rows\":0}}",
+        "{\"settings\":{\"perspective\":301}}", "{\"launcher\":{\"lean\":900}}", "{\"shadows\":1}",
+        "{\"launcher\":{\"x\":1,\"x\":2}}", "{\"launcher\":{\"row_height\":8}}", "{\"lift\":-1}",
+        "{\"wallpaper\":[\"one\"]}", "{\"photo\":true}", "{\"widgets\":{\"clock\":{\"enabled\":1}}}",
+        "{\"widgets\":{\"note\":{\"x\":1001}}}", "{\"widgets\":{\"photo\":{\"width\":80}}}",
+        "{\"widgets\":{\"clock\":{\"height\":99,\"height\":100}}}", "{\"widgets\":{\"run\":false}}",
+        "{\"widgets\":{\"clock\":true},\"command\":\"unused\"}"] {
+        let v = json.decode(a, str(text))
+        expect(v != null && look.apply(a, &design, v).len > 0)
+        expect(design.board.dock.edge == before.board.dock.edge && design.margin == before.margin)
+        expect(!design.board.widgets[0].enabled && design.title == 0 && design.preset == before.preset)
+    }
+}
+
+// Check all edge pairs and maximum rail and margin settings on the
+// minimum supported display. Reserved space never intersects either strip.
+pub fn test_geometry() {
+    var design = look.standard()
+    design.title = 56
+    design.margin = 36
+    let board = &design.board
+    board.bar.size = 84
+    board.dock.size = 84
+    for screen in [g.rect(0, 0, 640, 400), g.rect(0, 0, 8192, 8192)] {
+        for first in look.edges() {
+            for second in look.edges() {
+                board.bar.edge = first
+                board.dock.edge = second
+                if first == second && first != look.Off { expect(!look.valid(board)); continue }
+                let insets = look.insets(&design, board, screen.width, screen.height)
+                expect(look.valid(board) && layout.valid(insets, screen.width, screen.height))
+                let bar = look.bounds(&board.bar, &board.dock, screen)
+                let dock = look.bounds(&board.dock, &board.bar, screen)
+                let work = g.rect(insets.left, insets.top, screen.width - insets.left - insets.right,
+                    screen.height - insets.top - insets.bottom)
+                for r in [g.intersect(bar, dock), g.intersect(bar, work), g.intersect(dock, work)] {
+                    expect(r.width == 0 || r.height == 0)
+                }
+            }
+        }
+    }
+}
+
+pub fn test_widgets() {
+    var design = look.standard()
+    design.board.widgets[0].enabled = true
+    design.board.widgets[1].enabled = true
+    let r = look.insets(&design, &design.board, 640, 400)
+    let work = g.rect(r.left, r.top, 640-r.left-r.right, 400-r.top-r.bottom)
+    for i, w in design.board.widgets {
+        if !w.enabled { continue }
+        for j in 0..i {
+            let other = design.board.widgets[j]
+            if !other.enabled { continue }
+            let overlap = g.intersect(look.area(work, w), look.area(work, other))
+            expect(overlap.width == 0 || overlap.height == 0)
+        }
+    }
+    for i, kind in look.kinds() {
+        var w = design.board.widgets[i]
+        look.position(&w, work, g.rect(-20, 10000, 1, 1))
+        expect(w.x == 0 && w.y == 1000)
+        let origin = look.area(work, w)
+        expect_equal(origin.y + origin.height, work.y + work.height)
+        look.resize(&w, kind, work, g.rect(work.x, work.y, 1, 1))
+        expect(w.width == look.minimum(kind).width && w.height == look.minimum(kind).height)
+        look.resize(&w, kind, work, g.rect(work.x, work.y, 4000, 4000))
+        expect(look.area(work, w) == work)
+    }
+}
+
+pub fn test_presets(ctx: *task.Context) {
+    let a = ctx.mem
+    task.set_env(ctx, "XDG_STATE_HOME", ctx.tmp)
+    let file = presets.file_name(ctx, "test")
+    expect_equal(file, format(a, f"{ctx.tmp}/jwc/layouts/test.json"))
+    var live = zeroed(presets.Book)
+    var other = zeroed(presets.Book)
+    let changed = changed_board()
+    let iris = look.standard().board
+    expect(presets.read(a, file, &live) && !live.used[0])
+    expect(presets.save(a, file, 1, changed, &live))
+    expect(presets.save(a, file, 0, iris, &other))
+    expect(presets.read(a, file, &live))
+    expect_equal(live.active, 0)
+    expect(live.slots[0].classic && !live.slots[1].classic)
+    expect_equal(live.slots[1].bar.modules[4], look.Spacer)
+    expect(live.slots[1].widgets[3] == changed.widgets[3])
+    expect(presets.save(a, file, -1, iris, &live))
+    expect(presets.read(a, file, &other))
+    expect_equal(other.active, -1)
+    expect_equal(presets.encode(a, &other), presets.encode(a, &live))
+}
+
+pub fn test_invalid_preset(ctx: *task.Context) {
+    let a = ctx.mem
+    let file = format(a, f"{ctx.tmp}/state-file")
+    var live = zeroed(presets.Book)
+    let changed = changed_board()
+    expect(presets.save(a, file, 1, changed, &live))
+    let before = presets.encode(a, &live)
+    for bad in ["{}", "{\"version\":1,\"active\":4,\"slots\":[null,null,null]}",
+        "{\"version\":1,\"active\":1,\"slots\":[null,null,null]}",
+        "{\"version\":1,\"active\":1,\"slots\":[{\"widgets\":{},\"command\":\"bad\"},null,null]}"] {
+        expect(!presets.decode(a, str(bad), &live))
+        expect_equal(presets.encode(a, &live), before)
+    }
+    let link = format(a, f"{ctx.tmp}/link")
+    expect_equal(os.os_symlink(to_c(a, file), to_c(a, link)), 0)
+    expect(!presets.save(a, link, 2, changed, &live))
+    expect_equal(presets.encode(a, &live), before)
+    task.replace_file(ctx, file, "{invalid")
+    expect(!presets.save(a, file, 2, changed, &live))
+    expect_equal(presets.encode(a, &live), before)
+    expect_equal(task.read(ctx, file), "{invalid")
+}

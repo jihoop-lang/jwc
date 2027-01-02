@@ -13,8 +13,9 @@ fn target(a: *App, owner: i64, box: g.Rect, action: act.Action) -> bool {
     if a.can_drop && owner == 0 && a.panel == cli.Desktop && destination >= 0 {
         if !proto.workspace_area(f, box, count + 1, destination) { return false }
     } else {
-        let capture = match action { act.Search => true, _ => false }
-        if !proto.area(f, box, owner, count + 1, capture) { return false }
+        let capture = match action { act.Search => true, act.Slider => true, act.Drag(_, _) => true, _ => false }
+        let r = if z.projected { fx.bounds(z.pose, box) } else { box }
+        if !proto.area(f, r, owner, count + 1, capture) { return false }
     }
     z.list[count] = Zone { box, owner, action, selected: act.Ignore }
     z.count = count + 1
@@ -44,6 +45,19 @@ fn reset(a: *App, next: cli.Panel) {
         // Replies for this focus epoch are discarded by the host.
         ui.late_input(input, g.Clipboard(null, 0))
         ui.set_value(input, "")
+    }
+    a.editor = zeroed(Editor)
+    a.slider = zeroed(g.Rect)
+    a.drag_ratio = -1
+    if next == cli.Settings {
+        let v = if a.state.motion { 1000 } else { 0 }
+        ui.start(&a.switch_motion, v, v, a.now, 0, ui.Linear)
+    }
+    a.field_pose = fx.identity()
+    let rising = (next == cli.Launcher && a.design.launcher.rise != 0) ||
+        (next == cli.Settings && a.design.settings.rise != 0)
+    if a.epoch > 0 && motion(a) && rising {
+        ui.start(&a.arrive, 0, 1000, a.now, min(650, 2*a.profile.style.motion_ms), a.profile.style.curve)
     }
     a.panel = next
     a.selection = if next == cli.Overview { a.state.model.current } else { 0 }
@@ -100,6 +114,10 @@ fn select_entry(a: *App, i: i64) {
 fn perform(a: *App, action: act.Action) {
     match action {
         act.Ignore => {}
+        act.Edit => { begin_arrange(a) }
+        act.Reload => { if a.panel == cli.Settings && !a.editor.active { reload(a) } }
+        act.Arrange(command) => { if a.editor.active { arrange(a, command) } }
+        act.Drag(_, _) => {}
         act.Task(id, active) => { send(a, if active { proto.Hide(id) } else { proto.Activate(id) }) }
         act.Show(next) => { panel(a, if next == a.panel { cli.Desktop } else { next }) }
         act.Command(req) => { send(a, req) }
@@ -111,6 +129,7 @@ fn perform(a: *App, action: act.Action) {
             else if a.panel == cli.Launcher { select_entry(a, i) }
         }
         act.Search => {}
+        act.Slider => {}
         act.Run(_) => {}
         act.Browse(path) => { if a.panel == cli.Custom { pick_image(a, path) } }
         act.ApplyImage => { if a.panel == cli.Custom { apply_image(a) } }
@@ -170,6 +189,9 @@ fn stroke(a: *App, code: i64, mods: i64) {
     } else if a.panel == cli.Custom {
         picker_key(a, code, mods)
     } else if a.panel == cli.Settings {
+        if a.editor.active { editor_key(a, code, mods, step); return }
+        if code == 'e' as i64 { begin_arrange(a); return }
+        if code == g.F1 + 4 { reload(a); return }
         if a.can_pick && code == 'o' as i64 { panel(a, cli.Custom); return }
         if code >= 49 && code < 49 + art.choices(&a.gallery, a.state.model.current) { send(a, proto.Wallpaper(code - 49)) }
         if code == '[' as i64 { send(a, proto.Ratio(-50)) }
@@ -187,9 +209,39 @@ fn stroke(a: *App, code: i64, mods: i64) {
 fn press(a: *App, serial: i64, token: i64, button: i64, x: i64, y: i64) {
     if serial < 1 { return }
     let map = &a.history[serial % a.history.len]
+    if map.panel != a.panel || map.editing != a.editor.active { return }
     if map.serial != serial || token <= 0 || token > map.count || token > map.list.len { return }
-    let entry = &map.list[token - 1]
+    var index = token - 1
+    let local = fx.unproject(map.pose, x, y)
+    if !local.valid { return }
+    if map.projected {
+        // Overlapping axis-aligned envelopes are only a coarse filter.
+        // Re-hit the actual controls with the presented matrix.
+        var i = map.count
+        if i < 0 || i > map.list.len { return }
+        index = -1
+        while i > 0 {
+            i -= 1
+            if g.contains(map.list[i].box, local.x, local.y) { index = i; break }
+        }
+        if index < 0 { panel(a, cli.Desktop); return }
+    }
+    if index < 0 || index >= map.list.len { return }
+    let entry = &map.list[index]
+    if button == 0x110 { a.pressed = entry.box; a.pressed_owner = entry.owner; a.press_time = a.now }
     match entry.action {
+        act.Slider => {
+            if button == 0x110 && a.panel == cli.Settings && !a.editor.active {
+                a.field_pose = map.pose
+                a.slider = entry.box
+                adjust_ratio(a, local)
+            }
+            return
+        }
+        act.Drag(i, resize) => {
+            if a.editor.active { grab_widget(a, map.pose, i, resize, button, local) }
+            return
+        }
         act.Task(id, _) => {
             if button == 0x111 && a.panel == cli.Desktop && a.can_open_menu {
                 send(a, proto.OpenMenu(id, entry.box.x, entry.box.y + entry.box.height + 6))
@@ -199,7 +251,8 @@ fn press(a: *App, serial: i64, token: i64, button: i64, x: i64, y: i64) {
         act.Search => {
             if button == 0x110 {
                 if a.panel == cli.Custom { a.selection = -1 }
-                edit(a, g.Click(x, y))
+                a.field_pose = map.pose
+                edit(a, g.Click(local.x, local.y))
             }
             return
         }
@@ -238,13 +291,24 @@ fn input(a: *App) {
     }
     a.x = b.x
     a.y = b.y
+    a.drag_ratio = -1
     for event in proto.inputs(&s.events) {
         match event {
             proto.Stroke(code, mods) => { stroke(a, code, mods) }
             proto.Highlight(i) => { if a.panel == cli.Overview { select_space(a, i) } }
             proto.Press(serial, token, btn, x, y, _) => { press(a, serial, token, btn, x, y) }
-            proto.Motion(x, y) => { edit(a, g.Motion(x, y)) }
-            proto.Release(x, y) => { edit(a, g.Release(x, y)) }
+            proto.Motion(x, y) => {
+                let q = fx.unproject(a.field_pose, x, y)
+                if a.editor.active { drag_widget(a, q) }
+                else if a.slider.width > 0 { adjust_ratio(a, q) }
+                else if q.valid { edit(a, g.Motion(q.x, q.y)) }
+            }
+            proto.Release(x, y) => {
+                let q = fx.unproject(a.field_pose, x, y)
+                if a.editor.active { drag_widget(a, q); a.editor.dragging = false }
+                else if a.slider.width > 0 { adjust_ratio(a, q); a.slider = zeroed(g.Rect) }
+                else if q.valid { edit(a, g.Release(q.x, q.y)) }
+            }
             proto.Wheel(step) => {
                 if a.panel == cli.Calendar { perform(a, act.Month(step)) }
                 else if a.panel == cli.Custom { scroll_picker(a, step) }
@@ -265,10 +329,15 @@ fn input(a: *App) {
             }
         }
     }
+    if a.drag_ratio >= 0 { commit_ratio(a) }
     let serial = s.serial
     if serial <= 0 { a.failed = true; return }
     a.zones = &a.history[serial % a.history.len]
     mem.reset_arena(a.zones.arena)
     a.zones.count = 0
+    a.zones.panel = a.panel
+    a.zones.editing = a.editor.active
+    a.zones.projected = false
+    a.zones.pose = fx.identity()
     a.zones.serial = s.serial
 }

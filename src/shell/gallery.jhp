@@ -7,9 +7,14 @@ import std.string { to_c }
 import "../layout.jhp" as desk
 
 pub const CUSTOM = 4
-pub struct Gallery { items: [5]g.Image, local: [desk.SPACES]g.Image, count: i64 }
+pub struct Gallery { items: [5]g.Image, local: [desk.SPACES]g.Image, themes: [desk.SPACES]g.Image, count: i64 }
 
 pub fn image(out: *Gallery, space: i64, index: i64) -> g.Image {
+    // A theme replaces only the default thumbnail on each workspace. Other
+    // selected images and a user's custom wallpaper retain their priority.
+    if space >= 0 && space < out.themes.len && index == space && out.themes[space].width > 0 {
+        return out.themes[space]
+    }
     if index == CUSTOM && space >= 0 && space < out.local.len && out.local[space].width > 0 {
         return out.local[space]
     }
@@ -62,8 +67,16 @@ pub fn picture(w: *g.Window, img: g.Image, box: g.Rect, radius: i64) -> bool {
     g.round_clip(w, box, radius) && g.image_cover(w, img, box) && g.unclip(w)
 }
 
+// Paths shared across workspaces refer to a single texture.
+pub fn release(w: *g.Window, images: [desk.SPACES]g.Image) {
+    for image in images {
+        if image.width > 0 && g.valid_image(w, image) { g.free_image(w, image) }
+    }
+}
+
 pub fn close(w: *g.Window, out: *Gallery) {
     for img in out.items { if img.width > 0 { g.free_image(w, img) } }
     for img in out.local { if img.width > 0 { g.free_image(w, img) } }
+    release(w, out.themes)
     out.count = 0
 }

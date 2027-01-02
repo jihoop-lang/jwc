@@ -56,7 +56,7 @@ fn window_menu(a: *App) -> bool {
     let box = g.rect(x, y, MENU_W, height)
     let title = act.caption(proto.find(a.state, n.id))
     if !popover(a, box) || !rule(a, box, 40) ||
-        !p.text(draw, title, g.rect(x + PAD, y, MENU_W - 2 * PAD, 40), 14, true, palette.TEXT, p.Left) { return false }
+        !p.text(draw, title, g.rect(x + PAD, y, MENU_W - 2 * PAD, 40), 14, true, a.profile.style.text, p.Left) { return false }
     let restore = n.hidden || restorable(a, n)
     let labels: [MENU_ROWS]str = [if n.hidden { "Restore window" } else if restore { "Restore" } else { "Maximize" },
         if n.fullscreen { "Exit fullscreen" } else { "Fullscreen" },
@@ -70,25 +70,25 @@ fn window_menu(a: *App) -> bool {
     for row in 0..rows {
         let i = if n.hidden && row == 1 { 6 } else { row }
         let cell = g.rect(x + 1, y + 46 + row * step_y, MENU_W - 2, step_y)
-        let ink = if i == 6 { palette.RED } else if i == 5 && n.pinned { a.style.accent } else { palette.TEXT }
+        let ink = if i == 6 { a.profile.red } else if i == 5 && n.pinned { a.style.accent } else { a.profile.style.text }
         if !select_row(a, cell, row) ||
             !icons.draw(w, glyphs[i], g.rect(x + 10, cell.y, 30, step_y), ink) ||
             !p.text(draw, tr(a, labels[i]), g.rect(x + 44, cell.y, 128, step_y), 14, false, ink, p.Left) ||
-            !p.text(draw, keys[i], g.rect(x + 172, cell.y, MENU_W - 172 - PAD, step_y), 13, false, palette.SECONDARY, p.Right) {
+            !p.text(draw, keys[i], g.rect(x + 172, cell.y, MENU_W - 172 - PAD, step_y), 13, false, a.profile.style.muted, p.Right) {
             return false
         }
     }
     let bottom = y + height
     if !rule(a, box, height - 80) ||
-        !p.text(draw, tr(a, "Move to workspace"), g.rect(x + PAD, bottom - 78, 248, 32), 13, false, palette.SECONDARY, p.Left) {
+        !p.text(draw, tr(a, "Move to workspace"), g.rect(x + PAD, bottom - 78, 248, 32), 13, false, a.profile.style.muted, p.Left) {
         return false
     }
     let step = (MENU_W - 2 * PAD + 4) / desk.SPACES
     for i in 0..desk.SPACES {
         let cell = g.rect(x + PAD + i * step, bottom - 45, step - 4, 30)
         let chosen = a.selection == rows + i
-        let ink = if chosen { palette.ON_ACCENT } else if i == n.space { a.style.accent } else { palette.TEXT }
-        if !g.rounded(w, cell, 2, if chosen { a.style.accent } else { palette.CONTROL }) ||
+        let ink = if chosen { a.profile.style.on_accent } else if i == n.space { a.style.accent } else { a.profile.style.text }
+        if !g.rounded(w, cell, 2, if chosen { a.style.accent } else { a.profile.style.raised }) ||
             !p.mono(draw, format(draw.temp, f"0{i+1}"), cell, 13, true, ink, p.Center) ||
             !zone(a, cell, act.Select(rows + i)) { return false }
     }

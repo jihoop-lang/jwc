@@ -1,10 +1,31 @@
 import "../testing/desktop.jhp" as desk
 import "../testing/desktop.jhp" { num, coord, key, active, space, window, panel, click }
 import jway.automation as way
+import gui.design as iris
 import std.json
 import std.task { Context }
 import std.testing { expect, expect_equal }
 import std.text
+
+// Match the entire Iris signal. A single hard-coded red byte confused
+// older orange controls with the current violet focus and drop markers.
+fn signal(img: str, at: i64) -> bool {
+    let b = desk.channel(img, at) as i64
+    let g = desk.channel(img, at+1) as i64
+    let r = desk.channel(img, at+2) as i64
+    r*65536 + g*256 + b == iris.ACCENT
+}
+
+fn shadowed_signal(img: str, at: i64) -> bool {
+    let b = desk.channel(img, at) as i64
+    let g = desk.channel(img, at+1) as i64
+    let r = desk.channel(img, at+2) as i64
+    let blue = iris.ACCENT & 255
+    let dg = g*blue - b*((iris.ACCENT >> 8) & 255)
+    let dr = r*blue - b*(iris.ACCENT >> 16)
+    // Black shadows attenuate all three channels together.
+    b*3 >= blue*2 && dg >= -1024 && dg <= 1024 && dr >= -1024 && dr <= 1024
+}
 
 // A compact desktop starts empty. The first click outside settings only dismisses it.
 pub fn test_bar(ctx: *Context) {
@@ -528,7 +549,7 @@ pub fn test_space_drop(ctx: *Context) {
     way.motion(w, x + 100, y + 80)
     way.button(w, "left", true)
     way.motion(w, 140, 16)
-    way.wait_pixels(w, fn img => desk.channel(img, red) == 255)
+    way.wait_pixels(w, fn img => signal(img, red - 2))
     expect_equal(num(active(d, "Alpha"), "space"), 1)
     key(d, "Escape")
     way.button(w, "left", false)
@@ -565,10 +586,10 @@ pub fn test_column_drop(ctx: *Context) {
     way.motion(w, 132, coord(beta, "frame", 1) + 16)
     way.button(w, "left", true)
     way.motion(w, 140, 16)
-    way.wait_pixels(w, fn img => desk.channel(img, (1280 * 10 + 125) * 4 + 2) == 255)
+    way.wait_pixels(w, fn img => signal(img, (1280 * 10 + 125) * 4))
     // Pass through one workspace and release on a different one.
     way.motion(w, 216, 16)
-    way.wait_pixels(w, fn img => desk.channel(img, (1280 * 10 + 201) * 4 + 2) == 255)
+    way.wait_pixels(w, fn img => signal(img, (1280 * 10 + 201) * 4))
     expect_equal(num(space(d, 1), "offset"), offset)
     active(d, "Gamma")
     way.key_down(w, "Shift")
@@ -593,7 +614,7 @@ pub fn test_compact_drop(ctx: *Context) {
     way.button(w, "left", true)
     way.motion(w, 163, 16)
     let red = (640 * 10 + 151) * 4 + 2
-    way.wait_pixels(w, fn img => desk.channel(img, red) == 255)
+    way.wait_pixels(w, fn img => signal(img, red - 2))
     way.motion(w, 2, 16)
     way.wait_pixels(w, fn img => desk.channel(img, red) < 90)
     way.button(w, "left", false)
@@ -802,8 +823,7 @@ pub fn test_divider(ctx: *Context) {
     way.motion(w, 640, 385)
     let pixel = (1280 * 220 + 640) * 4
     // Shadows from both frames fall across the split line.
-    way.wait_pixels_after(w, before, 4000, fn img => desk.channel(img, pixel + 2) > 170 &&
-        desk.channel(img, pixel + 1) < 140 && desk.channel(img, pixel) < 110)
+    way.wait_pixels_after(w, before, 4000, fn img => shadowed_signal(img, pixel))
     expect_equal(num(space(d, 1), "master"), 58)
     expect_equal(coord(active(d, "Alpha"), "size", 0), 712)
     key(d, "Escape")
@@ -906,7 +926,7 @@ pub fn test_drag(ctx: *Context) {
     way.drag(w, x + 130, y + 18, x + 190, y + 38, 5)
     window(d, "Alpha", fn n => coord(n, "frame", 0) == x + 60 && coord(n, "frame", 1) == y + 20)
     // Wait for the focus marker at its translated position, independently of the wallpaper.
-    way.wait_pixels_after(w, before, 4000, fn img => desk.channel(img, (1280 * (y + 36) + x + 61) * 4 + 2) > 230)
+    way.wait_pixels_after(w, before, 4000, fn img => signal(img, (1280 * (y + 36) + x + 61) * 4))
     let right = x + 60 + width - 1
     let bottom = y + 20 + height - 1
     let moved = way.info(w).frame
@@ -1092,9 +1112,9 @@ pub fn test_overview_keys(ctx: *Context) {
     // Sample the title strips independently of the client buffers.
     let alpha = (1280 * 172 + 270) * 4
     let beta = (1280 * 123 + 520) * 4
-    way.wait_pixels(d.w, fn img => desk.channel(img, alpha + 2) == 255 && desk.channel(img, beta + 2) < 80)
+    way.wait_pixels(d.w, fn img => signal(img, alpha) && desk.channel(img, beta + 2) < 80)
     key(d, "PageUp")
-    way.wait_pixels(d.w, fn img => desk.channel(img, beta + 2) == 255 && desk.channel(img, alpha + 2) < 80)
+    way.wait_pixels(d.w, fn img => signal(img, beta) && desk.channel(img, alpha + 2) < 80)
     active(d, "Beta")
     window(d, "Alpha", fn n => json.enabled(n, "hidden"))
     key(d, "PageDown")

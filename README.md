@@ -1,4 +1,4 @@
-# jwc 0.3.0
+# jwc 0.4.0
 
 [Korean](README.ko.md) · [Watch the tour](docs/jwc.mp4) · [Commands and configuration](docs/guide.md) · [Artwork](docs/artwork.md)
 
@@ -38,6 +38,8 @@ The default backend opens an empty desktop in the current Wayland session. It le
 ![Live overview with Ridge, Beacon, Mesa and Signal](docs/overview.jpg)
 
 ## Make it your own
+
+Press **Super+,** to open Settings and **E** to move or resize widgets, edit the bar and dock, and save up to three layouts. **F5** reloads the selected theme. See [themes and widgets](docs/themes.md) for launcher and Settings geometry, transforms and input handling.
 
 ```sh
 ./out/jwc --lang en --config examples/studio.jhp

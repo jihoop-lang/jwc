@@ -1,0 +1,120 @@
+// The old profile, widget placements and typefaces remain usable until
+// validation of a replacement has succeeded, including its optional photo.
+fn theme_error(memory: *mem.Arena, reason: str) -> bool {
+    put(2, "jwc-shell: ")
+    put(2, to_c(memory, reason))
+    put(2, "\n")
+    mem.release(memory)
+    false
+}
+
+fn read_theme(a: *App) -> bool {
+    let pool = mem.arena()
+    var ctx = *a.ctx
+    ctx.mem = pool
+    let env = task.environment(&ctx)
+    var profile = zeroed(th.Profile)
+    var design = zeroed(look.Look)
+    let reason = profiles.read(pool, env, "", &profile, &design)
+    if reason.len != 0 { return theme_error(pool, reason) }
+    let store = presets.file_name(&ctx, design.preset)
+    var book = zeroed(presets.Book)
+    if !presets.read(pool, store, &book) { put(2, "jwc-shell: ignoring invalid desktop presets\n") }
+    let i = book.active
+    let board = if i >= 0 && i < book.slots.len && book.used[i] { book.slots[i] } else { design.board }
+
+    let w = &a.win
+    var symbols = zeroed(th.IconSet)
+    let bad_icon = th.prepare_icons(pool, w, &profile, &symbols)
+    if bad_icon.len > 0 { return theme_error(pool, bad_icon) }
+    defer th.release_icons(w, &symbols)
+    let body = if profile.font.len == 0 { g.interface_font(w, env, false) }
+        else { g.cached_font(w, to_c(pool, profile.font)) }
+    let bold = if profile.font.len == 0 { g.interface_font(w, env, true) } else { body }
+    let fixed = if profile.mono_font.len == 0 { g.mono_font(w, env, false, false) }
+        else { g.cached_font(w, to_c(pool, profile.mono_font)) }
+    let strong = if profile.mono_font.len == 0 { g.mono_font(w, env, true, false) } else { fixed }
+    if body == null || bold == null || fixed == null || strong == null {
+        return theme_error(pool, "cannot load theme font")
+    }
+    var photo = zeroed(g.Image)
+    if design.photo.len > 0 {
+        let path = th.asset(pool, &profile, design.photo)
+        photo = g.load_image(w, to_c(pool, path))
+        if photo.width == 0 { return theme_error(pool, "cannot load apps.jwc.photo") }
+    }
+    var images = zeroed([desk.SPACES]g.Image)
+    for i, name in design.wallpaper {
+        if name.len == 0 { continue }
+        for j in 0..i {
+            if name == design.wallpaper[j] { images[i] = images[j]; break }
+        }
+        if images[i].width == 0 {
+            images[i] = g.load_image(w, to_c(pool, th.asset(pool, &profile, name)))
+            if images[i].width == 0 {
+                art.release(w, images)
+                if photo.width > 0 { g.free_image(w, photo) }
+                return theme_error(pool, "cannot load apps.jwc.wallpaper")
+            }
+        }
+    }
+    let old = a.appearance
+    th.apply_icons(w, &symbols)
+    art.release(w, a.gallery.themes)
+    a.gallery.themes = images
+    if a.photo.width > 0 { g.free_image(w, a.photo) }
+    a.appearance = pool
+    a.profile = profile
+    a.design = design
+    a.board = board
+    a.book = book
+    a.store = store
+    a.photo = photo
+    a.paint.body = body
+    a.paint.bold = bold
+    a.paint.fixed = fixed
+    a.paint.fixed_bold = strong
+    if !a.custom {
+        a.style.accent = profile.style.accent
+        a.style.radius = design.radius
+        a.style.preview_radius = design.preview
+    }
+    a.tiles = zeroed([5]Tile)
+    a.previous = zeroed(proto.Layer)
+    a.shade = zeroed(proto.Layer)
+    if old != null { mem.release(old) }
+    true
+}
+
+fn reload(a: *App) {
+    a.notice = if read_theme(a) { "Theme reloaded" } else { "Theme reload failed" }
+    a.until = a.now + 1900
+}
+
+fn motion(a: *App) -> bool { a.state.motion && a.profile.style.motion_ms > 0 }
+
+fn paint_background(a: *App, box: g.Rect) -> bool {
+    let pair = a.profile.style.gradients.background
+    if pair.enabled { return g.paint(&a.win, box, 0.0, g.gradient(pair.top, pair.bottom)) }
+    g.fill(&a.win, box, a.profile.style.background)
+}
+
+// A click can switch panels before a release. Give every activated
+// key a brief depression without capturing the client's pointer.
+fn travel(a: *App, box: g.Rect) -> i64 {
+    if !motion(a) || a.press_time == 0 || box != a.pressed { return 0 }
+    let age = a.now - a.press_time
+    let ms = min(420, a.profile.style.motion_ms)
+    if age >= ms { return 0 }
+    wake(a, 16)
+    var t = zeroed(ui.Tween)
+    ui.start(&t, 1000, 0, a.press_time + ms / 5, ms - ms/5, a.profile.style.curve)
+    ui.sample(&t, a.now)
+}
+
+fn part(a: *App, name: str, box: g.Rect, hover: bool, down: i64, selected: bool) -> th.PartPaint {
+    var flags = if hover { th.HOVER } else { 0 }
+    if down > 0 { flags = flags | th.PRESSED }
+    if selected { flags = flags | th.SELECTED }
+    th.part(&a.win, name, box, a.profile.style, flags)
+}

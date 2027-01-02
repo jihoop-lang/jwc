@@ -1,0 +1,29 @@
+// Protocol fixture. Fixed rectangles keep the hit tests independent of fonts.
+import gui as g
+import "../src/protocol.jhp" as proto
+import "../src/shell/desktop.jhp" as ui
+import "../src/shell/look.jhp" as look
+import "../src/shell/actions.jhp" as act
+
+fn module(a: *ui.App, item: look.Module, box: g.Rect) -> ui.Draw {
+    if item != look.Search { return ui.Default }
+    if !ui.button(a, 0, box, proto.Show(proto.Calendar)) { return ui.Failed }
+    ui.Painted
+}
+
+fn panel(a: *ui.App, kind: proto.Panel) -> ui.Draw {
+    if kind != proto.Launcher { return ui.Default }
+    if !ui.popup(a, g.rect(100, 100, 400, 200)) ||
+        !ui.search_field(a, g.rect(100, 100, 400, 40)) { return ui.Failed }
+    var items = zeroed(act.Result)
+    let selected = ui.launcher_items(a, &items)
+    if items.count > 0 && !ui.launcher_item(a, &items, selected, g.rect(100, 200, 400, 40)) { return ui.Failed }
+    ui.Painted
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var hooks = zeroed(ui.Hooks)
+    hooks.module = module
+    hooks.panel = panel
+    ui.themed(argc, argv, hooks)
+}

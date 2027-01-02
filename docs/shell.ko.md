@@ -50,6 +50,13 @@ jihoop build --offline -O3 examples/rules.jhp -o out/bin/rules
 
 ## 컴포넌트 그리기
 
+[JSON 테마](themes.ko.md)를 유지하면서 일부 컴포넌트만 직접 그리려면 `zeroed(ui.Hooks)`에 필요한 콜백만 지정해 `ui.themed`에 넘깁니다. 현재 GUI 테마는 `a.profile`, 테마가 제안한 배치는 `a.design.board`, 실제 배치는 `a.board`입니다. 테마를 다시 읽으면 빌려 온 문자열과 이미지가 바뀔 수 있습니다.
+
+- `module`은 항목 ID와 논리 좌표 영역을 받습니다. 포인터 반응에는 `ui.hovered`를, 애니메이션을 다시 그릴 때는 `ui.wake`를 사용하세요. 별도 요청이 없어도 분이 바뀌면 셸이 갱신됩니다.
+- `widget`은 위젯 종류와 영역을 받습니다. 위젯은 앱 아래에 표시됩니다. 편집기에서 이동과 크기 조절 기능을 제공하며 미리 보기에 이미 좌표 변환이 적용됩니다.
+- `panel`은 열린 패널 종류를 받습니다. `ui.popup`으로 그릴 영역 전체를 등록하세요. 실행기를 바꿀 때는 `ui.search_field`로 기존 입력기를 유지하고 `ui.launcher_items`의 검색 결과를 그릴 수 있습니다. 각 항목은 `ui.launcher_item`으로 등록해야 클릭할 때 화면에 보인 항목이 선택됩니다.
+- 세 콜백은 기본 컴포넌트를 쓰려면 `ui.Default`, 직접 그렸으면 `ui.Painted`, 오류가 있으면 `ui.Failed`를 반환합니다. `decoration`은 아래와 같이 성공 여부를 불리언으로 반환합니다.
+
 ![밝은 리본 셸과 사용자 정의 창 장식을 적용한 Jem](ribbon.jpg)
 
 [ribbon.jhp](../examples/ribbon.jhp)의 `ui.defaults()`에서 시작해 `bar`, `dock`, `decoration`, `insets`를 원하는 함수로 교체합니다. 그리기 콜백은 성공 여부를 반환합니다. `a.win`은 GUI 그리기 대상, `a.paint`는 레이블 렌더링 도구, `a.state`는 현재 상태입니다. 기본 셸은 상단 바만 그립니다. `dock`을 지정하면 하단 영역도 사용할 수 있습니다. 창 장식은 여러 장식을 모아 둔 버퍼의 작은 사각형에 그립니다. 콜백의 `origin`은 실제 화면상의 창 위치입니다.

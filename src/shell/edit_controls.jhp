@@ -1,0 +1,193 @@
+// Scale the entire desktop into the space above the controls. Widget sizes
+// stay in output coordinates, including on the smallest supported display.
+fn preview_widget(a: *App, bounds: g.Rect, i: i64) -> bool {
+    let e = &a.editor
+    let kinds = look.kinds()
+    if i < 0 || i >= e.draft.widgets.len || i >= kinds.len { return false }
+    let item = e.draft.widgets[i]
+    if !item.enabled { return true }
+    let box = look.area(bounds, item)
+    let w = &a.win
+    let t = a.profile.style
+    let grip = g.rect(box.x + box.width - 18, box.y + box.height - 18, 24, 24)
+    let hit = fx.bounds(a.zones.pose, box)
+    let selected = e.section == 0 && e.selected == i
+    let ink = if selected { t.accent } else { t.outline }
+    a.behind_panel = true
+    let ok = g.clip(w, box) && draw_widget(a, kinds[i], box) && g.unclip(w)
+    a.behind_panel = false
+    if !ok || !zone(a, hit, act.Drag(i, false)) { return false }
+    if !selected && !hot(a, p.expand(hit, 4)) { return true }
+    return g.stroke(w, p.expand(box, 4), 4, 3.0, t.surface) &&
+        g.stroke(w, p.expand(box, 6), 6, 2.0, ink) &&
+        g.rounded(w, grip, 12, t.surface) &&
+        g.rounded(w, p.expand(grip, -2), 10, ink) &&
+        icons.draw(w, icons.Fullscreen, grip, if selected { t.on_accent } else { t.surface }) &&
+        zone(a, p.expand(fx.bounds(a.zones.pose, grip), 4), act.Drag(i, true))
+}
+
+fn preview_edges(a: *App) -> bool {
+    let e = &a.editor
+    let b = &e.draft
+    if a.custom { return a.style.bar(a) && (a.style.dock == null || a.style.dock(a)) }
+    if b.classic && a.hooks.module == null { return topbar(a) }
+    let bar = look.bounds(&b.bar, &b.dock, screen(a))
+    let dock = look.bounds(&b.dock, &b.bar, screen(a))
+    if b.bar.edge != look.Off && !draw_rail(a, &b.bar, bar, false) { return false }
+    if b.dock.edge != look.Off && !draw_rail(a, &b.dock, dock, true) { return false }
+    if e.section == 1 || e.section == 2 {
+        let is_dock = e.section == 2
+        let rail = if is_dock { &b.dock } else { &b.bar }
+        if rail.edge == look.Off { return true }
+        let plan = plan_rail(a, rail, if is_dock { dock } else { bar }, is_dock)
+        let i = e.index
+        if i < 0 || i >= plan.boxes.len { return false }
+        let box = plan.boxes[i]
+        if box.width > 4 && box.height > 4 {
+            return g.stroke(&a.win, p.expand(box, -2), 4, 3.0, a.profile.style.accent)
+        }
+    }
+    true
+}
+
+fn editor_preview(a: *App, top: i64) -> bool {
+    let e = &a.editor
+    let s = screen(a)
+    let t = a.profile.style
+    let wallpaper = art.image(&a.gallery, a.state.model.current, current(a).wallpaper)
+    let height = top - 30
+    let scale = height as f64 / s.height as f64
+    let dx = s.width as f64 * (1.0 - scale) * 0.5
+    let pose = fx.compose(fx.translate(dx, 14.0), fx.scale(zeroed(g.Rect), scale, scale))
+    let stage = fx.bounds(pose, s)
+    let work = preview_bounds(a)
+    let w = &a.win
+    a.zones.pose = pose
+    if !g.rounded(w, p.expand(stage, 3), 3, t.edge) || !fx.begin(w, pose) ||
+        !art.picture(w, wallpaper, s, 0) || !p.outline(w, work, 1, t.surface, 0.44) { return false }
+    for i in 0..e.draft.widgets.len {
+        if i != e.selected && !preview_widget(a, work, i) { return false }
+    }
+    if !preview_widget(a, work, e.selected) { return false }
+    a.behind_panel = true
+    let ok = preview_edges(a)
+    a.behind_panel = false
+    fx.end(w) && ok
+}
+
+fn choice(a: *App, b: g.Rect, chosen: bool, label: str, action: act.EditorAction) -> bool {
+    option(a, b, chosen, label, act.Arrange(action))
+}
+
+fn widget_controls(a: *App, row: g.Rect) -> bool {
+    let e = &a.editor
+    let names: [5]str = ["Clock", "Calendar", "Photo", "Workspace", "Note"]
+    for i, label in names {
+        let x = row.x + i*(row.width+6)/5
+        let key = g.rect(x, row.y, row.x + (i+1)*(row.width+6)/5 - x - 6, 35)
+        let title = format(a.paint.temp, f"{i+1}  {tr(a, label)}")
+        if !choice(a, key, e.draft.widgets[i].enabled, title, act.Toggle(i)) { return false }
+    }
+    let i = e.selected
+    if i < 0 || i >= names.len || i >= e.draft.widgets.len { return false }
+    let widget = e.draft.widgets[i]
+    let name = tr(a, names[i])
+    let box = look.area(preview_bounds(a), widget)
+    let label = if widget.enabled { format(a.paint.temp, f"{name}     {box.width} × {box.height}     ({box.x}, {box.y})") }
+        else { format(a.paint.temp, f"{name}     {tr(a, "Hidden")}") }
+    let r = g.rect(row.x + 4, row.y + 40, row.width - 166, 33)
+    p.mono(&a.paint, label, r, 14, true, a.profile.style.text, p.Left) &&
+        choice(a, g.rect(row.x + row.width - 154, r.y, 154, 33), false, "Reset widget", act.DefaultSize)
+}
+
+fn preset_controls(a: *App, row: g.Rect) -> bool {
+    let e = &a.editor
+    let slot = e.slot
+    if slot < 0 || slot >= a.book.slots.len { return false }
+    for i in 0..a.book.slots.len {
+        let x = row.x + i*(row.width+6)/3
+        let key = g.rect(x, row.y, row.x + (i+1)*(row.width+6)/3 - x - 6, 35)
+        let status = if !a.book.used[i] { "Empty" } else if a.book.active == i { "Active" } else { "Saved" }
+        let title = format(a.paint.temp, f"{i+1}    {tr(a, status)}")
+        if !choice(a, key, i == slot, title, act.Slot(i)) { return false }
+    }
+    let load = g.rect(row.x, row.y + 40, row.width/2 - 3, 33)
+    let restore = g.rect(load.x + load.width + 6, load.y, load.width, 33)
+    if a.book.used[slot] {
+        if !choice(a, load, false, "Load preview", act.Load) { return false }
+    } else if !p.text(&a.paint, tr(a, "Empty slot"), load, 14, true, a.profile.style.muted, p.Center) { return false }
+    choice(a, restore, false, "Use theme on startup", act.RestoreTheme)
+}
+
+fn rail_controls(a: *App, row: g.Rect) -> bool {
+    let e = &a.editor
+    let r = if e.section == 1 { &e.draft.bar } else { &e.draft.dock }
+    let i = e.index
+    if i < 0 || i >= r.count || i >= r.modules.len { return false }
+    let x = row.x
+    let width = row.width
+    let gap = width/3
+    let edge = format(a.paint.temp, f"{tr(a, "Edge")}   {tr(a, look.edge_name(r.edge))}")
+    let form = format(a.paint.temp, f"{tr(a, "Style")}   {tr(a, look.form_name(r.form))}")
+    let size = format(a.paint.temp, f"{r.size} px")
+    if !choice(a, g.rect(x, row.y, gap - 6, 35), false, edge, act.CycleEdge) ||
+        !choice(a, g.rect(x + gap, row.y, gap - 6, 35), false, form, act.CycleForm) ||
+        !choice(a, g.rect(x + gap * 2, row.y, 42, 35), false, "−", act.Size(-2)) ||
+        !p.mono(&a.paint, size, g.rect(x + 2 * gap + 42, row.y, gap - 84, 35), 14, true, a.profile.style.text, p.Center) ||
+        !choice(a, g.rect(x + width - 42, row.y, 42, 35), false, "+", act.Size(2)) { return false }
+    let item = tr(a, look.module_name(r.modules[i]))
+    let title = format(a.paint.temp, f"{i+1}/{r.count}    {item}")
+    let y = row.y + 40
+    let end = x + width
+    choice(a, g.rect(x, y, 39, 33), false, "‹", act.Choose(-1)) &&
+        choice(a, g.rect(x+44, y, width-380, 33), true, title, act.Change) &&
+        choice(a, g.rect(end-331, y, 39, 33), false, "›", act.Choose(1)) &&
+        choice(a, g.rect(end-286, y, 79, 33), false, "Move ←", act.Move(-1)) &&
+        choice(a, g.rect(end-202, y, 79, 33), false, "Move →", act.Move(1)) &&
+        choice(a, g.rect(end-118, y, 51, 33), false, "Add", act.Add) &&
+        choice(a, g.rect(end-62, y, 62, 33), false, "Remove", act.Remove)
+}
+
+fn editor_hint(a: *App) -> str {
+    let e = &a.editor
+    if e.error { return tr(a, "Could not save layout. Check the state file.") }
+    if e.section == 0 {
+        if a.paint.ko { return "드래그 이동  ·  모서리 크기 조절  ·  Tab 선택  ·  방향키 이동  ·  Shift + 방향키 크기 조절" }
+        return "Drag to move   ·   Pull a corner to resize   ·   Tab to select   ·   Shift + arrows to resize"
+    }
+    if e.section == 3 {
+        if a.paint.ko { return "저장하면 선택한 칸을 덮어씁니다. 적용은 셸을 다시 불러올 때까지 유지됩니다." }
+        return "Save replaces the selected slot. Apply keeps the layout until the shell reloads."
+    }
+    if a.paint.ko { return "항목 이름을 누르면 종류가 바뀝니다. 항목을 추가하면 빈칸부터 시작합니다." }
+    "Click a module name to cycle its type. Add inserts a spacer after the selection."
+}
+
+fn arrange_panel(a: *App) -> bool {
+    let w = &a.win
+    let e = &a.editor
+    let t = a.profile.style
+    let width = min(w.width - 24, 856)
+    let b = g.rect((w.width - width) / 2, w.height - 189, width, 179)
+    if !popup(a, screen(a)) || !paint_background(a, screen(a)) ||
+        !editor_preview(a, b.y) || !th.card(w, b, t) { return false }
+    let tabs: [4]str = ["Widgets", "Bar", "Dock", "Slots"]
+    let x = b.x + 12
+    let y = b.y + 11
+    let step = min(98, (width - 320)/4)
+    for i, title in tabs {
+        if a.custom && (i == 1 || i == 2) { continue }
+        if !choice(a, g.rect(x + step*i, y, step-5, 35), i == e.section, title, act.Section(i)) { return false }
+    }
+    let right = b.x + b.width - 12
+    let save = format(a.paint.temp, f"{tr(a, "Save")} {e.slot+1}")
+    if !choice(a, g.rect(right-289, y, 61, 35), false, "Reset", act.Reset) ||
+        !option(a, g.rect(right-223, y, 69, 35), false, "Cancel", act.Show(cli.Desktop)) ||
+        !choice(a, g.rect(right-149, y, 65, 35), false, "Apply", act.Apply) ||
+        !choice(a, g.rect(right-79, y, 79, 35), true, save, act.Save) || !rule(a, b, 54) { return false }
+    let row = g.rect(x, y + 53, right - x, 35)
+    let ok = if e.section == 0 { widget_controls(a, row) } else if e.section == 3 { preset_controls(a, row) }
+        else { rail_controls(a, row) }
+    ok && p.text(&a.paint, editor_hint(a), g.rect(x, y+131, right-x, 21), 13, false,
+        if e.error { a.profile.red } else { t.muted }, p.Center)
+}

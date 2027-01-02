@@ -1,5 +1,27 @@
 // A desktop is an ordinary Jihoop program. This file is the installed
 // entry point. A custom entry can supply any subset of its own components.
 import "desktop.jhp" as desktop
+import "profile.jhp" as profiles
+import std.task as task
+import std.io { put }
+import std.string { to_c }
+import std.arena as mem
 
-fn main(argc: i64, argv: **u8) -> i64 { desktop.run(argc, argv, desktop.defaults()) }
+fn main(argc: i64, argv: **u8) -> i64 {
+    if argc == 1 { return desktop.themed(argc, argv, zeroed(desktop.Hooks)) }
+    let ctx = task.context(argc, argv)
+    defer mem.release(ctx.mem)
+    let args = ctx.args
+    if args.len == 2 && args[0] == "--check-theme" && args[1].len > 0 {
+        let reason = profiles.check(ctx.mem, task.environment(ctx), args[1])
+        if reason.len > 0 {
+            put(2, to_c(ctx.mem, format(ctx.mem, f"jwc-shell: {reason}\n")))
+            return 2
+        }
+        println("jwc-shell theme OK")
+        return 0
+    }
+    let help = args.len == 1 && (args[0] == "--help" || args[0] == "-h")
+    put(if help { 1 } else { 2 }, "usage: jwc-shell --check-theme NAME|PATH\n")
+    if help { 0 } else { 2 }
+}

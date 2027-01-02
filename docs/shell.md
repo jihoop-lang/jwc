@@ -50,6 +50,13 @@ jihoop build --offline -O3 examples/rules.jhp -o out/bin/rules
 
 ## Draw a component
 
+To extend a [JSON theme](themes.md), pass a zeroed `ui.Hooks` to `ui.themed` and assign only the callbacks you want. The current GUI profile is `a.profile`, the theme's suggested layout is `a.design.board`, and the live arrangement is `a.board`. Borrowed theme strings and decoded images can change on reload.
+
+- `module` receives the module ID and its logical rectangle. Use `ui.hovered` for pointer feedback and `ui.wake` for the next animation tick. A sleeping shell still wakes at minute boundaries.
+- `widget` receives the widget kind and its logical rectangle. These cards sit below clients. The editor supplies the drag and resize controls. Its preview already runs inside a transform.
+- `panel` receives the open panel. Reserve its full painted bounds with `ui.popup`. A replacement launcher can keep the default text input with `ui.search_field` and render the ranked snapshot from `ui.launcher_items`. Register each result with `ui.launcher_item` so a click resolves against the displayed snapshot.
+- These three callbacks return `ui.Default` to use the built-in component, `ui.Painted` on success or `ui.Failed` on a drawing error. The `decoration` override uses the original boolean contract below.
+
 ![Jem with the inset Ribbon bar and custom title controls](ribbon.jpg)
 
 Start with `ui.defaults()` in [ribbon.jhp](../examples/ribbon.jhp). Override `bar`, `dock`, `decoration` or `insets`. Each drawing callback returns whether drawing succeeded. Use `a.win` for GUI drawing, `a.paint` for labels and `a.state` for the current snapshot. The default bar occupies the top edge. Set `dock` to supply an optional bottom strip. A decoration draws into a packed local rectangle. Its `origin` argument is the actual window frame on the output.

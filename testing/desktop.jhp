@@ -18,11 +18,21 @@ pub struct Desktop {
 pub fn binary(ctx: *task.Context) -> str { format(ctx.mem, f"{ctx.root}/out/jwc") }
 
 pub fn open(ctx: *task.Context, extra: []str) -> *Desktop {
-    with_terminal_child(ctx, extra, "/bin/false")
+    themed(ctx, extra, "iris")
+}
+
+pub fn themed(ctx: *task.Context, extra: []str, theme: str) -> *Desktop {
+    start(ctx, extra, "/bin/false", theme)
 }
 
 // Choose the child of a terminal independently of the compositor's UI shell.
 pub fn with_terminal_child(ctx: *task.Context, extra: []str, terminal_child: str) -> *Desktop {
+    start(ctx, extra, terminal_child, "iris")
+}
+
+fn start(ctx: *task.Context, extra: []str, terminal_child: str, theme: str) -> *Desktop {
+    task.set_env(ctx, "JWC_THEME", theme)
+    task.set_env(ctx, "XDG_STATE_HOME", format(ctx.mem, f"{ctx.tmp}/state"))
     task.set_env(ctx, "HOME", ctx.tmp)
     task.set_env(ctx, "SHELL", terminal_child)
     task.set_env(ctx, "JWC_LANG", "en")

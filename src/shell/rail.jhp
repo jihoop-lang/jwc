@@ -1,0 +1,312 @@
+// A rail contains modules in user order. Only tasks and explicit spacers
+// absorb excess length. Both axes use the same boxes for drawing and input.
+struct RailPlan {
+    boxes: [16]g.Rect, plate: g.Rect
+    vertical: bool, unit: i64
+}
+
+fn span(box: g.Rect, vertical: bool) -> i64 { if vertical { box.height } else { box.width } }
+fn segment(box: g.Rect, vertical: bool, start: i64, size: i64) -> g.Rect {
+    if vertical { g.rect(box.x, box.y + start, box.width, size) }
+    else { g.rect(box.x + start, box.y, size, box.height) }
+}
+
+fn pieces(item: look.Module, vertical: bool, apps: i64, tasks: i64, scroll: bool) -> i64 {
+    match item {
+        look.Spaces => desk.SPACES
+        look.Arrows => if scroll { 2 } else { 0 }
+        look.Spacer => 0
+        look.Time => if vertical { 1 } else { 2 }
+        look.Apps => min(6, apps)
+        look.Tasks => if tasks > 0 { 1 } else { 0 }
+        _ => 1
+    }
+}
+
+fn plan_rail(a: *App, rail: *look.Rail, bounds: g.Rect, dock: bool) -> RailPlan {
+    var out = zeroed(RailPlan)
+    let vertical = look.vertical(rail.edge)
+    out.vertical = vertical
+    let space = current(a)
+    let scroll = space.mode == desk.Scroll
+    let margin = if rail.form == look.Strip { 3 } else { 8 }
+    let length = max(1, span(bounds, vertical) - margin * 2)
+    let tasks = desk.members(&a.state.model, a.state.model.current)
+    var cells = zeroed([16]i64)
+    var total = 0
+    var flex = 0
+    var left = 0
+    var right = 0
+    var gaps = 0
+    let count = rail.count
+    if count < 0 || count > cells.len || count > rail.modules.len { return out }
+    for i in 0..count {
+        let item = rail.modules[i]
+        cells[i] = pieces(item, vertical, a.state.count, tasks, scroll)
+        total += cells[i]
+        if item == look.Spacer { gaps += 1 }
+        if gaps == 0 { left += cells[i] }
+        if gaps == 2 { right += cells[i] }
+        if item == look.Spacer || (!dock && item == look.Tasks) { flex += 1 }
+    }
+    let step = if total < 1 { 1 } else { total }
+    let unit = min(56, min(rail.size - 2, length / step))
+    out.unit = unit
+    let extra = max(0, length - unit * total)
+    var spare = extra
+    // A compact dock grows with its applications but does not stretch.
+    var grow = 0
+    if dock && tasks > 1 {
+        for i in 0..count {
+            if rail.modules[i] == look.Tasks { grow = min(spare, (min(8, tasks) - 1) * unit) }
+        }
+        spare -= grow
+    }
+    let balanced = flex == 2 && gaps == 2
+    let pad = if flex == 0 { spare / 2 } else { 0 }
+    let inset = if rail.form == look.Float { 4 } else { 0 }
+    let holder = segment(bounds, vertical, pad, span(bounds, vertical) - 2 * pad)
+    out.plate = if rail.form == look.Strip { bounds } else { p.expand(holder, -inset) }
+    let track = if vertical { g.rect(bounds.x + inset, bounds.y, bounds.width - 2 * inset, bounds.height) }
+        else { g.rect(bounds.x, bounds.y + inset, bounds.width, bounds.height - 2 * inset) }
+    var pos = margin + pad
+    for i in 0..count {
+        let item = rail.modules[i]
+        var width = unit * cells[i]
+        if dock && item == look.Tasks { width += grow }
+        if flex > 0 && (item == look.Spacer || (!dock && item == look.Tasks)) {
+            // Keep a group between two spacers geometrically centered
+            // when the line has enough room for both outer groups.
+            let part = if balanced && flex == 2 { limit((spare + unit * (right - left))/2, 0, spare) }
+                else { spare / flex }
+            width += part
+            spare -= part
+            flex -= 1
+        }
+        out.boxes[i] = segment(track, vertical, pos, width)
+        pos += width
+    }
+    out
+}
+
+fn rail_hover(a: *App, box: g.Rect, label: str) -> i64 {
+    if !hot(a, box) { return 0 }
+    if label.len > 0 {
+        a.hint = label
+        a.anchor = box
+    }
+    if !motion(a) || a.design.lift == 0 { return 0 }
+    if a.hovered_box != box {
+        a.hovered_box = box
+        ui.start(&a.hover, 0, a.design.lift, a.now, a.profile.style.motion_ms, a.profile.style.curve)
+    }
+    if ui.animating(&a.hover, a.now) { wake(a, 16) }
+    ui.sample(&a.hover, a.now)
+}
+
+fn rail_key(a: *App, r: *look.Rail, box: g.Rect, title: str, label: str, icon: marks.Mark,
+    lit: bool, action: act.Action) -> bool {
+    let vertical = look.vertical(r.edge)
+    if box.height < 1 || box.width < 1 { return true }
+    let down = travel(a, box)
+    let hovering = hot(a, box)
+    let lift = rail_hover(a, box, title)
+    let small = min(box.width, box.height) < 26
+    let margin = if small { 1 } else if r.form == look.Float { 5 } else { 3 }
+    var key = p.expand(box, -margin)
+    if key.width < 2 || key.height < 2 { return true }
+    if r.form == look.Caps {
+        if vertical { key.x += 3; key.width -= 6 }
+        else { key.y += 3; key.height -= 6 }
+    }
+    if vertical { key.x += if r.edge == look.Left { lift } else { -lift } }
+    else { key.y += if r.edge == look.Top { lift } else { -lift } }
+    var t = a.profile.style
+    let bg = if lit { t.accent } else if hovering { t.hover }
+        else if r.form == look.Caps { t.surface } else { t.raised }
+    let paint = part(a, "jwc.module", key, hovering, down, lit)
+    if !paint.ok { return false }
+    let fg = if paint.ink >= 0 { paint.ink } else if lit { t.on_accent }
+        else if hovering || r.form == look.Caps { t.text } else { t.muted }
+    if r.form == look.Caps { t.radius = min(key.width, key.height) / 2 }
+    if !paint.styled && (r.form != look.Strip || lit || hovering) &&
+        !th.draw_plate(&a.win, key, t, bg, down) { return false }
+    let face = if paint.styled { paint.content } else { th.key_face(key, t, down) }
+    if face.width < 1 || face.height < 1 { return zone(a, box, action) }
+    if label.len > 0 {
+        if !p.mono(&a.paint, label, if paint.styled { face } else { p.expand(face, -2) }, if small { 11 } else { 13 }, true, fg, p.Center) { return false }
+    } else if !marks.draw(&a.win, icon, face, fg) { return false }
+    zone(a, box, action)
+}
+
+fn rail_spaces(a: *App, r: *look.Rail, box: g.Rect, vertical: bool) -> bool {
+    for i in 0..desk.SPACES {
+        let width = span(box, vertical) / desk.SPACES
+        let key = segment(box, vertical, i * width, width)
+        let drop = a.state.drag.started && a.state.drag.dest == i
+        let lit = drop || a.state.model.current == i
+        let title = space_title(a, i)
+        if drop { a.hint = drop_tip(a, i); a.anchor = key }
+        if !rail_key(a, r, key, title, format(a.paint.temp, f"{i+1}"), marks.Calendar, lit, act.Command(proto.Space(i))) {
+            return false
+        }
+    }
+    true
+}
+
+fn rail_tasks(a: *App, r: *look.Rail, box: g.Rect, vertical: bool, dock: bool, unit: i64) -> bool {
+    let m = &a.state.model
+    var order = zeroed(desk.Order)
+    let slots = desk.ordered(m, m.current, false, true, &order)
+    if slots.len == 0 { return true }
+    let length = span(box, vertical)
+    let compact = dock || vertical || length < 90
+    let minimum = if compact { max(18, unit) } else { 88 }
+    if minimum < 1 { return false }
+    // Even with 32 decorated clients and task lists on both edges,
+    // leave enough v1 hit tokens for all other modules.
+    let capacity = limit(length / minimum, 1, 16)
+    if capacity < 1 { return false }
+    var first = 0
+    for i, slot in slots { if slot.window.id == desk.active(m) { first = i / capacity * capacity } }
+    let count = min(slots.len - first, capacity)
+    if count <= 0 { return true }
+    let width = min(if compact { unit } else { 192 }, length / count)
+    for j in 0..count {
+        let index = first + j
+        if index < 0 || index >= slots.len { return false }
+        let n = slots[index].window
+        let title = act.caption(proto.find(a.state, n.id))
+        let key = segment(box, vertical, j * width, width)
+        let selected = n.id == desk.active(m)
+        let glyph = if n.hidden { icons.Minimize } else if n.pinned { icons.Pin } else { icons.Window }
+        if !rail_key(a, r, key, title, if compact { "" } else { title }, marks.Shared(glyph),
+            selected, act.Task(n.id, selected)) { return false }
+    }
+    true
+}
+
+fn rail_apps(a: *App, r: *look.Rail, box: g.Rect, vertical: bool) -> bool {
+    let count = min(6, a.state.count)
+    if count < 1 || count > a.state.apps.len { return true }
+    let unit = span(box, vertical) / count
+    for i in 0..count {
+        let entry = a.state.apps[i]
+        let key = segment(box, vertical, unit * i, unit)
+        let first = utf8.decode_at(entry.name, 0)
+        let label = if first.valid && first.width > 0 && first.width <= entry.name.len {
+            str(entry.name[..first.width])
+        } else { "" }
+        if !rail_key(a, r, key, entry.name, label, marks.Shared(icons.Window), false,
+            act.Command(proto.Configured(i))) { return false }
+    }
+    true
+}
+
+fn rail_clock(a: *App, r: *look.Rail, box: g.Rect) -> bool {
+    let stamp = date.label(a.paint.temp, a.date, true, a.paint.ko)
+    a.clock_box = box
+    let narrow = box.width < 62
+    if narrow && box.height >= 38 {
+        let t = a.profile.style
+        let key = p.expand(box, -3)
+        let down = travel(a, box)
+        let paint = part(a, "jwc.module", key, hot(a, box), down, a.panel == cli.Calendar)
+        if !paint.ok { return false }
+        let face = if paint.styled { paint.content } else { th.key_face(key, t, down) }
+        let ink = if paint.ink >= 0 { paint.ink } else { t.text }
+        let hour = format(a.paint.temp, f"{a.date.hour/10}{a.date.hour%10}")
+        let minute = format(a.paint.temp, f"{a.date.minute/10}{a.date.minute%10}")
+        rail_hover(a, box, stamp)
+        return (paint.styled || th.draw_plate(&a.win, key, t, if hot(a, box) { t.hover } else { t.surface }, down)) &&
+            p.mono(&a.paint, hour, g.rect(face.x, face.y + face.height / 2 - 13, face.width, 13), 11, true, ink, p.Center) &&
+            p.mono(&a.paint, minute, g.rect(face.x, face.y + face.height / 2, face.width, 13), 11, true, ink, p.Center) &&
+            zone(a, box, act.Show(cli.Calendar))
+    }
+    rail_key(a, r, box, date.label(a.paint.temp, a.date, false, a.paint.ko), if narrow { "" } else { stamp },
+        marks.Calendar, a.panel == cli.Calendar, act.Show(cli.Calendar))
+}
+
+fn module(a: *App, rail: *look.Rail, plan: *RailPlan, item: look.Module, box: g.Rect, dock: bool) -> bool {
+    if box.width < 1 || box.height < 1 { return true }
+    if a.hooks.module != null {
+        match a.hooks.module(a, item, box) { Painted => { return true }, Failed => { return false }, Default => {} }
+    }
+    let axis = plan.vertical
+    let mode = current(a).mode
+    match item {
+        look.Spaces => rail_spaces(a, rail, box, axis)
+        look.Tasks => rail_tasks(a, rail, box, axis, dock, plan.unit)
+        look.Apps => rail_apps(a, rail, box, axis)
+        look.Spacer => true
+        look.Arrows => {
+            let m = &a.state.model
+            let half = span(box, axis) / 2
+            for i in 0..2 {
+                let id = desk.neighbor(m, if i == 0 { -1 } else { 1 })
+                let r = segment(box, axis, i * half, half)
+                if !rail_key(a, rail, r, tr(a, "Focus column"), "", marks.Shared(if i == 0 { icons.Left } else { icons.Right }),
+                    false, if id == 0 { act.Ignore } else { act.Command(proto.Activate(id)) }) { return false }
+            }
+            true
+        }
+        look.Time => rail_clock(a, rail, box)
+        look.Search => rail_key(a, rail, box, tr(a, "Launcher"), "", marks.Shared(icons.Search), false, act.Show(cli.Launcher))
+        look.Layout => rail_key(a, rail, box, tr(a, desk.name(mode)), "", marks.Layout(mode), false,
+            act.Command(proto.Layout(desk.next(mode))))
+        look.Overview => rail_key(a, rail, box, tr(a, "Workspaces"), "", marks.Shared(icons.Grid), false, act.Show(cli.Overview))
+        look.Settings => rail_key(a, rail, box, tr(a, "Desktop settings"), "", marks.Shared(icons.Settings), false, act.Show(cli.Settings))
+        look.Power => rail_key(a, rail, box, tr(a, "End session"), "", marks.Shared(icons.Power), false, act.Show(cli.Power))
+        look.Terminal => rail_key(a, rail, box, tr(a, "New terminal"), "", marks.Shared(icons.Terminal), false, act.Command(proto.Terminal))
+        look.Desktop => rail_key(a, rail, box, tr(a, "Show desktop"), "", marks.Shared(icons.Window), false, act.Command(proto.ShowDesktop))
+        look.Help => rail_key(a, rail, box, tr(a, "Keyboard shortcuts"), "", marks.Keyboard, false, act.Show(cli.Shortcuts))
+        look.Edit => rail_key(a, rail, box, tr(a, "Edit desktop"), "", marks.Shared(icons.Buffers), false, act.Edit)
+    }
+}
+
+fn draw_rail(a: *App, r: *look.Rail, rect: g.Rect, dock: bool) -> bool {
+    let count = r.count
+    var plan = plan_rail(a, r, rect, dock)
+    if count < 1 || count > plan.boxes.len || count > r.modules.len { return false }
+    let t = a.profile.style
+    if r.form == look.Strip && !th.paint_fill(&a.win, plan.plate, 0, t, t.surface) { return false }
+    if r.form == look.Float && !th.card(&a.win, plan.plate, t) { return false }
+    if r.form != look.Caps && !zone(a, plan.plate, act.Command(proto.HostMove)) { return false }
+    for i in 0..count {
+        if !module(a, r, &plan, r.modules[i], plan.boxes[i], dock) { return false }
+    }
+    true
+}
+
+fn show_tip(a: *App) -> bool {
+    if a.hint.len == 0 { a.hovered_box = zeroed(g.Rect); return true }
+    let w = &a.win
+    let width = min(min(350, w.width - 16), p.width(&a.paint, a.hint, 13, false) + 28)
+    let key = a.anchor
+    let x = limit(key.x + (key.width - width) / 2, 8, w.width - width - 8)
+    let y = if key.y + key.height + 52 > w.height { key.y - 43 } else { key.y + key.height + 7 }
+    let box = g.rect(x, y, width, 36)
+    let crop = g.intersect(screen(a), p.expand(box, 16))
+    var layer = client.layer(8, proto.Above, proto.TopLeft, crop)
+    client.transparent(w) && surface(a, box) &&
+        p.text(&a.paint, a.hint, p.expand(th.key_content(box, a.profile.style, false), -6), 13, false,
+            a.profile.style.text, p.Center) && capture(a, &layer, crop)
+}
+
+fn modern_edges(a: *App) -> bool {
+    let w = &a.win
+    let b = &a.board
+    a.hint = ""
+    a.clock_box = zeroed(g.Rect)
+    if b.bar.edge == look.Off && b.dock.edge == look.Off { return true }
+    if !client.transparent(w) { return false }
+    let top = look.bounds(&b.bar, &b.dock, screen(a))
+    let bottom = look.bounds(&b.dock, &b.bar, screen(a))
+    if b.bar.edge != look.Off && (!draw_rail(a, &b.bar, top, false) || !g.damage(w, top)) { return false }
+    if b.dock.edge != look.Off && (!draw_rail(a, &b.dock, bottom, true) || !g.damage(w, bottom)) { return false }
+    if !g.present(w) { return false }
+    var bar = client.layer(4, proto.Above, proto.TopLeft, top)
+    var dock = client.layer(5, proto.Above, proto.TopLeft, bottom)
+    (b.bar.edge == look.Off || client.attach(&a.connection, &bar, w, top)) &&
+        (b.dock.edge == look.Off || client.attach(&a.connection, &dock, w, bottom)) && show_tip(a)
+}

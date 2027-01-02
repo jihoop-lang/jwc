@@ -1,0 +1,143 @@
+// Each named desktop has three slots. Only the editor's layout data is
+// persisted. Never write a theme file or carry over commands or paths.
+import "look.jhp" as look
+import std.json
+import std.string { append, to_c, view }
+import std.arena as mem
+import std.file
+import std.task as task
+import std.internal.create_all { create_all }
+import std.internal.replace as replace
+import std.path
+import libjihoop.linux as os
+
+pub struct Book {
+    active: i64, slots: [3]look.Arrangement, used: [3]bool
+}
+
+pub fn file_name(ctx: *task.Context, preset: str) -> str {
+    let state = task.getenv(ctx, "XDG_STATE_HOME")
+    if state.len > 0 && state[0] == '/' { return format(ctx.mem, f"{state}/jwc/layouts/{preset}.json") }
+    let home = task.getenv(ctx, "HOME")
+    if home.len < 1 || home[0] != '/' { return "" }
+    format(ctx.mem, f"{home}/.local/state/jwc/layouts/{preset}.json")
+}
+
+fn write_rail(a: *mem.Arena, b: *mem.Buffer, r: *look.Rail) {
+    append(b, "{\"edge\":")
+    append(b, json.encode_string(a, look.edge_name(r.edge)))
+    append(b, ",\"form\":")
+    append(b, json.encode_string(a, look.form_name(r.form)))
+    append(b, format(a, f",\"size\":{r.size},\"modules\":["))
+    for i in 0..r.modules.len {
+        if i >= r.count { break }
+        if i > 0 { append(b, ",") }
+        append(b, json.encode_string(a, look.module_name(r.modules[i])))
+    }
+    append(b, "]}")
+}
+
+fn write_board(a: *mem.Arena, b: *mem.Buffer, v: *look.Arrangement) {
+    append(b, "{")
+    if !v.classic {
+        append(b, "\"bar\":")
+        write_rail(a, b, &v.bar)
+        append(b, ",\"dock\":")
+        write_rail(a, b, &v.dock)
+        append(b, ",")
+    }
+    append(b, "\"widgets\":{")
+    for i, kind in look.kinds() {
+        if i > 0 { append(b, ",") }
+        append(b, json.encode_string(a, look.kind_name(kind)))
+        let w = v.widgets[i]
+        append(b, ":{\"enabled\":")
+        append(b, if w.enabled { "true" } else { "false" })
+        append(b, format(a, f",\"x\":{w.x},\"y\":{w.y},\"width\":{w.width},\"height\":{w.height}"))
+        append(b, "}")
+    }
+    append(b, "}}")
+}
+
+pub fn encode(a: *mem.Arena, book: *Book) -> str {
+    let b = mem.buffer(a)
+    append(b, "{\"version\":1,\"active\":")
+    append(b, format(a, f"{book.active + 1}"))
+    append(b, ",\"slots\":[")
+    for i in 0..book.slots.len {
+        if i > 0 { append(b, ",") }
+        if book.used[i] { write_board(a, b, &book.slots[i]) }
+        else { append(b, "null") }
+    }
+    append(b, "]}\n")
+    str(view(b))
+}
+
+fn read_board(v: *json.Value, dst: *look.Arrangement) -> bool {
+    if v.kind != json.OBJECT || json.field(v, "widgets") == null { return false }
+    if (json.field(v, "bar") == null) != (json.field(v, "dock") == null) { return false }
+    *dst = look.standard().board
+    for field in json.children(v) {
+        if field.key == null || json.field(v, field.key) != field || !look.read_board(dst, str(field.key), field) {
+            return false
+        }
+    }
+    look.valid(dst)
+}
+
+pub fn decode(a: *mem.Arena, data: str, dst: *Book) -> bool {
+    let obj = json.decode(a, data)
+    if json.integer(json.field(obj, "version")) != 1 { return false }
+    for child in json.children(obj) {
+        if child.key == null || json.field(obj, child.key) != child { return false }
+        let key = str(child.key)
+        if key != "version" && key != "active" && key != "slots" { return false }
+    }
+    let slots = json.field(obj, "slots")
+    if slots == null || slots.kind != json.ARRAY { return false }
+    var next = zeroed(Book)
+    var cursor = 0
+    if !look.integer(json.field(obj, "active"), 0, next.slots.len, &cursor) { return false }
+    let active = cursor - 1
+    next.active = active
+    var count = 0
+    for i, slot in json.children(slots) {
+        if i < 0 || i >= next.slots.len { return false }
+        count += 1
+        if slot.kind == json.NIL { continue }
+        if !read_board(slot, &next.slots[i]) { return false }
+        next.used[i] = true
+    }
+    if active >= next.used.len || count != next.slots.len || (active >= 0 && !next.used[active]) { return false }
+    *dst = next
+    true
+}
+
+pub fn read(a: *mem.Arena, name: str, dst: *Book) -> bool {
+    if name.len == 0 { return true }
+    let path = to_c(a, name)
+    let info = os.os_file_info(path, false)
+    if info.status == -2 { *dst = zeroed(Book); return true }
+    if info.kind != os.OS_REGULAR { return false }
+    let b = file.read(a, path, 32768)
+    b != null && decode(a, str(view(b)), dst)
+}
+
+// Re-read before saving so edits from a second desktop to another slot
+// survive. Do not overwrite a broken file, a symlink or a newer format.
+pub fn save(a: *mem.Arena, name: str, slot: i64, board: look.Arrangement, dst: *Book) -> bool {
+    var next = zeroed(Book)
+    if name.len == 0 || slot < -1 || slot >= next.slots.len || !read(a, name, &next) { return false }
+    // -1 follows the theme again without deleting saved layouts.
+    next.active = slot
+    if slot >= 0 {
+        next.used[slot] = true
+        next.slots[slot] = board
+    }
+    let file = to_c(a, name)
+    let raw = encode(a, &next)
+    if !create_all(a, path.dir(a, file), true) ||
+        replace.save(a, file, to_c(a, raw), raw.len, 0o600, -1) != replace.Written { return false }
+    *dst = next
+    true
+}

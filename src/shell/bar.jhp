@@ -1,7 +1,7 @@
 // The bar reserves one strip. Workspaces and system controls keep their
 // positions when windows open. Only the intervening task list can overflow.
-fn separator(w: *g.Window, x: i64) -> bool {
-    g.fill(w, g.rect(x, 10, 1, BAR - 20), palette.RULE)
+fn separator(a: *App, x: i64) -> bool {
+    g.fill(&a.win, g.rect(x, 10, 1, BAR - 20), a.profile.style.edge)
 }
 
 fn tip(a: *App, box: g.Rect, title: str) -> bool {
@@ -9,8 +9,8 @@ fn tip(a: *App, box: g.Rect, title: str) -> bool {
     let x = limit(box.x + (box.width - width) / 2, 6, a.win.width - width - 6)
     let y = BAR + 5
     a.bar_height = y + 28 + 14
-    surface(&a.win, g.rect(x, y, width, 28)) &&
-        p.text(&a.paint, title, g.rect(x + 10, y, width - 20, 28), 13, false, palette.TEXT, p.Left)
+    surface(a, g.rect(x, y, width, 28)) &&
+        p.text(&a.paint, title, g.rect(x + 10, y, width - 20, 28), 13, false, a.profile.style.text, p.Left)
 }
 
 fn drop_tip(a: *App, i: i64) -> str {
@@ -23,24 +23,46 @@ fn drop_tip(a: *App, i: i64) -> str {
     format(a.paint.temp, f"Move to {name}   ·   Shift to follow")
 }
 
+fn bar_item(a: *App, box: g.Rect, selected: bool, ink: i64) -> th.PartPaint {
+    var paint = part(a, "jwc.module", box, hot(a, box), travel(a, box), selected)
+    if paint.ink < 0 { paint.ink = ink }
+    paint
+}
+
+fn bar_button(a: *App, box: g.Rect, icon: icons.Icon, action: act.Action) -> bool {
+    let hover = hot(a, box)
+    let ink = if icon == icons.Power && hover { a.style.accent }
+        else if hover { a.profile.style.text } else { a.profile.style.muted }
+    let paint = bar_item(a, box, false, ink)
+    if !paint.ok { return false }
+    if !paint.styled { return chrome_button(a, box, icon, action) }
+    icons.draw(&a.win, icon, paint.content, paint.ink) && zone(a, box, action)
+}
+
 fn spaces(a: *App, left: i64, step: i64) -> bool {
     let w = &a.win
     let launcher = g.rect(0, 0, left - 6, BAR)
-    if (hot(a, launcher) && !g.fill(w, launcher, palette.HOVER)) ||
-        !icons.draw(w, icons.Search, g.rect(9, 0, 28, BAR), a.style.accent) ||
-        (left >= 72 && !p.mono(&a.paint, "jwc", g.rect(39, 0, 34, BAR), 14, true, palette.TEXT, p.Left)) ||
-        !zone(a, launcher, act.Show(cli.Launcher)) || !separator(w, launcher.width) { return false }
+    let search = part(a, "jwc.module", launcher, hot(a, launcher), travel(a, launcher), a.panel == cli.Launcher)
+    if !search.ok { return false }
+    let face = search.content
+    let image = if face.width < 40 { face } else { g.rect(face.x+9, face.y, 28, face.height) }
+    if (!search.styled && hot(a, launcher) && !g.fill(w, launcher, a.profile.style.hover)) ||
+        !icons.draw(w, icons.Search, image, if search.ink >= 0 { search.ink } else { a.style.accent }) ||
+        (face.width >= 66 && !p.mono(&a.paint, "jwc", g.rect(face.x+39, face.y, face.width-43, face.height),
+            14, true, if search.ink >= 0 { search.ink } else { a.profile.style.text }, p.Left)) ||
+        !zone(a, launcher, act.Show(cli.Launcher)) || !separator(a, launcher.width) { return false }
     for i in 0..desk.SPACES {
         let box = g.rect(left + i * step, 0, step, BAR)
         let current = a.state.model.current == i
         let occupied = desk.members(&a.state.model, i) > 0
         let hover = hot(a, box)
         let drop = a.state.drag.started && a.state.drag.dest == i
-        let ink = if drop { palette.ON_ACCENT } else if current { a.style.accent }
-            else if occupied || hover { palette.TEXT } else { palette.QUIET }
-        if ((hover || drop) && !g.fill(w, box, if drop { a.style.accent } else { palette.HOVER })) ||
-            (current && !drop && !g.fill(w, g.rect(box.x + 6, BAR - 2, step - 12, 2), a.style.accent)) ||
-            !p.mono(&a.paint, format(a.paint.temp, f"0{i+1}"), box, 13, current || occupied, ink, p.Center) ||
+        let ink = if drop { a.profile.style.on_accent } else if current { a.style.accent }
+            else if occupied || hover { a.profile.style.text } else { a.profile.quiet }
+        let paint = bar_item(a, box, current || drop, ink)
+        if !paint.ok || (!paint.styled && (hover || drop) && !g.fill(w, box, if drop { a.style.accent } else { a.profile.style.hover })) ||
+            (!paint.styled && current && !drop && !g.fill(w, g.rect(box.x + 6, BAR - 2, step - 12, 2), a.style.accent)) ||
+            !p.mono(&a.paint, format(a.paint.temp, f"0{i+1}"), paint.content, 13, current || occupied, paint.ink, p.Center) ||
             !zone(a, box, act.Command(proto.Space(i))) ||
             (hover && !tip(a, box, space_title(a, i))) ||
             (drop && !tip(a, box, drop_tip(a, i))) { return false }
@@ -56,7 +78,7 @@ fn tasks(a: *App, x: i64, width: i64) -> bool {
     let order = desk.ordered(model, model.current, false, true, &storage)
     let count = order.len
     if count == 0 || width <= 0 { return true }
-    if !separator(&a.win, x - 8) { return false }
+    if !separator(a, x - 8) { return false }
     let overflow = count * 80 > width
     let room = width - (if overflow { 44 } else { 0 })
     let capacity = if room >= 80 { room / 80 } else { 1 }
@@ -83,20 +105,24 @@ fn tasks(a: *App, x: i64, width: i64) -> bool {
         left += width
         let active = n.id == desk.active(model)
         let hover = hot(a, box)
-        let ink = if active || hover { palette.TEXT } else if n.hidden { palette.QUIET } else { palette.SECONDARY }
-        let mark = n.hidden || n.pinned
-        let label = g.rect(box.x + 11, box.y, box.width - (if mark { 36 } else { 22 }), BAR)
-        if ((active || hover) && !g.fill(&a.win, box, if hover { palette.HOVER } else { palette.CONTROL })) ||
-            !p.text(&a.paint, title, label, 13, active, ink, p.Left) ||
+        let ink = if active || hover { a.profile.style.text } else if n.hidden { a.profile.quiet } else { a.profile.style.muted }
+        let paint = bar_item(a, box, active, ink)
+        let face = paint.content
+        let mark = (n.hidden || n.pinned) && face.width >= 24
+        let label = g.rect(face.x + 11, face.y, max(0, face.width - (if mark { 36 } else { 22 })), face.height)
+        if !paint.ok || (!paint.styled && (active || hover) &&
+            !g.fill(&a.win, box, if hover { a.profile.style.hover } else { a.profile.style.raised })) ||
+            !p.text(&a.paint, title, label, 13, active, paint.ink, p.Left) ||
             (mark && !icons.draw(&a.win, if n.hidden { icons.Minimize } else { icons.Pin },
-                g.rect(box.x + box.width - 24, 0, 20, BAR), ink)) ||
+                g.rect(face.x + face.width - 24, face.y, 20, face.height), paint.ink)) ||
             !zone(a, box, act.Task(n.id, active)) ||
             (hover && p.width(&a.paint, title, 13, active) > label.width && !tip(a, box, title)) { return false }
     }
     if !overflow { return true }
     let box = g.rect(left, 0, 44, BAR)
-    (!hot(a, box) || g.fill(&a.win, box, palette.HOVER)) &&
-        p.mono(&a.paint, format(a.paint.temp, f"+{count-visible}"), box, 13, false, palette.SECONDARY, p.Center) &&
+    let paint = bar_item(a, box, false, a.profile.style.muted)
+    paint.ok && (paint.styled || !hot(a, box) || g.fill(&a.win, box, a.profile.style.hover)) &&
+        p.mono(&a.paint, format(a.paint.temp, f"+{count-visible}"), paint.content, 13, false, paint.ink, p.Center) &&
         zone(a, box, act.Show(cli.Overview))
 }
 
@@ -104,8 +130,8 @@ fn column_button(a: *App, x: i64, step: i64) -> bool {
     let box = g.rect(x, 0, 32, BAR)
     let id = desk.neighbor(&a.state.model, step)
     let arrow = if step < 0 { icons.Left } else { icons.Right }
-    if id == 0 { return icons.draw(&a.win, arrow, box, palette.QUIET) && zone(a, box, act.Ignore) }
-    chrome_button(a, box, arrow, act.Command(proto.Activate(id)))
+    if id == 0 { return icons.draw(&a.win, arrow, box, a.profile.quiet) && zone(a, box, act.Ignore) }
+    bar_button(a, box, arrow, act.Command(proto.Activate(id)))
 }
 
 fn topbar(a: *App) -> bool {
@@ -122,23 +148,26 @@ fn topbar(a: *App) -> bool {
     let bar = g.rect(0, 0, w.width, BAR)
     let layout = current(a).mode
     let nav = if layout == desk.Scroll { 64 } else { 0 }
-    if !g.fill(w, bar, palette.CANVAS) || !zone(a, bar, act.Command(proto.HostMove)) ||
+    if !paint_background(a, bar) || !zone(a, bar, act.Command(proto.HostMove)) ||
         !spaces(a, left, step) || !tasks(a, start, mode.x - start - nav - 16) { return false }
     if nav > 0 && (!column_button(a, mode.x - 64, -1) || !column_button(a, mode.x - 32, 1)) { return false }
-    let ink = if hot(a, mode) { palette.TEXT } else { palette.SECONDARY }
-    if (hot(a, mode) && !g.fill(w, mode, palette.HOVER)) ||
-        !marks.draw(w, marks.Layout(layout), g.rect(mode.x, 0, 36, BAR), ink) ||
-        (!compact && !p.text(&a.paint, tr(a, desk.name(layout)), g.rect(mode.x + 34, 0, mode.width - 34, BAR),
-            13, false, ink, p.Left)) ||
+    let paint = bar_item(a, mode, false, if hot(a, mode) { a.profile.style.text } else { a.profile.style.muted })
+    let face = paint.content
+    if !paint.ok || (!paint.styled && hot(a, mode) && !g.fill(w, mode, a.profile.style.hover)) ||
+        !marks.draw(w, marks.Layout(layout), g.rect(face.x, face.y, min(36, face.width), face.height), paint.ink) ||
+        (!compact && face.width > 34 && !p.text(&a.paint, tr(a, desk.name(layout)),
+            g.rect(face.x + 34, face.y, face.width - 34, face.height), 13, false, paint.ink, p.Left)) ||
         !zone(a, mode, act.Command(proto.Layout(desk.next(layout)))) ||
         (compact && hot(a, mode) && !tip(a, mode, tr(a, desk.name(layout)))) { return false }
     let x = mode.x + mode.width
     let label = date.label(a.paint.temp, a.date, compact, a.paint.ko)
-    return chrome_button(a, g.rect(x, 0, 36, BAR), icons.Grid, act.Show(cli.Overview)) &&
-        chrome_button(a, g.rect(x + 36, 0, 36, BAR), icons.Settings, act.Show(cli.Settings)) &&
-        separator(w, clock.x - 5) &&
-        (!hot(a, clock) || g.fill(w, clock, palette.HOVER)) &&
-        p.mono(&a.paint, label, clock, 13, false, if a.panel == cli.Calendar { a.style.accent } else { palette.TEXT }, p.Center) &&
+    let selected = a.panel == cli.Calendar
+    let stamp = bar_item(a, clock, selected, if selected { a.style.accent } else { a.profile.style.text })
+    return stamp.ok && bar_button(a, g.rect(x, 0, 36, BAR), icons.Grid, act.Show(cli.Overview)) &&
+        bar_button(a, g.rect(x + 36, 0, 36, BAR), icons.Settings, act.Show(cli.Settings)) &&
+        separator(a, clock.x - 5) &&
+        (stamp.styled || !hot(a, clock) || g.fill(w, clock, a.profile.style.hover)) &&
+        p.mono(&a.paint, label, stamp.content, 13, false, stamp.ink, p.Center) &&
         zone(a, clock, act.Show(cli.Calendar)) &&
-        chrome_button(a, g.rect(w.width - 46, 0, 40, BAR), icons.Power, act.Show(cli.Power))
+        bar_button(a, g.rect(w.width - 46, 0, 40, BAR), icons.Power, act.Show(cli.Power))
 }

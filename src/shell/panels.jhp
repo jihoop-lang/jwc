@@ -5,32 +5,36 @@ const HEADER = 48
 const ROW = 34
 
 fn popover(a: *App, box: g.Rect) -> bool {
-    a.popup = g.intersect(screen(a), p.expand(box, 28))
-    shadow(&a.win, box, 4, true) && g.rounded(&a.win, box, 4, palette.PANEL) &&
-        g.stroke(&a.win, box, 4, 1.0, palette.SELECTION) && zone(a, box, act.Ignore)
+    if !a.zones.projected { a.popup = g.intersect(screen(a), p.expand(box, 28)) }
+    (!a.design.shadows || shadow(&a.win, box, 4, true)) && th.paint_fill(&a.win, box, 4, a.profile.style, a.profile.style.surface) &&
+        g.stroke(&a.win, box, 4, 1.0, a.profile.style.selected) && zone(a, box, act.Ignore)
 }
 
 fn rule(a: *App, box: g.Rect, dy: i64) -> bool {
-    g.fill(&a.win, g.rect(box.x + 1, box.y + dy, box.width - 2, 1), palette.RULE)
+    g.fill(&a.win, g.rect(box.x + 1, box.y + dy, box.width - 2, 1), a.profile.style.edge)
 }
 
 fn heading(a: *App, b: g.Rect, label: str) -> bool {
     popover(a, b) && rule(a, b, HEADER) &&
-        p.text(&a.paint, tr(a, label), g.rect(b.x + PAD, b.y, b.width - 72, HEADER), 16, true, palette.TEXT, p.Left) &&
+        p.text(&a.paint, tr(a, label), g.rect(b.x + PAD, b.y, b.width - 72, HEADER), 16, true, a.profile.style.text, p.Left) &&
         chrome_button(a, g.rect(b.x + b.width - 40, b.y + 9, 30, 30), icons.Close, act.Show(cli.Desktop))
 }
 
 fn option(a: *App, r: g.Rect, primary: bool, label: str, action: act.Action) -> bool {
     let hover = hot(a, r)
-    let ink = if primary { palette.ON_ACCENT } else { palette.TEXT }
-    let fill = if primary { a.style.accent } else if hover { palette.HOVER } else { palette.CONTROL }
-    g.rounded(&a.win, r, 2, fill) && (!hover || g.stroke(&a.win, r, 2, 1.0, palette.SECONDARY)) &&
-        p.text(&a.paint, tr(a, label), r, 14, true, ink, p.Center) && zone(a, r, action)
+    let ink = if primary { a.profile.style.on_accent } else { a.profile.style.text }
+    let fill = if primary { a.style.accent } else if hover { a.profile.style.hover } else { a.profile.style.raised }
+    var style = a.profile.style
+    style.radius = min(11, max(0, a.design.radius - 1))
+    let depth = travel(a, r)
+    th.draw_plate(&a.win, r, style, fill, depth) &&
+        (!hover || g.stroke(&a.win, r, style.radius, 1.0, style.muted)) &&
+        p.text(&a.paint, tr(a, label), th.key_face(r, style, depth), 14, true, ink, p.Center) && zone(a, r, action)
 }
 
 fn select_row(a: *App, box: g.Rect, index: i64) -> bool {
     if a.selection == index {
-        if !g.fill(&a.win, box, palette.HOVER) ||
+        if !g.fill(&a.win, box, a.profile.style.hover) ||
             !g.fill(&a.win, g.rect(box.x, box.y, 3, box.height), a.style.accent) { return false }
     }
     zone(a, box, act.Select(index))
@@ -40,10 +44,14 @@ include "popovers.jhp"
 include "menu.jhp"
 
 fn overlay(a: *App) -> bool {
+    if a.editor.active { return arrange_panel(a) }
+    if a.hooks.panel != null {
+        match a.hooks.panel(a, a.panel) { Painted => { return a.popup.width > 0 }, Failed => { return false }, Default => {} }
+    }
     match a.panel {
-        cli.Launcher => launcher(a)
+        cli.Launcher => placed_panel(a, false)
         cli.Calendar => calendar(a)
-        cli.Settings => settings(a)
+        cli.Settings => placed_panel(a, true)
         cli.Custom => image_picker(a)
         cli.Shortcuts => shortcuts(a)
         cli.Power => power(a)
@@ -52,69 +60,74 @@ fn overlay(a: *App) -> bool {
     }
 }
 
-fn launcher_rows(a: *App) -> i64 { limit((a.win.height - BAR - 120) / ROW, 3, 10) }
+// A click refers to the result actually drawn for this serial.
+fn remember(a: *App, action: act.Action) -> bool {
+    let slot = a.zones.count - 1
+    if slot < 0 || slot >= a.zones.list.len { return false }
+    a.zones.list[slot].selected = match action {
+        act.Run(name) => act.Run(str(clone(u8, a.zones.arena, name)))
+        _ => action
+    }
+    true
+}
 
-fn launcher(a: *App) -> bool {
+fn launcher(a: *App, page: g.Rect) -> bool {
     let w = &a.win
     let draw = &a.paint
     var r = zeroed(act.Result)
     results(a, &r)
     let capacity = launcher_rows(a)
     let rows = limit(r.count, 1, capacity)
-    let width = min(536, w.width - 32)
-    // Keep the field stationary as filtering shortens the result list.
-    let y = max(BAR + 8, (w.height - capacity * ROW - 96) * 2 / 5)
-    let b = g.rect((w.width - width) / 2, y, width, rows * ROW + 96)
+    let step = a.design.row_height
+    let b = g.rect(page.x, page.y, page.width, rows * step + 96)
+    let header = HEADER + 6
     let input = g.rect(b.x + 44, b.y + 4, b.width - 96, HEADER - 8)
-    var theme = ui.dark()
-    theme.transparent = true
-    theme.accent = a.style.accent
-    if !popover(a, b) || !rule(a, b, HEADER) ||
+    if !popover(a, b) { return false }
+    if !rule(a, b, HEADER) ||
         !icons.draw(w, icons.Search, g.rect(b.x + 10, b.y, 30, HEADER), a.style.accent) ||
-        !ui.draw_field(w, a.search, input, draw.body, 16, tr(a, "Find a window or app"), a.state.seat.focused, theme) ||
-        !zone(a, input, act.Search) ||
-        !chrome_button(a, g.rect(b.x + width - 40, b.y + 9, 30, 30), icons.Close, act.Show(cli.Desktop)) { return false }
+        !search_field(a, input) ||
+        !chrome_button(a, g.rect(b.x + b.width - 40, b.y + 9, 30, 30), icons.Close, act.Show(cli.Desktop)) { return false }
     // Hovering a visible result must never scroll it away from the pointer.
     // Move the viewport only when keyboard selection crosses its edge.
     let last = max(0, r.count - rows)
     a.first_row = limit(a.first_row, max(0, a.selection - rows + 1), min(a.selection, last))
     let first = a.first_row
-    let top = b.y + HEADER + 6
+    let top = b.y + header
     let empty = if !r.literal { tr(a, "No matches") } else if draw.ko { "프로그램 이름을 입력하세요" }
     else { "Type a program name" }
-    if r.count == 0 && !p.text(draw, empty, g.rect(b.x + PAD, top, b.width - 2 * PAD, ROW),
-        14, false, palette.SECONDARY, p.Left) { return false }
+    if r.count == 0 && !p.text(draw, empty, g.rect(b.x + PAD, top, b.width - 2 * PAD, step),
+        14, false, a.profile.style.muted, p.Left) { return false }
     for j in 0..min(rows, r.count) {
         let index = first + j
         if index < 0 || index >= r.items.len { return false }
         let entry = &r.items[index]
-        let box = g.rect(b.x + 1, top + j * ROW, width - 2, ROW)
+        let box = g.rect(b.x + 1, top + j * step, b.width - 2, step)
         let checked = match entry.icon {
             marks.Layout(mode) => current(a).mode == mode
             _ => false
         }
-        let hint_width = if checked { 16 } else { min(185, p.width(draw, entry.hint, 13, false)) }
-        let title = g.rect(box.x + 44, box.y, box.width - 78 - hint_width, ROW)
-        let hint = g.rect(box.x + box.width - PAD - hint_width, box.y, hint_width, ROW)
-        let ink = if index == a.selection { palette.TEXT } else { palette.SECONDARY }
-        if !select_row(a, box, index) ||
-            !marks.draw(w, entry.icon, g.rect(box.x + 10, box.y, 30, ROW), ink) ||
-            !p.text(draw, entry.title, title, 14, false, palette.TEXT, p.Left) ||
-            (checked && !icons.draw(w, icons.Check, hint, a.style.accent)) ||
-            (!checked && !p.text(draw, entry.hint, hint, 13, false, palette.SECONDARY, p.Right)) { return false }
-        // A click refers to the result actually drawn for this serial.
-        let slot = a.zones.count - 1
-        if slot < 0 || slot >= a.zones.list.len { return false }
-        a.zones.list[slot].selected = match entry.action {
-            act.Run(name) => act.Run(str(clone(u8, a.zones.arena, name)))
-            _ => entry.action
-        }
+        let selected = index == a.selection
+        let paint = part(a, "jwc.tile", box, hot(a, box), travel(a, box), selected)
+        if !paint.ok || (!paint.styled && !select_row(a, box, index)) ||
+            (paint.styled && !zone(a, box, act.Select(index))) || !remember(a, entry.action) { return false }
+        let face = paint.content
+        if face.width < 48 || face.height < 1 { continue }
+        let hint_width = if checked { 16 } else { min(min(185, face.width/3), p.width(draw, entry.hint, 13, false)) }
+        let title = g.rect(face.x + 44, face.y, max(0, face.width - 78 - hint_width), face.height)
+        let hint = g.rect(face.x + face.width - PAD - hint_width, face.y, hint_width, face.height)
+        let text = if paint.ink >= 0 { paint.ink } else { a.profile.style.text }
+        let muted = if paint.ink >= 0 { paint.ink } else { a.profile.style.muted }
+        let image = g.rect(face.x + 10, face.y, 30, face.height)
+        if !marks.draw(w, entry.icon, image, if selected { text } else { muted }) ||
+            !p.text(draw, entry.title, title, 14, false, text, p.Left) ||
+            (checked && !icons.draw(w, icons.Check, hint, if paint.ink >= 0 { paint.ink } else { a.style.accent })) ||
+            (!checked && !p.text(draw, entry.hint, hint, 13, false, muted, p.Right)) { return false }
     }
     let count = r.count
     if count > 0 && rows < count {
-        let h = rows * ROW
-        let thumb = g.rect(b.x + width - 5, top + first * h / count, 2, rows * h / count)
-        if !g.fill(w, thumb, palette.QUIET) { return false }
+        let h = rows * step
+        let thumb = g.rect(b.x + b.width - 5, top + first * h / count, 2, rows * h / count)
+        if !g.fill(w, thumb, a.profile.quiet) { return false }
     }
     let foot = b.y + b.height - 36
     // Keep the error alongside the query, even on a short display.
@@ -128,7 +141,7 @@ fn launcher(a: *App) -> bool {
     else { "↑ ↓   Navigate      Enter   Open      >   Run a program" }
     let count = format(draw.temp, f"{min(a.selection+1,r.count)} / {r.count}")
     rule(a, b, b.height - 36) &&
-        p.text(draw, help, g.rect(b.x + PAD, foot, width - 110, 36), 12, false,
-        if alert { palette.RED } else { palette.SECONDARY }, p.Left) &&
-        p.mono(draw, count, g.rect(b.x + width - PAD - 72, foot, 72, 36), 12, false, palette.QUIET, p.Right)
+        p.text(draw, help, g.rect(b.x + PAD, foot, b.width - 110, 36), 12, false,
+        if alert { a.profile.red } else { a.profile.style.muted }, p.Left) &&
+        p.mono(draw, count, g.rect(b.x + b.width - PAD - 72, foot, 72, 36), 12, false, a.profile.quiet, p.Right)
 }

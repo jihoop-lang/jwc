@@ -170,3 +170,22 @@ pub fn test_wallpaper(ctx: *Context) {
     expect(failure.code != 0 && text.contains(failure.stderr, "wallpaper"))
     expect_equal(os.os_file_info(to_c(ctx.mem, d.socket), false).status, -2)
 }
+
+// The installed checker does not create a Wayland connection or use Vulkan.
+pub fn test_theme_check(ctx: *Context) {
+    let shell = format(ctx.mem, f"{ctx.root}/out/bin/jwc-shell")
+    task.unset_env(ctx, "WAYLAND_DISPLAY")
+    task.set_env(ctx, "VK_ICD_FILENAMES", "/no/such/driver")
+    for name in ["iris", "light"] {
+        let result = task.output(ctx, [shell, "--check-theme", str(name)])
+        expect_equal(result.stdout, "jwc-shell theme OK\n")
+        expect_equal(result.code, 0)
+    }
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.json")
+    task.write(ctx, path, "{\"apps\":{\"jwc\":{\"wallpaper\":\"missing.png\"}}}")
+    let invalid = task.output(ctx, [shell, "--check-theme", path])
+    expect(invalid.code != 0 && text.contains(invalid.stderr, "apps.jwc.wallpaper"))
+    task.replace_file(ctx, path, "{\"apps\":{\"jwc\":{\"bar\":{\"size\":3}}}}")
+    let geometry = task.output(ctx, [shell, "--check-theme", path])
+    expect(geometry.code != 0 && text.contains(geometry.stderr, "apps.jwc.bar"))
+}

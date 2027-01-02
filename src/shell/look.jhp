@@ -1,0 +1,361 @@
+// A theme owns visuals and a suggested arrangement. The editor can change
+// just that arrangement, without copying fonts, notes, paths or launchers.
+import canvas as g
+import std.json
+import std.arena as mem
+import std.option { value_or }
+import "../layout.jhp" as desk
+import "../layout.jhp" { limit, min, max }
+
+pub type Edge = Off | Top | Right | Bottom | Left
+pub type Form = Strip | Float | Caps
+pub type Module = Search | Spaces | Tasks | Layout | Arrows | Overview | Settings | Time |
+    Power | Terminal | Desktop | Apps | Spacer | Help | Edit
+pub type Transition = None | Iris | Sweep | Tiles | Fade
+pub type Side = Start | End | Hidden
+pub type Kind = Clock | Calendar | Photo | Workspace | Note
+
+pub struct Rail {
+    edge: Edge, form: Form, size: i64
+    count: i64, modules: [16]Module
+}
+
+// x and y are thousandths of the remaining travel after subtracting
+// the widget size. An object anchored to a corner stays there on resize.
+pub struct Widget { enabled: bool, x: i64, y: i64, width: i64, height: i64 }
+pub struct Arrangement { classic: bool, bar: Rail, dock: Rail, widgets: [5]Widget }
+pub struct Placement {
+    x: i64, y: i64, width: i64, angle: i64, lean: i64, perspective: i64, rise: i64
+}
+pub struct Look {
+    board: Arrangement, title: i64, radius: i64, preview: i64, margin: i64, buttons: Side
+    launcher: Placement, settings: Placement, rows: i64, row_height: i64
+    shadows: bool, center_title: bool, lift: i64, slider: bool
+    quick: Rail, effect: Transition, note: str, photo: str, preset: str, wallpaper: [desk.SPACES]str
+}
+
+pub fn vertical(edge: Edge) -> bool { edge == Left || edge == Right }
+pub fn edges() = [Off, Top, Right, Bottom, Left]
+pub fn edge_name(edge: Edge) -> str {
+    match edge { Off => "off", Top => "top", Right => "right", Bottom => "bottom", Left => "left" }
+}
+pub fn forms() = [Strip, Float, Caps]
+pub fn form_name(form: Form) -> str {
+    match form { Strip => "strip", Float => "float", Caps => "capsules" }
+}
+pub fn modules() = [Search, Spaces, Tasks, Layout, Arrows, Overview, Settings, Time, Power, Terminal, Desktop,
+    Apps, Spacer, Help, Edit]
+pub fn module_name(item: Module) -> str {
+    match item {
+        Search => "launcher", Spaces => "workspaces", Tasks => "tasks", Layout => "layout", Arrows => "arrows",
+        Overview => "overview", Settings => "settings", Time => "clock", Power => "power", Terminal => "terminal",
+        Desktop => "desktop", Apps => "apps", Spacer => "spacer", Help => "shortcuts", Edit => "edit"
+    }
+}
+pub fn kinds() = [Clock, Calendar, Photo, Workspace, Note]
+pub fn kind_name(kind: Kind) -> str {
+    match kind { Clock => "clock", Calendar => "calendar", Photo => "photo", Workspace => "workspace", Note => "note" }
+}
+
+fn rail(edge: Edge, form: Form, size: i64, items: []Module) -> Rail {
+    var out = zeroed(Rail)
+    out.edge = edge
+    out.form = form
+    out.size = size
+    for i, item in items {
+        if i >= out.modules.len { break }
+        out.modules[i] = item
+        out.count += 1
+    }
+    out
+}
+
+fn widget(x: i64, y: i64, width: i64, height: i64) -> Widget {
+    Widget { enabled: false, x, y, width, height }
+}
+
+pub fn standard() -> Look {
+    let bar = rail(Top, Strip, 36, [Search, Spaces, Tasks, Arrows, Layout, Overview, Settings, Time, Power])
+    let dock = rail(Off, Float, 58, [Search, Terminal, Apps, Overview, Settings])
+    let widgets = [widget(15, 24, 258, 116), widget(980, 30, 248, 236),
+        widget(16, 900, 220, 174), widget(980, 898, 234, 128), widget(480, 850, 256, 122)]
+    let launcher = Placement { x: 500, y: 400, width: 536, angle: 0, lean: 0, perspective: 0, rise: 0 }
+    let settings = Placement { x: 500, y: 500, width: 580, angle: 0, lean: 0, perspective: 0, rise: 0 }
+    Look { board: Arrangement { classic: true, bar, dock, widgets },
+        title: 32, radius: 3, preview: 2, margin: -1, buttons: End,
+        launcher, settings, rows: 10, row_height: 34,
+        shadows: true, center_title: false, lift: 0, slider: false,
+        quick: zeroed(Rail), effect: None, note: "", photo: "", preset: "iris", wallpaper: zeroed([desk.SPACES]str) }
+}
+
+pub fn insets(v: *Look, board: *Arrangement, width: i64, height: i64) -> desk.Insets {
+    let adaptive = if width >= 840 && height >= 560 { 20 } else { 10 }
+    let pad = if v.margin < 0 { adaptive } else { v.margin }
+    var r = desk.Insets { left: pad, right: pad, top: pad, bottom: pad, title: v.title }
+    for item in [board.bar, board.dock] {
+        match item.edge {
+            Top => { r.top += item.size }
+            Bottom => { r.bottom += item.size }
+            Left => { r.left += item.size }
+            Right => { r.right += item.size }
+            Off => {}
+        }
+    }
+    r
+}
+
+// Vertical strips span the side edge. Horizontal ones stop short of
+// both sides so even a translucent dock never paints over a bar.
+pub fn bounds(r: *Rail, other: *Rail, area: g.Rect) -> g.Rect {
+    let l = if other.edge == Left { other.size } else { 0 }
+    let d = if other.edge == Right { other.size } else { 0 }
+    let w = max(0, area.width - l - d)
+    match r.edge {
+        Off => zeroed(g.Rect)
+        Top => g.rect(area.x + l, area.y, w, r.size)
+        Bottom => g.rect(area.x + l, area.y + area.height - r.size, w, r.size)
+        Left => g.rect(area.x, area.y, r.size, area.height)
+        Right => g.rect(area.x + area.width - r.size, area.y, r.size, area.height)
+    }
+}
+
+pub fn area(bounds: g.Rect, w: Widget) -> g.Rect {
+    let width = min(w.width, bounds.width)
+    let height = min(w.height, bounds.height)
+    g.rect(bounds.x + ((bounds.width - width) * w.x + 500) / 1000,
+        bounds.y + ((bounds.height - height) * w.y + 500) / 1000, width, height)
+}
+
+pub fn minimum(kind: Kind) -> g.Rect {
+    match kind {
+        Clock => g.rect(0, 0, 170, 86)
+        Calendar => g.rect(0, 0, 190, 180)
+        Photo => g.rect(0, 0, 110, 100)
+        Workspace => g.rect(0, 0, 162, 104)
+        Note => g.rect(0, 0, 144, 74)
+    }
+}
+
+pub fn position(w: *Widget, bounds: g.Rect, r: g.Rect) {
+    let dx = bounds.width - w.width
+    let dy = bounds.height - w.height
+    if dx > 0 { w.x = limit(((r.x - bounds.x) * 1000 + dx/2) / dx, 0, 1000) }
+    if dy > 0 { w.y = limit(((r.y - bounds.y) * 1000 + dy/2) / dy, 0, 1000) }
+}
+
+pub fn resize(w: *Widget, kind: Kind, bounds: g.Rect, r: g.Rect) {
+    let low = minimum(kind)
+    w.width = limit(r.width, low.width, min(1200, bounds.x + bounds.width - r.x))
+    w.height = limit(r.height, low.height, min(1200, bounds.y + bounds.height - r.y))
+    position(w, bounds, r)
+}
+
+fn plain(v: *json.Value) -> str {
+    let b = json.text(v)
+    if b == null { return "" }
+    str(b)
+}
+
+pub fn integer(v: *json.Value, lo: i64, hi: i64, dst: *i64) -> bool {
+    let n = value_or(json.as_int(v), lo - 1)
+    if n < lo || n > hi { return false }
+    *dst = n
+    true
+}
+
+fn valid_name(name: str) -> bool {
+    if name.len < 1 || name.len > 48 { return false }
+    for c in name {
+        if c != '-' && c != '_' && !(c >= 'a' && c <= 'z') &&
+            !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') { return false }
+    }
+    true
+}
+
+fn read_module(r: *Rail, name: str) -> bool {
+    let count = r.count
+    if count < 0 || count >= r.modules.len { return false }
+    for item in modules() {
+        if module_name(item) != name { continue }
+        if item != Spacer {
+            for i in 0..count { if r.modules[i] == item { return false } }
+        }
+        r.modules[count] = item
+        r.count = count + 1
+        return true
+    }
+    false
+}
+
+fn read_rail(r: *Rail, v: *json.Value) -> bool {
+    if v.kind != json.OBJECT { return false }
+    for child in json.children(v) {
+        if child.key == null || json.field(v, child.key) != child { return false }
+        let key = str(child.key)
+        if key == "edge" {
+            let name = plain(child)
+            for e in edges() { if edge_name(e) == name { r.edge = e } }
+            if edge_name(r.edge) != name { return false }
+        } else if key == "form" {
+            let name = plain(child)
+            for f in forms() { if form_name(f) == name { r.form = f } }
+            if form_name(r.form) != name { return false }
+        } else if key == "size" {
+            if !integer(child, 32, 84, &r.size) { return false }
+        } else if key == "modules" {
+            if child.kind != json.ARRAY || child.first == null { return false }
+            r.count = 0
+            r.modules = zeroed([16]Module)
+            for item in json.children(child) { if !read_module(r, plain(item)) { return false } }
+        } else { return false }
+    }
+    true
+}
+
+fn read_widget(w: *Widget, kind: Kind, v: *json.Value) -> bool {
+    if v.kind == json.BOOLEAN { w.enabled = value_or(json.as_bool(v), false); return true }
+    if v.kind != json.OBJECT { return false }
+    let low = minimum(kind)
+    w.enabled = true
+    for child in json.children(v) {
+        if child.key == null || json.field(v, child.key) != child { return false }
+        let name = str(child.key)
+        if name == "enabled" && child.kind == json.BOOLEAN { w.enabled = value_or(json.as_bool(child), false) }
+        else if name == "x" { if !integer(child, 0, 1000, &w.x) { return false } }
+        else if name == "y" { if !integer(child, 0, 1000, &w.y) { return false } }
+        else if name == "width" { if !integer(child, low.width, 1200, &w.width) { return false } }
+        else if name == "height" { if !integer(child, low.height, 1200, &w.height) { return false } }
+        else { return false }
+    }
+    true
+}
+
+fn read_widgets(b: *Arrangement, v: *json.Value) -> bool {
+    if v.kind != json.OBJECT { return false }
+    for child in json.children(v) {
+        if child.key == null || json.field(v, child.key) != child { return false }
+        let key = str(child.key)
+        var ok = false
+        for i, kind in kinds() {
+            if key == kind_name(kind) { ok = read_widget(&b.widgets[i], kind, child) }
+        }
+        if !ok { return false }
+    }
+    true
+}
+
+// Saved boards are parsed with the same bounds and duplicate checks.
+// A malformed board cannot inject paths or alter the theme.
+pub fn read_board(b: *Arrangement, name: str, v: *json.Value) -> bool {
+    if name == "widgets" { return read_widgets(b, v) }
+    if name == "bar" { b.classic = false; return read_rail(&b.bar, v) }
+    if name == "dock" { b.classic = false; return read_rail(&b.dock, v) }
+    false
+}
+
+pub fn valid(b: *Arrangement) -> bool {
+    b.bar.edge == Off || b.bar.edge != b.dock.edge
+}
+
+fn boolean(v: *json.Value, dest: *bool) -> bool {
+    if v.kind != json.BOOLEAN { return false }
+    *dest = value_or(json.as_bool(v), false)
+    true
+}
+
+fn placement(v: *Look, item: *json.Value, launcher: bool) -> bool {
+    if item.kind != json.OBJECT { return launcher && plain(item) == "list" }
+    let panel = if launcher { &v.launcher } else { &v.settings }
+    for child in json.children(item) {
+        if child.key == null || json.field(item, child.key) != child { return false }
+        let key = str(child.key)
+        let valid = if key == "width" { integer(child, if launcher { 320 } else { 552 }, 4096, &panel.width) }
+            else if key == "x" { integer(child, 0, 1000, &panel.x) }
+            else if key == "y" { integer(child, 0, 1000, &panel.y) }
+            else if key == "angle" { integer(child, -180, 180, &panel.angle) }
+            else if key == "lean" { integer(child, -500, 500, &panel.lean) }
+            else if key == "perspective" { integer(child, -300, 300, &panel.perspective) }
+            else if key == "rise" { integer(child, -600, 600, &panel.rise) }
+            else if launcher && key == "rows" { integer(child, 1, 24, &v.rows) }
+            else if launcher && key == "row_height" { integer(child, 28, 80, &v.row_height) }
+            else { false }
+        if !valid { return false }
+    }
+    true
+}
+
+fn setting(v: *Look, key: str, item: *json.Value) -> bool {
+    if key == "quick" {
+        if item.kind != json.ARRAY { return false }
+        v.quick = zeroed(Rail)
+        for child in json.children(item) {
+            let i = v.quick.count
+            if i < 0 || i >= 8 || !read_module(&v.quick, plain(child)) { return false }
+            let key = v.quick.modules[i]
+            if key != Search && key != Overview && key != Terminal && key != Time &&
+                key != Help && key != Desktop && key != Edit && key != Power { return false }
+        }
+        return true
+    }
+    if key == "wallpaper" {
+        if item.kind != json.ARRAY {
+            let file = plain(item)
+            if file.len < 1 || file.len > 4095 { return false }
+            for i in 0..v.wallpaper.len { v.wallpaper[i] = file }
+            return true
+        }
+        var n = 0
+        for i, path in json.children(item) {
+            let file = plain(path)
+            if i < 0 || i >= v.wallpaper.len || file.len < 1 || file.len > 4095 { return false }
+            v.wallpaper[i] = file
+            n += 1
+        }
+        return n == v.wallpaper.len
+    }
+    if key == "launcher" || key == "settings" { return placement(v, item, key == "launcher") }
+    if key == "shadows" { return boolean(item, &v.shadows) }
+    if key == "center_title" { return boolean(item, &v.center_title) }
+    if key == "slider" { return boolean(item, &v.slider) }
+    if key == "lift" { return integer(item, 0, 10, &v.lift) }
+    if key == "preview_radius" { return integer(item, 0, 32, &v.preview) }
+    if key == "margin" { return integer(item, 0, 36, &v.margin) }
+    if key == "radius" { return integer(item, 0, 32, &v.radius) }
+    if key == "title_height" { return integer(item, 0, 56, &v.title) && (v.title == 0 || v.title >= 24) }
+    let word = plain(item)
+    if key == "buttons" {
+        if word == "left" { v.buttons = Start }
+        else if word == "right" { v.buttons = End }
+        else if word == "none" { v.buttons = Hidden }
+        else { return false }
+        return true
+    }
+    if key == "transition" {
+        if word == "none" { v.effect = None }
+        else if word == "iris" { v.effect = Iris }
+        else if word == "sweep" { v.effect = Sweep }
+        else if word == "tiles" { v.effect = Tiles }
+        else if word == "fade" { v.effect = Fade }
+        else { return false }
+        return true
+    }
+    if key == "preset" && valid_name(word) { v.preset = word; return true }
+    if key == "note" && word.len > 0 && word.len <= 512 { v.note = word; return true }
+    if key == "photo" && word.len > 0 && word.len < 4096 { v.photo = word; return true }
+    read_board(&v.board, key, item)
+}
+
+pub fn apply(a: *mem.Arena, dst: *Look, options: *json.Value) -> str {
+    if options == null { return "" }
+    if options.kind != json.OBJECT { return "expected an object at apps.jwc" }
+    var next = *dst
+    for item in json.children(options) {
+        if item.key == null { return "invalid key in apps.jwc" }
+        let key = str(item.key)
+        if json.field(options, item.key) != item { return format(a, f"duplicate apps.jwc.{key}") }
+        if !setting(&next, key, item) { return format(a, f"unknown or invalid apps.jwc.{key}") }
+    }
+    if !valid(&next.board) { return "bar and dock must use different edges" }
+    *dst = next
+    ""
+}
