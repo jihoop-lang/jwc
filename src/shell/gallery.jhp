@@ -1,7 +1,7 @@
 // Resolve artwork relative to the real executable so a staged installation
 // and a development build work from an arbitrary current directory.
 import gui as g
-import canvas.api { image_rgba }
+import canvas.api { image_rgba, scaled }
 import image as codec
 import std.thread
 import std.arena as mem
@@ -70,14 +70,15 @@ pub fn name(i: i64) -> str {
     str(names[i])
 }
 
-fn compact(w: *g.Window, scale: i64) -> bool {
-    w.width*scale <= 1280 && w.height*scale <= 800
+// Wayland fractional scales are expressed in units of 1/120.
+pub fn compact(width: i64, height: i64, scale: i64) -> bool {
+    scaled(width, scale) <= 1280 && scaled(height, scale) <= 800
 }
 
 pub fn open(w: *g.Window, out: *Gallery, a: *mem.Arena, root: str, custom: str, scale: i64) -> bool {
     let dir = to_c(a, root)
     let files: [CUSTOM]*u8 = ["orbit.png", "flare.png", "aurora.png", "dusk.png"]
-    let small = compact(w, scale)
+    let small = compact(w.width, w.height, scale)
     var jobs = zeroed([CUSTOM]Decode)
     var workers = zeroed([CUSTOM]thread.Thread)
     // Larger outputs can use three decoders alongside the shell. All
@@ -125,7 +126,7 @@ pub fn upgrade(w: *g.Window, out: *Gallery) -> bool {
     let i = out.next
     if i < 0 || i >= CUSTOM { return false }
     if !thread.joinable(&out.worker) {
-        if compact(w, w.scale) { return false }
+        if compact(w.width, w.height, w.scale) { return false }
         if thread.spawn(&out.worker, &out.pending[i], decode) > 0 { return true }
         // The small set is still usable on systems without threads.
         out.next = CUSTOM

@@ -1,3 +1,4 @@
+import "../src/shell/gallery.jhp" as art
 import "../src/shell/look.jhp" as look
 import "../src/shell/presets.jhp" as presets
 import "../src/layout.jhp" as layout
@@ -225,4 +226,13 @@ pub fn test_orbit(ctx: *task.Context) {
     expect_equal(profiles.read(a, task.environment(ctx), "", &p, &design), "")
     expect_equal(p.name, "iris")
     expect(design.board.classic)
+}
+
+pub fn test_artwork_scale() {
+    expect(art.compact(1280, 800, 120))
+    expect(art.compact(640, 400, 240))
+    expect(art.compact(1024, 640, 150))
+    expect(!art.compact(1024, 641, 150))
+    expect(!art.compact(1281, 800, 120))
+    expect(!art.compact(1280, 800, 180))
 }
